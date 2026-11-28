@@ -355,6 +355,16 @@ const cumCost = (id, l) => { let c = 0; for (let i = 1; i <= l; i++) c += lvCost
 B.drukarnia.sz = 1; B.kartonow.sz = 1; // lżejsze zakłady papiernicze na średniej działce
 const MADE = {}; for (const [id, d] of Object.entries(B)) for (const g in d.out) (MADE[g] = MADE[g] || []).push(id);
 const USED = {}; for (const [id, d] of Object.entries(B)) for (const g in d.in || {}) (USED[g] = USED[g] || []).push(id);
+const GCC = {};
+function gCost(g, dp = 0) { // przybliżony koszt wytworzenia 1 jedn. we własnym łańcuchu (produkcja; surowce kupowane — po cenie świata), $
+  if (GCC[g] !== undefined) return GCC[g];
+  const ts = MADE[g] || []; if (!ts.length || dp > 5) return G[g].p;
+  let best = Infinity;
+  for (const t of ts) { const d = B[t], vo = vOut(d); if (!vo) continue;
+    const c = (OPEX(t) + Object.entries(d.in || {}).reduce((a, [x, v]) => a + v * gCost(x, dp + 1), 0)) * (d.out[g] * G[g].p / vo) / d.out[g];
+    best = Math.min(best, c); }
+  return GCC[g] = isFinite(best) ? best : G[g].p;
+}
 const GDEP = g => MADE[g] ? B[MADE[g][0]].d : 'uprawa';
 const ISRAW = g => !!(MADE[g] && MADE[g].some(id => !B[id].in));
 
@@ -2281,7 +2291,15 @@ function vDispatch() {
         <div style="--i:1"><span>Czas do celu${TCFG.m !== 'local' && TCFG.k > 1 ? ` (na zegarku ${durTxt(P.tt * 1e3 / TCFG.k)})` : ''}</span><b>${durTxt(P.tt * 1e3)}</b></div>
         <div style="--i:2"><span>Transport${P.duty ? ' (z cłem)' : ''}</span><b>${mL(P.fee, cur)}</b></div>
         <div style="--i:3"><span>${P.buyC ? 'Zakup towaru' : P.rev ? 'Sprzedaż (po podatku)' : 'Rozładunek'}</span><b>${P.buyC ? mL(P.buyC, P.pick.lid) : P.rev ? mL(P.rev, P.drop.lid) : 'do składu'}</b></div>
-        ${res ? `<div class="res ${P.net >= 0 ? 'ok' : 'ko'}" style="--i:4"><span>${P.rev ? 'Zysk z kursu' : 'Razem z transportem'}</span><b>${P.rev ? mH(P.net) : mH(P.buyC + P.fee)}</b></div>` : ''}</div>`;
+        ${res ? `<div class="res ${P.net >= 0 ? 'ok' : 'ko'}" style="--i:4"><span>${P.rev ? 'Za kurs: sprzedaż − transport' : 'Razem z transportem'}</span><b>${P.rev ? mH(P.net) : mH(P.buyC + P.fee)}</b></div>` : ''}</div>`;
+      if (P.rev) { // ile to naprawdę daje: koszt wytworzenia (już zapłacony) i zarobek na godzinę pracy pojazdu
+        const own = P.pick.k !== 'f' && P.pick.k !== 'of' && Object.values(S.L).some(L => L.bld.some(b => B[b.t] && B[b.t].out[P.g]));
+        const pc = own ? gCost(P.g) * P.q : 0, real = P.net - pc, hrs = (P.tt + P.T1.drive) / 3600; // kurs + powrót
+        body += `<div class="card small" style="margin:-2px 0 10px">
+          ${own ? `<div class="row"><span class="grow mut">Koszt wyprodukowania tego towaru (zapłacony już przy produkcji)</span><b>≈ ${mH(pc)}</b></div>
+          <div class="row" style="margin-top:4px"><span class="grow mut">Zysk razem z produkcją</span><b class="${real >= 0 ? 'pos' : 'neg'}">≈ ${mH(real)}</b></div>` : ''}
+          <div class="row" style="margin-top:4px"><span class="grow mut">Na godzinę pracy pojazdu (z powrotem)</span><b class="${(own ? real : P.net) >= 0 ? 'pos' : 'neg'}">≈ ${mH((own ? real : P.net) / Math.max(.1, hrs))}/h</b></div></div>`;
+      }
       body += `<div class="mut small">${P.T0 ? `Dojazd po towar ${kmTxt(P.r0.km)} · ${durTxt(P.T0.tot * 1e3)}. ` : ''}Jazda ${durTxt(P.T1.drive * 1e3)}${P.T1.ld ? `, załadunek ${durTxt(P.T1.ld * 1e3)}` : ''}, rozładunek ${durTxt(P.T1.end * 1e3)}${P.T1.pk ? `, korki +${durTxt(P.T1.pk * 1e3)}` : ''}.${P.est ? ' Trasa szacunkowa (brak połączenia z serwerem tras).' : ''}</div>`;
       const canRt = P.pick.k !== 'veh' && !sameSp(P.pick, P.drop);
       if (canRt) body += `<label class="chk"><input type="checkbox" data-in="dpRt" ${d.rt ? 'checked' : ''}> Powtarzaj w kółko (trasa)</label>`;
