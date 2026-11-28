@@ -420,6 +420,20 @@ details.more>summary::after{content:"";margin-left:auto;width:9px;height:9px;bor
 details.more[open]>summary::after{transform:rotate(-135deg)}
 details.more>div{padding-bottom:12px}
 
+/* garaże i ulepszenia pojazdów */
+.gcard{background:var(--surf2);border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin:0 0 8px}
+.gcard .lvbar{margin:8px 0 6px}
+.vcap{font-size:12px;font-weight:600;color:var(--mut);margin-left:4px}
+.vups{display:flex;flex-direction:column;gap:6px}
+.vu{display:flex;align-items:center;gap:10px;background:var(--surf);border:1px solid var(--line);border-radius:14px;padding:9px 11px}
+.vu i{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:12px;font-weight:700;background:var(--surf2);border:1px solid var(--line)}
+.vu.done i,.vu.cur i{background:var(--ok-soft);border-color:var(--ok);color:var(--ok)}
+.vu.cur{border-color:var(--ok)}
+.vu.next{border-color:var(--acc);background:var(--acc-soft)}
+.vu.next i{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}
+.vun{text-align:right;white-space:nowrap}
+.vun b{display:block;font:800 19px/1 BarlowC,Barlow,sans-serif}
+.vun small{font-size:11px;color:var(--mut)}
 /* ===== transport: nowy kurs ===== */
 .steps{display:flex;align-items:center;gap:0;margin:2px 0 12px}
 .steps button{flex:none;display:flex;align-items:center;gap:6px;background:none;border:0;color:var(--mut);font-size:13px;font-weight:700;padding:4px 2px}

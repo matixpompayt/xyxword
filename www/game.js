@@ -184,6 +184,18 @@ const VEH = {
   truck: { n: 'Ciężarówka',    cap: 12,  spd: 80, cost: 120000, fuel: .6, l100: 24, sf: 1.2 },
   tir:   { n: 'TIR z naczepą', cap: 25,  spd: 75, cost: 170000, fuel: .9, l100: 31, sf: 1.25 },
 };
+// ulepszenia pojazdów: c — koszt jako część ceny pojazdu, cap — ładowność, fuel — spalanie, tm — czas jazdy
+const VUP = [
+  { n: 'Seryjny', d: 'fabryczna zabudowa', cap: 1, fuel: 1, tm: 1, c: 0 },
+  { n: 'Wzmocnione zawieszenie', d: 'resory i opony na większy nacisk', cap: 1.25, fuel: 1.04, tm: 1, c: .25 },
+  { n: 'Większa zabudowa', d: 'dłuższa i wyższa skrzynia', cap: 1.5, fuel: 1.08, tm: 1.02, c: .35 },
+  { n: 'Przyczepa', d: 'druga oś ładunkowa za pojazdem', cap: 2, fuel: 1.18, tm: 1.06, c: .5 },
+  { n: 'Duża przyczepa', d: 'zestaw drogowy — najwięcej towaru naraz', cap: 2.6, fuel: 1.3, tm: 1.1, c: .8 },
+];
+const vLv = u => Math.min(VUP.length, Math.max(1, u.lv || 1));
+const vUp = u => VUP[vLv(u) - 1];
+const vUpCost = u => vLv(u) >= VUP.length ? Infinity : Math.round(VEH[u.k].cost * VUP[vLv(u)].c);
+const vVal = u => VEH[u.k].cost * (1 + VUP.slice(1, vLv(u)).reduce((a, x) => a + x.c, 0)); // cena pojazdu z ulepszeniami
 const POS = { eu: [52, 24], na: [21, 26], sa: [31, 62], af: [53, 54], as: [77, 30], au: [86, 68] };
 
 // towary: realne jednostki (u), ceny w USD za jednostkę (p, stan ~XI 2026), waga jednostki w tonach (w) — do transportu
@@ -561,7 +573,7 @@ const pCount = (L, sz) => L ? plots(L).filter(p => p.sz === sz).length : 0;
 const pName = p => `${PSZ[p.sz].n} działka`;
 function syncGar(L) { L.gar = plots(L).reduce((a, p) => a + (p.g || 0), 0); }
 const garCls = (s, lid) => { const L = s.L[lid]; return L ? plots(L).filter(p => p.g).reduce((a, p) => Math.max(a, p.sz), -1) : -1; };
-const garUpP = p => GARAGE_COST * p.g;
+const garUpP = p => Math.round(GARAGE_COST * [.4, .8, 1.5][p.sz] * p.g); // ulepszenie garażu: tańsze na małej działce
 function pickPlot(L, t, want) { // działka na nowy budynek: wybrana albo najmniejsza pasująca z wolnym miejscem
   if (!L) return null; const r = REQ(t), ok = p => p.sz >= r && pFree(L, p) > 0;
   const w = plots(L).find(p => p.id == want); if (w && ok(w)) return w;
@@ -763,7 +775,7 @@ function worth(s = S) {
     const ia = invAll(L); for (const g in ia) w += ia[g] * price(g, s) * .8;
   }
   for (const sh of s.ships) { w += SHIP_COST * .5; if (sh.q) w += sh.q * price(sh.g, s) * .8; }
-  for (const v of s.veh) { w += VEH[v.k].cost * .5; if (v.q) w += v.q * price(v.g, s) * .8; }
+  for (const v of s.veh) { w += vVal(v) * .5; if (v.q) w += v.q * price(v.g, s) * .8; }
   return w;
 }
 const spdM = s => 1 + .2 * s.perk.ship;
@@ -771,10 +783,11 @@ function shipHours(s, a, b) { return Math.max(6, Math.round(km(a, b) * 1.3 / (15
 function shipFee(a, b, tn) { return Math.round(km(a, b) * tn * .004) + 20000; } // fracht ~0,004 $/t·km + opłaty portowe
 function vehHours(s, k, a, b) { return Math.ceil(km(a, b) * 1.25 / (VEH[k].spd * spdM(s))) + 1; }
 function vehFee(k, a, b) { return Math.round(km(a, b) * 1.6 * VEH[k].fuel) + 50; }
-const garCap = (s, lid) => (s.L[lid] ? s.L[lid].gar : 0) * 2;
+const GSLOT = [2, 3, 4], GARMAX = 10; // miejsca na poziom garażu: mała / średnia / duża działka
+const garCap = (s, lid) => s.L[lid] ? plots(s.L[lid]).reduce((a, p) => a + (p.g || 0) * GSLOT[p.sz], 0) : 0;
 const garUsed = (s, lid) => s.veh.filter(v => v.home === lid).length;
 // ===== TRANSPORT (czas rzeczywisty, prawdziwe drogi) =====
-const uCap = (u, ship) => ship ? SHIP_CAP : VEH[u.k].cap;           // ładowność w tonach
+const uCap = (u, ship) => ship ? SHIP_CAP : Math.round(VEH[u.k].cap * vUp(u).cap * 100) / 100; // ładowność w tonach (z ulepszeniami)
 const uName = (u, ship) => ship ? `Statek #${u.id}` : `${VEH[u.k].n} #${u.id}`;
 const DIESEL = cc => [1.75, 1.35, 1.05][tierOf(cc)] * (.9 + (hashS('d' + cc) % 21) / 100); // $/l
 const WAGE = cc => [28, 12, 5][tierOf(cc)];                                                   // kierowca $/h
@@ -785,7 +798,7 @@ function peakMin(lid, t) { // korki: 7–9 i 15–18 w miastach od 50 tys.
 }
 function tripCost(u, ship, from, kmv, hrs, tn) {
   if (ship) return Math.round(kmv * tn * .004) + 20000;
-  const cc = LOC[from].cc; return Math.round(kmv * VEH[u.k].l100 / 100 * DIESEL(cc) + hrs * WAGE(cc)) + 5;
+  const cc = LOC[from].cc; return Math.round(kmv * VEH[u.k].l100 * vUp(u).fuel / 100 * DIESEL(cc) + hrs * WAGE(cc)) + 5;
 }
 // trasy po drogach: OSRM (OpenStreetMap), z cache; bez internetu — szacunek
 const OSRM = 'https://router.project-osrm.org/route/v1/driving/';
@@ -819,7 +832,7 @@ function fetchRoute(a, b, ship) {
 }
 function planTimes(s, u, ship, p) { // czasy odcinka (s) i koszt; p: from, to, rt, g, q (ładunek w drodze), ldT / endT (tony załadunku na starcie / pracy na końcu)
   const spd = spdM(s), from = p.from || u.at, ld = loadMin(u, ship, p.ldT || 0) * 60, end = loadMin(u, ship, p.endT || 0) * 60;
-  const drive = (ship ? p.rt.km / 37 * 3600 : p.rt.s * VEH[u.k].sf) / spd;
+  const drive = (ship ? p.rt.km / 37 * 3600 : p.rt.s * VEH[u.k].sf * vUp(u).tm) / spd;
   const pk = ship || p.rt.km < .3 ? 0 : (peakMin(from, s.clock) + peakMin(p.to, s.clock + (ld + drive) * 1e3)) * 60;
   const tot = ld + drive + pk + end, tn = p.q && p.g ? p.q * G[p.g].w : 0, duty = tn ? dutyOf(from, p.to, p.g, p.q) : 0;
   return { ld, drive, pk, end, tot, duty, fee: (p.rt.km < .3 && !tn ? 0 : tripCost(u, ship, from, p.rt.km, tot / 3600, tn)) + duty };
@@ -862,7 +875,7 @@ function bestDrop(s, u, ship, g, q, a, from) { // trasa „najlepszy odbiorca”
     const l = LOC[id]; if (!l || (ship ? !l.port : l.ld !== L0.ld)) continue;
     for (const f of buyers(id, g)) {
       if (f.player && !(f.left > 1e-6)) continue;
-      const b = ship ? [l.la, l.lo] : [f.la, f.lo], kmv = Math.max(.5, kmLL(a[0], a[1], b[0], b[1]) * 1.3), hrs = kmv / (ship ? 37 : 60) * (ship ? 1 : VEH[u.k].sf);
+      const b = ship ? [l.la, l.lo] : [f.la, f.lo], kmv = Math.max(.5, kmLL(a[0], a[1], b[0], b[1]) * 1.3), hrs = kmv / (ship ? 37 : 60) * (ship ? 1 : VEH[u.k].sf * vUp(u).tm);
       const tn = q * G[g].w, v = (revEst(f, g, q, id) - 2 * tripCost(u, ship, from, kmv, hrs, tn)) / (2 * hrs + 2 * loadMin(u, ship, tn) / 60 + .2);
       if (v > bv) { bv = v; best = f; }
     }
@@ -967,7 +980,7 @@ function prod(s, dt) { // produkcja i koszty za dt godzin
     for (const p of plots(L)) { const x = (plotCost(lid, p.sz) * PLOT_UPK * p.lv + (p.mg ? MAGC[p.sz] * MAG_UPK * p.mg : 0)) * upkM * dt; u += x; fin(s, 'dz', -x); }
     payC(s, curOf(lid), u); upk += u;
   }
-  for (const v of s.veh) { const u = VEH[v.k].cost * VEH_UPK * upkM * dt; payC(s, curOf(v.home), u); upk += u; fin(s, 'poj', -u); }
+  for (const v of s.veh) { const u = vVal(v) * VEH_UPK * upkM * dt; payC(s, curOf(v.home), u); upk += u; fin(s, 'poj', -u); }
   s.upkA = (s.upkA || 0) + upk;
 }
 function hourly(s) { // raz na godzinę: rynki, kursy, AI, wydarzenia, kontrakty, sezon
@@ -1678,7 +1691,7 @@ function plotSheet(lid, pid) {
            ${p.mg < MAGMAX ? `<button class="btn s g" data-a="magUp" data-l="${lid}" data-p="${p.id}" ${!canL(lid, magUpCost(p)) ? 'disabled' : ''}>→ ${qty(MAGB[p.sz] * Math.pow(10, p.mg / (MAGMAX - 1)))} t — ${mL(magUpCost(p), lid)}</button>` : ''}</div>`
         : x === 'gar'
         ? `<div class="row pit"><span class="grow">🚚 <b>Garaż</b> poz. ${p.g} <span class="mut small">· ${garUsed(S, lid)}/${garCap(S, lid)} pojazdów · do: ${['dostawczaków', 'ciężarówek', 'TIR-ów'][p.sz]}</span></span>
-           <button class="btn s g" data-a="garUp" data-l="${lid}" data-p="${p.id}" ${!canL(lid, garUpP(p)) ? 'disabled' : ''}>+2 miejsca — ${mL(garUpP(p), lid)}</button></div>`
+           ${p.g >= GARMAX ? '<span class="mut small">maks. poziom</span>' : `<button class="btn s g" data-a="garUp" data-l="${lid}" data-p="${p.id}" ${!canL(lid, garUpP(p)) ? 'disabled' : ''}>+${GSLOT[p.sz]} miejsca — ${mL(garUpP(p), lid)}</button>`}</div>`
         : `<div class="row pit"><span class="grow"><b>${B[x.t].n}</b> poz. ${x.l}${x.st ? ` <span class="neg small">${esc(x.st)}</span>` : ''}<div class="flow">${flowTxt(B[x.t], capQ(x.t, x.l) * (1 + .08 * S.perk.prod), lid)}</div></span>
            <button class="btn s ${x.off ? 'p' : ''}" data-a="bOff" data-l="${lid}" data-id="${x.id}" data-p="${p.id}">${x.off ? '▶' : '⏸'}</button></div>`).join('')
       : '<span class="mut">Pusta działka.</span>'}</div>
@@ -2282,6 +2295,20 @@ function vDispatch() {
   ui.dpMap = pts; ui.dpLines = lines;
   return h + body + `</div></div>`;
 }
+function vehSheet(id) { // ulepszenia pojazdu: ładowność, spalanie, czas jazdy
+  const u = S.veh.find(x => x.id == id); if (!u) return;
+  const lv = vLv(u), cur = vUp(u), k = VEH[u.k], c = vUpCost(u), cu = u.st === 'idle' ? u.at : u.home, idle = u.st === 'idle' && !u.pend;
+  $('modal').hidden = false;
+  $('modal').innerHTML = `<div class="sheet"><div class="row"><b class="grow" style="font-size:18px">${VIC[u.k]} ${uName(u, false)}</b><button class="btn s" data-a="close">Zamknij</button></div>
+    <div class="mut small" style="margin:4px 0 10px">Poziom ${lv}/${VUP.length}: ${cur.n.toLowerCase()} · ładowność ${String(uCap(u, false)).replace('.', ',')} t · spalanie ${Math.round(k.l100 * cur.fuel)} l/100 km</div>
+    <div class="vups">${VUP.map((x, i) => { const st = i + 1 < lv ? 'done' : i + 1 === lv ? 'cur' : i === lv ? 'next' : '';
+      return `<div class="vu ${st}"><i>${i + 1 <= lv ? '✓' : i + 1}</i><div class="grow"><b>${x.n}</b><div class="mut small">${x.d}</div></div>
+        <div class="vun"><b>${String(Math.round(k.cap * x.cap * 100) / 100).replace('.', ',')} t</b><small>${x.fuel > 1 ? `+${Math.round((x.fuel - 1) * 100)}% paliwa` : 'bazowe spalanie'}${x.tm > 1 ? `, +${Math.round((x.tm - 1) * 100)}% czasu` : ''}</small></div></div>`; }).join('')}</div>
+    ${lv >= VUP.length ? '<div class="mut small" style="margin-top:10px">Pojazd ma wszystkie ulepszenia.</div>' :
+      `<div class="btns"><button class="btn p" style="flex:1;min-height:50px" data-a="vUp" data-id="${u.id}" ${!idle || !canL(cu, c) ? 'disabled' : ''}>${!idle ? 'Ulepszysz, gdy pojazd będzie wolny' : `Ulepsz: ${VUP[lv].n.toLowerCase()} — ${mL(c, cu)}`}</button></div>
+       <div class="mut small" style="margin-top:6px">Większy ładunek to mniej kursów: paliwo i kierowca kosztują prawie tyle samo, a wieziesz więcej. Załadunek trwa dłużej.</div>`}
+  </div>`;
+}
 function vCard(u, ship, i) {
   const t = gNow(), k = ship ? 'sf' : 'vf', mv = u.st !== 'idle';
   let s, s2 = '', right = '', bar = '';
@@ -2298,9 +2325,10 @@ function vCard(u, ship, i) {
   }
   const rt = u.r ? `<div class="route">🔁 ${esc(stripN(u.r.pk))} → ${u.r.auto ? `najlepszy odbiorca${u.dr && u.dr.k === 'f' ? ` (teraz: ${esc(stripN(u.dr))})` : ''}` : esc(stripN(u.r.dr))} · ${G[u.r.g].n}<button class="btn s" data-a="rtStop" data-k="${k}" data-id="${u.id}">Zakończ trasę</button></div>` : '';
   const acts = !mv && !u.pend && !u.r ? `<div class="vacts">${u.q ? `<button class="btn s p" data-a="dpVehLoad" data-id="${u.id}" data-sh="${ship ? 1 : ''}">Zawieź ładunek</button>`
-    : `<button class="btn s p" data-a="dpNew" data-v="send" data-id="${u.id}" data-sh="${ship ? 1 : ''}">Wyślij</button><button class="btn s b" data-a="dpNew" data-v="buy" data-id="${u.id}" data-sh="${ship ? 1 : ''}">Zakupy</button>`}</div>` : '';
+    : `<button class="btn s p" data-a="dpNew" data-v="send" data-id="${u.id}" data-sh="${ship ? 1 : ''}">Wyślij</button><button class="btn s b" data-a="dpNew" data-v="buy" data-id="${u.id}" data-sh="${ship ? 1 : ''}">Zakupy</button>`}${ship ? '' : `<button class="btn s" data-a="vUpS" data-id="${u.id}">⚙ ${vLv(u) < VUP.length ? 'Ulepsz' : 'Ulepszenia'}</button>`}</div>`
+    : ship ? '' : `<div class="vacts"><button class="btn s" data-a="vUpS" data-id="${u.id}">⚙ Ulepszenia</button></div>`;
   return `<div class="vcard ${mv ? 'mv' : ''}" style="--i:${i}"><button class="vic" data-a="vFocus" data-k="${k}" data-id="${u.id}" aria-label="Pokaż na mapie">${uIc(u, ship)}</button>
-    <div class="vn">${uName(u, ship)}</div>${right || '<span></span>'}<div class="vs">${s}${s2 ? `<br>${s2}` : ''}</div>${bar}${acts}${rt ? `<div style="grid-column:2/4">${rt}</div>` : ''}</div>`;
+    <div class="vn">${uName(u, ship)} <span class="vcap">${String(uCap(u, ship)).replace('.', ',')} t${!ship && vLv(u) > 1 ? ` · poz. ${vLv(u)}` : ''}</span></div>${right || '<span></span>'}<div class="vs">${s}${s2 ? `<br>${s2}` : ''}</div>${bar}${acts}${rt ? `<div style="grid-column:2/4">${rt}</div>` : ''}</div>`;
 }
 function portDests(at) {
   const k = 'p' + at;
@@ -2327,15 +2355,19 @@ function vLogistyka() {
   h += all.map(([u, ship], i) => vCard(u, ship, i)).join('');
   // --- garaże i pojazdy ---
   const gars = Object.keys(S.L).filter(l => S.L[l].gar);
-  h += `<details class="more" data-k="gar" ${dOpen('gar', !S.veh.length) ? 'open' : ''}><summary>Kup pojazd${gars.length ? ` · garaże: ${gars.length}` : ''}</summary><div>`;
+  h += `<details class="more" data-k="gar" ${dOpen('gar', !S.veh.length) ? 'open' : ''}><summary>Garaże i nowe pojazdy${gars.length ? ` · ${gars.length}` : ''}</summary><div>`;
   if (!gars.length) h += `<div class="mut small">Nie masz garażu. Kup działkę w zakładce Budowa i postaw na niej garaż (mała — dostawczaki, średnia — ciężarówki, duża — TIR-y).</div>`;
   else {
     if (!gars.includes(ui.garAt)) ui.garAt = gars[0];
     if (!VEH[ui.vehK]) ui.vehK = 'van';
     const vk = VEH[ui.vehK], full = garUsed(S, ui.garAt) >= garCap(S, ui.garAt), gc = garCls(S, ui.garAt), big = VCLS[ui.vehK] > gc;
-    h += `<label class="f">Garaż</label><div class="chips">${gars.map(l => `<button class="${l === ui.garAt ? 'on' : ''}" data-a="garSel" data-v="${l}">${esc(LOC[l].n)} <small>${garUsed(S, l)}/${garCap(S, l)}</small></button>`).join('')}</div>
+    h += `<label class="f">Garaż</label><div class="chips">${gars.map(l => `<button class="${l === ui.garAt ? 'on' : ''}" data-a="garSel" data-v="${l}">${esc(LOC[l].n)} <small>${garUsed(S, l)}/${garCap(S, l)}</small></button>`).join('')}</div>`;
+    h += plots(S.L[ui.garAt]).filter(p => p.g).map(p => `<div class="gcard"><div class="row"><span class="grow"><b>🅿️ Garaż poz. ${p.g}</b> <span class="mut small">${PSZ[p.sz].n.toLowerCase()} działka · do ${['dostawczaków', 'ciężarówek', 'TIR-ów'][p.sz]} · ${p.g * GSLOT[p.sz]} miejsc</span></span></div>
+      <div class="lvbar"><i style="width:${p.g / GARMAX * 100}%"></i></div>
+      <div class="row"><span class="grow mut small">Każdy poziom: +${GSLOT[p.sz]} miejsca (maks. poz. ${GARMAX})</span>${p.g >= GARMAX ? '<span class="mut small">maks. poziom</span>' : `<button class="btn s g" data-a="garUp" data-l="${ui.garAt}" data-p="${p.id}" ${!canL(ui.garAt, garUpP(p)) ? 'disabled' : ''}>Ulepsz — ${mL(garUpP(p), ui.garAt)}</button>`}</div></div>`).join('');
+    h += `
       <div class="vpick">${Object.entries(VEH).map(([k, v]) => `<button class="${k === ui.vehK ? 'on' : ''}" data-a="vehSel" data-v="${k}"><b>${VIC[k]} ${v.n}${VCLS[k] > gc ? ' 🔒' : ''}</b><small>${String(v.cap).replace('.', ',')} t · ${v.spd} km/h · ${mL(v.cost, ui.garAt)}</small></button>`).join('')}</div>
-      <div class="btns"><button class="btn p" data-a="veh" ${!canL(ui.garAt, vk.cost) || full || big ? 'disabled' : ''}>${big ? `Wymaga garażu na ${['małej', 'średniej', 'dużej'][VCLS[ui.vehK]]} działce` : full ? 'Garaż pełny — rozbuduj' : `Kup: ${vk.n} — ${mL(vk.cost, ui.garAt)}`}</button></div>`;
+      <div class="btns"><button class="btn p" data-a="veh" ${!canL(ui.garAt, vk.cost) || full || big ? 'disabled' : ''}>${big ? `Wymaga garażu na ${['małej', 'średniej', 'dużej'][VCLS[ui.vehK]]} działce` : full ? 'Garaż pełny — ulepsz go wyżej' : `Kup: ${vk.n} — ${mL(vk.cost, ui.garAt)}`}</button></div>`;
   }
   h += `</div></details>`;
   // --- porty i statki ---
@@ -2773,8 +2805,8 @@ function act(a, d) {
       if (!$('modal').hidden) { save(); plotSheet(d.l, p.id); render(); return; } break;
     }
     case 'garUp': {
-      const L = S.L[d.l], p = plots(L).find(x => x.id == d.p); if (!p || !p.g || !canL(d.l, garUpP(p))) return;
-      payC(S, curOf(d.l), garUpP(p)); p.g++; syncGar(L); toast(`Garaż poz. ${p.g}`);
+      const L = S.L[d.l], p = plots(L).find(x => x.id == d.p); if (!p || !p.g || p.g >= GARMAX || !canL(d.l, garUpP(p))) return;
+      payC(S, curOf(d.l), garUpP(p)); p.g++; syncGar(L); toast(`Garaż poz. ${p.g} — ${garCap(S, d.l)} miejsc w ${LOC[d.l].n}`);
       if (!$('modal').hidden) { save(); plotSheet(d.l, p.id); render(); return; } break;
     }
     case 'pSell': {
@@ -2855,6 +2887,15 @@ function act(a, d) {
       const btn = document.querySelector('[data-a=dpGo]'); if (btn) { btn.classList.add('launch'); btn.disabled = true; }
       setTimeout(dpLaunch, RM ? 0 : 650); return; }
     case 'garSel': ui.garAt = d.v; break;
+    case 'vUpS': vehSheet(d.id); return;
+    case 'vUp': {
+      const u = S.veh.find(x => x.id == d.id); if (!u || u.st !== 'idle' || u.pend || vLv(u) >= VUP.length) return;
+      const c = vUpCost(u); if (!canL(u.at, c)) { toast(`Za mało ${curOf(u.at)}`); return; }
+      const oc = uCap(u, false); payC(S, curOf(u.at), c); u.lv = vLv(u) + 1;
+      if (u.r && G[u.r.g] && (u.r.want || 0) >= oc / G[u.r.g].w - 1e-6) u.r.want = uCap(u, false) / G[u.r.g].w; // trasa wozi pełny ładunek
+      toast(`${uName(u, false)}: ${vUp(u).n.toLowerCase()} — ładowność ${String(uCap(u, false)).replace('.', ',')} t`);
+      save(); vehSheet(u.id); render(true); return;
+    }
     case 'vehSel': ui.vehK = d.v; break;
     case 'shipSel': ui.shipAt = d.v; break;
     case 'theme': setTheme(d.v); save(); settings(); render(true); return;
