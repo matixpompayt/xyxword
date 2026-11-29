@@ -3199,14 +3199,21 @@ async function auGoogle() {
   try {
     const C = window.Capacitor, P = C && C.Plugins && C.Plugins.FirebaseAuthentication;
     if (P && C.isNativePlatform && C.isNativePlatform()) { // Android: natywne okno Google → token → Firebase JS
-      const r = await P.signInWithGoogle({ skipNativeAuth: true });
+      let r;
+      try { r = await P.signInWithGoogle({ skipNativeAuth: true }); } // nowe okno Google (Credential Manager)
+      catch (e) { // „No credentials available” — próba klasycznym oknem wyboru konta
+        if (!/no credential/i.test(String((e && (e.message || e.code)) || e))) throw e;
+        r = await P.signInWithGoogle({ skipNativeAuth: true, useCredentialManager: false });
+      }
       const tok = r && r.credential && r.credential.idToken;
       if (!tok) throw { code: 'google/no-token' };
       await firebase.auth().signInWithCredential(firebase.auth.GoogleAuthProvider.credential(tok));
     } else await firebase.auth().signInWithPopup(new firebase.auth.GoogleAuthProvider());
   } catch (err) {
     const m = String((err && (err.code || err.message)) || err);
-    au.err = /cancel|popup-closed|12501/i.test(m) ? '' : (AUTH_ERR[err.code] || 'Logowanie Google nie powiodło się: ' + m);
+    au.err = /cancel|popup-closed|12501/i.test(m) ? '' : /no credential|developer_error|^10\b|: 10\b/i.test(m)
+      ? 'Logowanie Google w aplikacji jest chwilowo niedostępne. Zaloguj się e-mailem albo przez Google w przeglądarce — to to samo konto.'
+      : (AUTH_ERR[err.code] || 'Logowanie Google nie powiodło się: ' + m);
     au.justReg = false;
   }
   au.busy = false; if (!S) renderAuth();
