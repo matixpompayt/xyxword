@@ -339,7 +339,9 @@ const B = {
 const LVMAX = 10, T0 = 72;                     // 10 poziomów; budowa zwraca się w ~150 h gry
 const vOut = d => Object.entries(d.out).reduce((a, [g, v]) => a + v * G[g].p, 0);
 const vIn = d => Object.entries(d.in || {}).reduce((a, [g, v]) => a + v * G[g].p, 0);
-const OPEX = id => .38 * Math.max(0, vOut(B[id]) - vIn(B[id]));            // koszt operacyjny na jednostkę (praca, energia); v0.31: było 0,5 — po podatkach i cenach lokalnych zostawało za mało
+const OPEX = id => .25 * Math.max(0, vOut(B[id]) - vIn(B[id]));            // koszt operacyjny na jednostkę (praca, energia); v0.31: 0,5 → 0,38; v0.37: → 0,25
+const START_H = 24 * 7;                                                      // ulga na start: przez pierwsze 7 dni gry produkcja o połowę tańsza
+const PWS = [.25, .5, .75, 1];                                                // moc produkcji zakładu
 const capQ = (id, l) => { const [a, b] = B[id].c; return a * Math.pow(b / a, (Math.min(LVMAX, Math.max(1, l)) - 1) / (LVMAX - 1)); };
 const mainG = id => Object.keys(B[id].out)[0];
 const netH = (id, l) => capQ(id, l) * (vOut(B[id]) - vIn(B[id])) * .5;  // tylko do cen budowy (bez zmian od v0.25)
@@ -564,8 +566,8 @@ function takeL(L, g, q, pref) { // bierze z: wybranego składu, placu, magazynó
   for (const st of ss) { if (got >= q - 1e-12) break; const h = st.inv[g] || 0; if (h <= 0) continue; const t = Math.min(h, q - got); st.inv[g] = h - t; if (st.inv[g] < 1e-9) delete st.inv[g]; got += t; }
   return got;
 }
-function putL(L, g, q, pref) { // kładzie do: wybranego składu, potem do magazynów
-  const ss = stores(L).filter(st => st.k !== 'y' && (st.id === pref || st.k === 'm')).sort((a, b) => (b.id === pref) - (a.id === pref)); let put = 0;
+function putL(L, g, q, pref, only) { // kładzie do: wybranego składu, potem do magazynów (only — tylko do wybranego)
+  const ss = stores(L).filter(st => st.k !== 'y' && (st.id === pref || (!only && st.k === 'm'))).sort((a, b) => (b.id === pref) - (a.id === pref)); let put = 0;
   for (const st of ss) { if (put >= q - 1e-12) break; const room = stFreeOf(st) / G[g].w; if (room <= 0) continue; const t = Math.min(room, q - put); st.inv[g] = (st.inv[g] || 0) + t; put += t; }
   return put;
 }
@@ -979,17 +981,25 @@ function prod(s, dt) { // produkcja i koszty za dt godzin
     for (const b of L.bld) {
       const d = B[b.t]; if (!d) continue;
       if (b.off) { b.st = 'Zatrzymany'; continue; }
-      const k = capQ(b.t, b.l) * prodM * dt, ox = OPEX(b.t) * capQ(b.t, b.l) * upkM * dt, own = 'b' + b.id;
-      let f = 1; const miss = [];
+      const pw = b.pw || 1, auto = b.auto !== false, ulga = (s.hour || 0) < START_H ? .5 : 1;
+      const k = capQ(b.t, b.l) * prodM * dt * pw, ox = OPEX(b.t) * capQ(b.t, b.l) * upkM * dt * pw * ulga, own = 'b' + b.id;
+      let f = 1, fa = 1; const miss = [];
       for (const g in d.in || {}) { const r = invOf(L, g) / (d.in[g] * k); if (r < 1) miss.push(G[g].n); f = Math.min(f, r); }
       if (f <= 1e-4) { b.st = 'Stoi — brak: ' + miss.join(', '); continue; }
       const ow = Object.entries(d.out).reduce((a, [g, v]) => a + v * G[g].w * locF(s, lid, d, g), 0);
-      const room = stores(L).filter(st => st.id === own || st.k === 'm').reduce((a, st) => a + stFreeOf(st), 0);
-      if (room < ow * k * f) { f = Math.max(0, room / (ow * k)); if (f <= 1e-4) { b.st = 'Stoi — pełny skład i magazyn'; continue; } miss.push('miejsca w składzie'); }
+      if (auto) { // produkcja pod zbyt: od 2 h zapasu wyrobów w składzie zakładu zwalnia, przy 4 h staje; magazyn nie jest zapychany
+        const st = stById(L, own), full = 4 * capQ(b.t, b.l) * prodM * Object.entries(d.out).reduce((a, [g, v]) => a + v * G[g].w, 0);
+        const ph = st && full > 0 ? Object.keys(d.out).reduce((a, g) => a + (st.inv[g] || 0) * G[g].w, 0) / full : 0;
+        fa = clamp((1 - ph) / .5, 0, 1);
+        if (fa <= 1e-3) { b.st = 'Czeka — towar nie schodzi (produkcja pod zbyt)'; continue; }
+      }
+      const room = stores(L).filter(st => st.id === own || (!auto && st.k === 'm')).reduce((a, st) => a + stFreeOf(st), 0);
+      if (room < ow * k * f) { f = Math.max(0, room / (ow * k)); if (f <= 1e-4) { b.st = auto ? 'Czeka — pełny skład zakładu' : 'Stoi — pełny skład i magazyn'; continue; } miss.push('miejsca w składzie'); }
+      const lim = fa < f; f = Math.min(f, fa);
       for (const g in d.in || {}) { takeL(L, g, d.in[g] * k * f, own); fq(s, 1, g, d.in[g] * k * f); }
-      for (const g in d.out) { const q = d.out[g] * k * f * locF(s, lid, d, g); putL(L, g, q, own); fq(s, 0, g, q); }
+      for (const g in d.out) { const q = d.out[g] * k * f * locF(s, lid, d, g); putL(L, g, q, own, auto); fq(s, 0, g, q); }
       u += ox * f; fin(s, 'prod', -ox * f);
-      b.st = f < .995 ? `Praca ${Math.round(f * 100)}% — mało: ${miss.join(', ')}` : '';
+      b.st = f < .995 ? (lim ? `Praca ${Math.round(f * pw * 100)}% — pod zbyt, towar schodzi wolniej` : `Praca ${Math.round(f * pw * 100)}% — mało: ${miss.join(', ')}`) : '';
     }
     if (L.port) { const x = PORT_UPK * upkM * dt; u += x; fin(s, 'port', -x); }
     for (const p of plots(L)) { const x = (plotCost(lid, p.sz) * PLOT_UPK * p.lv + (p.mg ? MAGC[p.sz] * MAG_UPK * p.mg : 0)) * upkM * dt; u += x; fin(s, 'dz', -x); }
@@ -1234,8 +1244,9 @@ function vFinanse() { // skąd zyski i straty: średnio na godzinę z ostatnich 
   const lag = Object.entries(F.q).map(([g, a]) => [g, a[0] + a[3], a[1] + a[2]]).filter(([g, inp, out]) => inp > 1e-6 && inp - out > inp * .1).sort((a, b) => (b[1] - b[2]) * G[b[0]].p - (a[1] - a[2]) * G[a[0]].p);
   const fixed = -((F.r.dz || 0) + (F.r.gar || 0) + (F.r.port || 0) + (F.r.poj || 0) + (F.r.zakl || 0));
   const tips = [];
-  if (lag.length) tips.push(`Towar zalega w składach: ${lag.slice(0, 3).map(([g, i, o]) => `${G[g].n.toLowerCase()} — produkujesz ${uq(i, g)}/h, a sprzedajesz i zużywasz ${uq(o, g)}/h`).join('; ')}. Za produkcję płacisz od razu, więc zatrzymaj część zakładów albo wyślij więcej pojazdów (np. ciężarówkę zamiast dostawczaka).`);
+  if (lag.length) tips.push(`Towar zalega w składach: ${lag.slice(0, 3).map(([g, i, o]) => `${G[g].n.toLowerCase()} — produkujesz ${uq(i, g)}/h, a sprzedajesz i zużywasz ${uq(o, g)}/h`).join('; ')}. Za produkcję płacisz od razu: włącz „Pod zbyt” albo zmniejsz moc zakładu w Budowie, albo wyślij więcej pojazdów.`);
   if (fixed > (F.r.sprz || 0) * .5 && fixed > 50) tips.push(`Koszty stałe (${mH(fixed)}/h) to ponad połowa sprzedaży. Najwięcej kosztuje: ${[['dz', 'działki i magazyny'], ['gar', 'garaże'], ['port', 'porty'], ['poj', 'pojazdy'], ['zakl', 'zakłady']].sort((a, b) => (F.r[a[0]] || 0) - (F.r[b[0]] || 0))[0][1]}.`);
+  if ((S.hour || 0) < START_H) h += `<div class="card hint small">🎁 Ulga na start: produkcja o połowę tańsza jeszcze przez ${durTxt((START_H - S.hour) * HOUR)} gry.</div>`;
   if (tips.length && F.H >= 1) h += `<div class="card hint">${tips.map(t => `<div class="small" style="margin:2px 0">${t}</div>`).join('')}</div>`;
   return h;
 }
@@ -1923,7 +1934,9 @@ function vBudowa() {
     const d = B[b.t], k = capQ(b.t, b.l) * (1 + .08 * S.perk.prod), uc = upCost(b), mg = mainG(b.t);
     h += `<div class="card"><div class="row"><div class="grow"><span class="tier t${d.t}">${TIER[d.t]}</span><span class="bname">${d.n}</span> <span class="mut">poz. ${b.l}/${LVMAX}</span></div></div>
       <div class="lvbar"><i style="width:${b.l / LVMAX * 100}%"></i></div>
-      <div class="flow">${flowTxt(d, k, lid)}</div>${b.st ? `<div class="warn">${esc(b.st)}</div>` : ''}
+      <div class="flow">${flowTxt(d, k * (b.pw || 1), lid)}</div>${b.st ? `<div class="warn">${esc(b.st)}</div>` : ''}
+      <div class="pwrow"><span class="mut small">Moc</span><div class="seg4">${PWS.map(v => `<button class="${(b.pw || 1) === v ? 'on' : ''}" data-a="bPw" data-l="${lid}" data-id="${b.id}" data-v="${v}">${v * 100}%</button>`).join('')}</div>
+        <button class="toggle ${b.auto !== false ? 'on' : ''}" data-a="bAuto" data-l="${lid}" data-id="${b.id}" title="Zwalnia, gdy towar nie schodzi">${b.auto !== false ? '✓ ' : ''}Pod zbyt</button></div>
       <div class="btns">${b.l < LVMAX ? `<button class="btn s g" data-a="up" data-l="${lid}" data-id="${b.id}" ${!canL(lid, uc) ? 'disabled' : ''}>Ulepsz do ${uq(capQ(b.t, b.l + 1), mg)}/h — ${mL(uc, lid)}</button>` : '<span class="pos small" style="align-self:center">Maksymalny poziom</span>'}
       <button class="btn s ${b.off ? 'p' : ''}" data-a="bOff" data-l="${lid}" data-id="${b.id}">${b.off ? '▶ Wznów' : '⏸ Zatrzymaj'}</button>
       ${d.in && USER && DB ? `<button class="btn s" data-a="ordOpen" data-l="${lid}" data-id="${b.id}">👤 Skup od graczy</button>` : ''}
@@ -2949,6 +2962,8 @@ function act(a, d) {
       const c = (S.ct || []).find(x => x.id === d.id); if (!c) return;
       const pen = Math.max(0, c.days - (c.ck || 0)) * c.per * c.price * .1; payC(S, curOf(c.lid), pen); fin(S, 'kary', -pen); c.st = 'end'; toast(`Kontrakt zerwany — kara ${mL(pen, c.lid)}`); break;
     }
+    case 'bPw': { const b = S.L[d.l].bld.find(x => x.id == d.id); if (!b) return; b.pw = +d.v; toast(`${B[b.t].n}: moc ${Math.round(b.pw * 100)}% — koszty produkcji też ${Math.round(b.pw * 100)}%`); break; }
+    case 'bAuto': { const b = S.L[d.l].bld.find(x => x.id == d.id); if (!b) return; b.auto = b.auto === false; toast(b.auto ? `${B[b.t].n}: produkcja pod zbyt — zwalnia, gdy towar nie schodzi` : `${B[b.t].n}: pełna produkcja, nadwyżka idzie do magazynu`); break; }
     case 'bOff': { const b = S.L[d.l].bld.find(x => x.id == d.id); if (!b) return; b.off = !b.off; b.st = b.off ? 'Zatrzymany' : ''; toast(`${B[b.t].n}: ${b.off ? 'produkcja zatrzymana' : 'produkcja wznowiona'}`);
       if (!$('modal').hidden && d.p) { save(); plotSheet(d.l, d.p); render(); return; } break; }
     case 'ordOpen': ordSheet(d.l, d.id); return;
