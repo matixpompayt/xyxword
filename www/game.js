@@ -4,7 +4,7 @@
 const SAVE = 'xyxword_save_v1';
 const HOUR_MS = 3600000;         // czas rzeczywisty: 1 godzina gry = 1 godzina
 const SEASON_H = 24 * 30;        // sezon = 30 dni gry
-const OFFLINE_MAX_H = 24 * 10;   // max 10 dni symulacji offline
+const OFFLINE_MAX_H = 24;   // gracz poza grą: firma pracuje jeszcze 24 h gry, potem stoi (produkcja, pojazdy i koszty wstrzymane)
 // ===== CZAS GRY: tempo ustawia admin (cfg/time w Firestore) =====
 // m: 'local' — zegar gry = zegar rzeczywisty; 'fast' — od chwili r0 (ms rzeczywiste) czas gry płynie k razy szybciej od g0 (k = 0 → pauza)
 // j: skoki czasu (np. powrót do czasu lokalnego): { ep, at: kiedy (ms rzecz.), from: czas gry przed, to: czas gry po }
@@ -964,9 +964,11 @@ const FIN = { sprz: 'Sprzedaż towaru', zak: 'Zakup towaru', prod: 'Produkcja (p
   gar: 'Garaże (raz na dobę)', port: 'Porty', poj: 'Przeglądy pojazdów (co 15 000 km)', trans: 'Paliwo, kierowcy, cło', kary: 'Kary z kontraktów' };
 function fin(s, k, v) { if (v) { const c = s.fc || (s.fc = {}); c[k] = (c[k] || 0) + v; } }
 function fq(s, i, g, q) { if (q > 0 && G[g]) { const c = s.fc || (s.fc = {}), m = c.q || (c.q = {}), a = m[g] || (m[g] = [0, 0, 0, 0]); a[i] += q; } } // 0 wyprodukowane, 1 zużyte, 2 sprzedane, 3 kupione
-function finSum(s) { // średnio na godzinę z ostatnich (do) 24 h
-  const H = (s.fh || []).length, r = {}, q = {}; if (!H) return { H: 0, r, q, op: 0 };
-  for (const h of s.fh) { for (const k in FIN) r[k] = (r[k] || 0) + (h[k] || 0) / H; for (const g in h.q || {}) { const a = q[g] || (q[g] = [0, 0, 0, 0]); h.q[g].forEach((v, i) => a[i] += v / H); } }
+function finSum(s) { // średnio na godzinę: ostatnie (do) 24 pełne godziny + zaczęta godzina — liczy się od razu
+  const fh = s.fh || [], fr = s.hT && s.clock ? clamp(1 - (s.hT - s.clock) / HOUR, 0, 1) : 0, H = fh.length + fr, r = {}, q = {};
+  if (H <= 0) return { H: 0, r, q, op: 0 };
+  const D = Math.max(H, 1 / 60);
+  for (const h of [...fh, s.fc || {}]) { for (const k in FIN) r[k] = (r[k] || 0) + (h[k] || 0) / D; for (const g in h.q || {}) { const a = q[g] || (q[g] = [0, 0, 0, 0]); h.q[g].forEach((v, i) => a[i] += v / D); } }
   return { H, r, q, op: Object.values(r).reduce((a, b) => a + b, 0) };
 }
 // ================== SYMULACJA 1 GODZINY ==================
@@ -1223,9 +1225,9 @@ function locChips(list, sel, act) {
 const bldCount = () => Object.values(S.L).reduce((a, L) => a + L.bld.length, 0);
 
 function vFinanse() { // skąd zyski i straty: średnio na godzinę z ostatnich 24 h gry
-  const F = finSum(S); if (!F.H) return `<h2>Finanse</h2><div class="card mut small">Zestawienie przychodów i kosztów pojawi się po pierwszej pełnej godzinie gry.</div>`;
+  const F = finSum(S); if (!F.H) return `<h2>Finanse</h2><div class="card mut small">Zestawienie pojawi się za chwilę, gdy ruszy zegar gry.</div>`;
   const rows = Object.entries(FIN).map(([k, n]) => [k, n, F.r[k] || 0]).filter(x => Math.abs(x[2]) >= .5).sort((a, b) => b[2] - a[2]), mx = Math.max(1, ...rows.map(x => Math.abs(x[2])));
-  let h = `<h2>Finanse <span class="mut small" style="font-family:Barlow;font-weight:500">średnio na godzinę, ostatnie ${F.H} h gry</span></h2><div class="card fin">`;
+  let h = `<h2>Finanse <span class="mut small" style="font-family:Barlow;font-weight:500">średnio na godzinę, ${F.H < 1 ? `ostatnie ${Math.max(1, Math.round(F.H * 60))} min gry` : `ostatnie ${Math.round(F.H)} h gry`}</span></h2><div class="card fin">`;
   h += rows.map(([k, n, v]) => `<div class="fr"><span class="grow">${n}</span><span class="fb"><i class="${v >= 0 ? 'p' : 'n'}" style="width:${Math.abs(v) / mx * 100}%"></i></span><b class="${v >= 0 ? 'pos' : 'neg'}">${v >= 0 ? '+' : ''}${mH(v)}</b></div>`).join('') || '<div class="mut small">Brak ruchu.</div>';
   h += `<div class="fr tot"><span class="grow">Wynik operacyjny</span><b class="${F.op >= 0 ? 'pos' : 'neg'}">${F.op >= 0 ? '+' : ''}${mH(F.op)}/h</b></div><div class="mut small" style="margin-top:4px">Bez inwestycji (zakup działek, budowa, pojazdy).</div></div>`;
   // towar, który zalega w składach (produkcja + zakupy większe niż zużycie + sprzedaż)
@@ -1234,7 +1236,7 @@ function vFinanse() { // skąd zyski i straty: średnio na godzinę z ostatnich 
   const tips = [];
   if (lag.length) tips.push(`Towar zalega w składach: ${lag.slice(0, 3).map(([g, i, o]) => `${G[g].n.toLowerCase()} — produkujesz ${uq(i, g)}/h, a sprzedajesz i zużywasz ${uq(o, g)}/h`).join('; ')}. Za produkcję płacisz od razu, więc zatrzymaj część zakładów albo wyślij więcej pojazdów (np. ciężarówkę zamiast dostawczaka).`);
   if (fixed > (F.r.sprz || 0) * .5 && fixed > 50) tips.push(`Koszty stałe (${mH(fixed)}/h) to ponad połowa sprzedaży. Najwięcej kosztuje: ${[['dz', 'działki i magazyny'], ['gar', 'garaże'], ['port', 'porty'], ['poj', 'pojazdy'], ['zakl', 'zakłady']].sort((a, b) => (F.r[a[0]] || 0) - (F.r[b[0]] || 0))[0][1]}.`);
-  if (tips.length) h += `<div class="card hint">${tips.map(t => `<div class="small" style="margin:2px 0">${t}</div>`).join('')}</div>`;
+  if (tips.length && F.H >= 1) h += `<div class="card hint">${tips.map(t => `<div class="small" style="margin:2px 0">${t}</div>`).join('')}</div>`;
   return h;
 }
 function vFirma() {
@@ -2646,6 +2648,7 @@ function renderTop() {
   tweenCash();
   $('cash').style.color = wal(S, homeCur()) < 0 ? 'var(--bad)' : '';
   const nw = Object.keys(S.w || {}).filter(c => c !== homeCur() && Math.abs(S.w[c]) >= .5).length;
+  S.inc = finSum(S).op; // na bieżąco, także w pierwszej godzinie
   $('inc').textContent = (S.inc >= 0 ? '+' : '') + mH(S.inc) + '/h';
   const ws = Object.keys(S.w).filter(c => c === homeCur() || Math.abs(S.w[c]) >= .5).sort((a, b) => (b === homeCur()) - (a === homeCur()) || S.w[b] / rate(b) - S.w[a] / rate(a));
   const wb = $('wbar'), html = ws.map(c => `<span class="${S.w[c] < 0 ? 'neg' : ''}"><b>${Math.round(S.w[c]).toLocaleString('pl-PL')}</b> ${c}</span>`).join('') + `<button data-a="goKantor" aria-label="Kantor">+</button>`;
@@ -3248,7 +3251,9 @@ function startGame(s) {
     const off = (gNow() - (S.clock || gNow())) / HOUR;
     if (off > .05) {
       const c0 = totUSD(S); advance(S, gNow());
-      setTimeout(() => toast(`Pod Twoją nieobecność minęło ${durTxt(off * HOUR)} · ${totUSD(S) - c0 >= 0 ? '+' : ''}${mH(totUSD(S) - c0)}`), 400);
+      const d = totUSD(S) - c0, res = `${d >= 0 ? '+' : ''}${mH(d)}`;
+      if (off > OFFLINE_MAX_H) addNews(S, `Byłeś poza grą ${durTxt(off * HOUR)}. Firma pracowała ${OFFLINE_MAX_H} h, potem stała: produkcja, pojazdy i koszty były wstrzymane. Wynik: ${res}`);
+      setTimeout(() => toast(off > OFFLINE_MAX_H ? `Poza grą ${durTxt(off * HOUR)} — firma pracowała ${OFFLINE_MAX_H} h, potem stała · ${res}` : `Pod Twoją nieobecność minęło ${durTxt(off * HOUR)} · ${res}`), 400);
     } else advance(S, gNow());
   }
   acc = 0; prev = performance.now();
@@ -3534,7 +3539,7 @@ function admTime() {
       lst.push('Godziny szczytu na drogach i pora dnia będą zgodne z zegarem w telefonie.');
     } else if (sel.k === 0) lst.push('Produkcja, pojazdy, koszty i sezon stoją u wszystkich graczy, aż zmienisz tempo.');
     else lst.push(`1 minuta na zegarku = ${kTxt(sel.k)} min gry.`, `Przejazd 2 h trwa ${durTxt(2 * H / sel.k)}, sezon (30 dni gry) — ${durTxt(30 * 24 * H / sel.k)}.`,
-      'Zegar gry płynie dalej od obecnej chwili, bez skoku.', ...(sel.k > 24 ? ['Gracze offline dostaną nadrobione najwyżej 10 dni gry.'] : []));
+      'Zegar gry płynie dalej od obecnej chwili, bez skoku.', `Firma gracza, który nie gra, pracuje jeszcze ${OFFLINE_MAX_H} h gry (${durTxt(OFFLINE_MAX_H * H / sel.k)} na zegarku), potem stoi.`);
     h += `<div class="card hint" style="margin-top:12px"><b>${sel.m === 'local' ? 'Czas lokalny 1:1' : sel.k === 0 ? 'Pauza' : '1:' + kTxt(sel.k)}</b>${lst.map(x => `<div class="small" style="margin-top:5px">${x}</div>`).join('')}
       <div class="btns"><button class="btn p" data-a="admTset" ${tSame(c, sel) ? 'disabled' : ''}>Zastosuj u wszystkich</button><button class="btn" data-a="admTsel" data-m="">Anuluj</button></div></div>`;
   }
