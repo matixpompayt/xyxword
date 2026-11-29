@@ -962,7 +962,7 @@ function addNews(s, t) { s.news.unshift({ h: s.hour, c: s.clock, t }); s.news.le
 function tstr(h) { const t = new Date((S && S.clock) || gNow()), d = Math.floor(h / 24) + 1; return `Dzień ${d}, ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`; }
 
 // ===== FINANSE: przychody i koszty wg kategorii (okno 24 h gry) =====
-const FIN = { sprz: 'Sprzedaż towaru', zak: 'Zakup towaru', prod: 'Produkcja (praca, energia)', zakl: 'Utrzymanie zakładów (raz na dobę)', dz: 'Działki i magazyny',
+const FIN = { sprz: 'Sprzedaż towaru', zak: 'Zakup towaru', prod: 'Produkcja (płatna raz na dobę)', zakl: 'Utrzymanie zakładów (raz na dobę)', dz: 'Działki i magazyny',
   gar: 'Garaże (raz na dobę)', port: 'Porty', poj: 'Przeglądy pojazdów (co 15 000 km)', trans: 'Paliwo, kierowcy, cło', kary: 'Kary z kontraktów' };
 function fin(s, k, v) { if (v) { const c = s.fc || (s.fc = {}); c[k] = (c[k] || 0) + v; } }
 function fq(s, i, g, q) { if (q > 0 && G[g]) { const c = s.fc || (s.fc = {}), m = c.q || (c.q = {}), a = m[g] || (m[g] = [0, 0, 0, 0]); a[i] += q; } } // 0 wyprodukowane, 1 zużyte, 2 sprzedane, 3 kupione
@@ -979,7 +979,7 @@ function prod(s, dt) { // produkcja i koszty za dt godzin
   for (const lid in s.L) {
     const L = s.L[lid]; let u = 0;
     for (const b of L.bld) {
-      const d = B[b.t]; if (!d) continue;
+      const d = B[b.t]; if (!d) continue; b.cr = 0;
       if (b.off) { b.st = 'Zatrzymany'; continue; }
       const pw = b.pw || 1, auto = b.auto !== false, ulga = (s.hour || 0) < START_H ? .5 : 1;
       const k = capQ(b.t, b.l) * prodM * dt * pw, ox = OPEX(b.t) * capQ(b.t, b.l) * upkM * dt * pw * ulga, own = 'b' + b.id;
@@ -998,7 +998,7 @@ function prod(s, dt) { // produkcja i koszty za dt godzin
       const lim = fa < f; f = Math.min(f, fa);
       for (const g in d.in || {}) { takeL(L, g, d.in[g] * k * f, own); fq(s, 1, g, d.in[g] * k * f); }
       for (const g in d.out) { const q = d.out[g] * k * f * locF(s, lid, d, g); putL(L, g, q, own, auto); fq(s, 0, g, q); }
-      u += ox * f; fin(s, 'prod', -ox * f);
+      L.pc = (L.pc || 0) + ox * f; fin(s, 'prod', -ox * f); b.cr = dt > 0 ? ox * f / dt : 0; // koszt produkcji narasta, płatny raz na dobę (daily)
       b.st = f < .995 ? (lim ? `Praca ${Math.round(f * pw * 100)}% — pod zbyt, towar schodzi wolniej` : `Praca ${Math.round(f * pw * 100)}% — mało: ${miss.join(', ')}`) : '';
     }
     if (L.port) { const x = PORT_UPK * upkM * dt; u += x; fin(s, 'port', -x); }
@@ -1007,14 +1007,15 @@ function prod(s, dt) { // produkcja i koszty za dt godzin
   }
   s.upkA = (s.upkA || 0) + upk;
 }
-function daily(s) { // raz na dobę gry: utrzymanie zakładów i garaży (ta sama kwota, którą wcześniej brało co godzinę)
-  const upkM = Math.max(.3, 1 - .07 * s.perk.upk); let tot = 0;
+function daily(s) { // raz na dobę gry: produkcja z całej doby (suma faktycznej produkcji), utrzymanie zakładów i garaży (kwota jak wcześniej za godzinę)
+  const upkM = Math.max(.3, 1 - .07 * s.perk.upk); let tot = 0, prd = 0;
   for (const lid in s.L) {
-    const L = s.L[lid], z = L.bld.reduce((a, b) => a + (B[b.t] ? cumCost(b.t, b.l) * .0002 * upkM : 0), 0), g = L.gar ? GAR_UPK * L.gar * upkM : 0;
-    if (z + g > 0) { payC(s, curOf(lid), z + g); fin(s, 'zakl', -z); fin(s, 'gar', -g); tot += z + g; }
+    const L = s.L[lid], z = L.bld.reduce((a, b) => a + (B[b.t] ? cumCost(b.t, b.l) * .0002 * upkM : 0), 0), g = L.gar ? GAR_UPK * L.gar * upkM : 0, pc = L.pc || 0;
+    L.pc = 0;
+    if (z + g + pc > 0) { payC(s, curOf(lid), z + g + pc); fin(s, 'zakl', -z); fin(s, 'gar', -g); tot += z + g; prd += pc; }
   }
   s.upkD = tot;
-  if (tot > 0) addNews(s, `Dobowe utrzymanie zakładów i garaży: ${mH(tot)}`);
+  if (tot + prd > 0) addNews(s, `Rozliczenie doby: produkcja ${mH(prd)}, utrzymanie zakładów i garaży ${mH(tot)}`);
 }
 // przeglądy pojazdów: co 15 000 km olej silnikowy, filtry i przegląd (koszt w $, rośnie z ulepszeniami)
 const SVC_KM = 15000, SVC = { van: 260, truck: 680, tir: 1050 };
@@ -1239,6 +1240,8 @@ function vFinanse() { // skąd zyski i straty: średnio na godzinę z ostatnich 
   const rows = Object.entries(FIN).map(([k, n]) => [k, n, F.r[k] || 0]).filter(x => Math.abs(x[2]) >= .5).sort((a, b) => b[2] - a[2]), mx = Math.max(1, ...rows.map(x => Math.abs(x[2])));
   let h = `<h2>Finanse <span class="mut small" style="font-family:Barlow;font-weight:500">średnio na godzinę, ${F.H < 1 ? `ostatnie ${Math.max(1, Math.round(F.H * 60))} min gry` : `ostatnie ${Math.round(F.H)} h gry`}</span></h2><div class="card fin">`;
   h += rows.map(([k, n, v]) => `<div class="fr"><span class="grow">${n}</span><span class="fb"><i class="${v >= 0 ? 'p' : 'n'}" style="width:${Math.abs(v) / mx * 100}%"></i></span><b class="${v >= 0 ? 'pos' : 'neg'}">${v >= 0 ? '+' : ''}${mH(v)}</b></div>`).join('') || '<div class="mut small">Brak ruchu.</div>';
+  const pNow = Object.values(S.L).reduce((a, L) => a + L.bld.reduce((x, b) => x + (b.off ? 0 : b.cr || 0), 0), 0), pDue = Object.values(S.L).reduce((a, L) => a + (L.pc || 0), 0);
+  h += `<div class="mut small" style="padding:6px 0 2px">Produkcja teraz: ${pNow > .01 ? '−' + mH(pNow) + '/h' : '0 zł/h — zakłady stoją'} · do zapłaty na koniec dnia gry (za ${durTxt((23 - S.hour % 24) * HOUR + Math.max(0, (S.hT || S.clock) - S.clock))}): ${mH(pDue)}</div>`;
   h += `<div class="fr tot"><span class="grow">Wynik operacyjny</span><b class="${F.op >= 0 ? 'pos' : 'neg'}">${F.op >= 0 ? '+' : ''}${mH(F.op)}/h</b></div><div class="mut small" style="margin-top:4px">Bez inwestycji (zakup działek, budowa, pojazdy).</div></div>`;
   // towar, który zalega w składach (produkcja + zakupy większe niż zużycie + sprzedaż)
   const lag = Object.entries(F.q).map(([g, a]) => [g, a[0] + a[3], a[1] + a[2]]).filter(([g, inp, out]) => inp > 1e-6 && inp - out > inp * .1).sort((a, b) => (b[1] - b[2]) * G[b[0]].p - (a[1] - a[2]) * G[a[0]].p);
@@ -2326,7 +2329,7 @@ function vDispatch() {
         const own = P.pick.k !== 'f' && P.pick.k !== 'of' && Object.values(S.L).some(L => L.bld.some(b => B[b.t] && B[b.t].out[P.g]));
         const pc = own ? gCost(P.g) * P.q : 0, real = P.net - pc, hrs = (P.tt + P.T1.drive) / 3600; // kurs + powrót
         body += `<div class="card small" style="margin:-2px 0 10px">
-          ${own ? `<div class="row"><span class="grow mut">Koszt wyprodukowania tego towaru (zapłacony już przy produkcji)</span><b>≈ ${mH(pc)}</b></div>
+          ${own ? `<div class="row"><span class="grow mut">Koszt wyprodukowania tego towaru (liczony przy produkcji)</span><b>≈ ${mH(pc)}</b></div>
           <div class="row" style="margin-top:4px"><span class="grow mut">Zysk razem z produkcją</span><b class="${real >= 0 ? 'pos' : 'neg'}">≈ ${mH(real)}</b></div>` : ''}
           <div class="row" style="margin-top:4px"><span class="grow mut">Na godzinę pracy pojazdu (z powrotem)</span><b class="${(own ? real : P.net) >= 0 ? 'pos' : 'neg'}">≈ ${mH((own ? real : P.net) / Math.max(.1, hrs))}/h</b></div></div>`;
       }
