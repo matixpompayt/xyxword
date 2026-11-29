@@ -339,7 +339,7 @@ const B = {
 const LVMAX = 10, T0 = 72;                     // 10 poziomów; budowa zwraca się w ~150 h gry
 const vOut = d => Object.entries(d.out).reduce((a, [g, v]) => a + v * G[g].p, 0);
 const vIn = d => Object.entries(d.in || {}).reduce((a, [g, v]) => a + v * G[g].p, 0);
-const OPEX = id => .15 * Math.max(0, vOut(B[id]) - vIn(B[id]));            // koszt operacyjny na jednostkę (praca, energia); v0.31: 0,5 → 0,38; v0.37: → 0,25; v0.39: → 0,15
+const OPEX = id => 0;   // koszt produkcji usunięty (v0.40); wcześniej część marży: 0,5 → 0,38 → 0,25 → 0,15. Zostają: utrzymanie, działki, transport, podatek
 const START_H = 24 * 7;                                                      // ulga na start: przez pierwsze 7 dni gry produkcja o połowę tańsza
 const PWS = [.25, .5, .75, 1];                                                // moc produkcji zakładu
 const capQ = (id, l) => { const [a, b] = B[id].c; return a * Math.pow(b / a, (Math.min(LVMAX, Math.max(1, l)) - 1) / (LVMAX - 1)); };
@@ -435,7 +435,7 @@ function newState(o = {}) {
     v: 2, created: Date.now(), setup: !!o.done, ceo: o.ceo || '', name: o.name || 'Moja Firma', color: o.color || COLORS[0], hq, hl, diff,
     w: { [curOfCC(LOC[hl].cc)]: cash * (FX0[curOfCC(LOC[hl].cc)] || 1) }, fx: {}, fxp: {}, hour: 0, last: Date.now(), tep: TCFG.ep,
     c: { [hq]: {} }, lic: { [LOC[hl].cc]: true }, L: { [hl]: newLoc() }, ships: [], veh: [], custom: [], nid: 1, m, ai: mkAI(cash, diff),
-    pl: 1, ec: 2, tr: 1, rt: 2, ec3: 1, clock: gNow(), fm: {}, ct: [], pend: [], season: 1, pp: 0, perk: { prod: 0, upk: 0, ship: 0, sell: 0 }, ev: [],
+    pl: 1, ec: 2, tr: 1, rt: 2, ec3: 1, ec4: 1, clock: gNow(), fm: {}, ct: [], pend: [], season: 1, pp: 0, perk: { prod: 0, upk: 0, ship: 0, sell: 0 }, ev: [],
     news: [], inc: 0, upk: 0, lastSeason: null, tut: { step: o.tut === false ? 99 : 0, sold: false, rew: false },
   };
   for (const g of GK) m[g].h = Array(8).fill(price(g, s));
@@ -507,6 +507,7 @@ function parseSave(raw) {
         add(s.hl); for (const id in s.L) add(id); for (const cid in s.c) add(CAP[cid]);
         s.news = s.news || []; s.news.unshift({ h: s.hour || 0, t: 'Aktualizacja: państwa i regiony! Każde państwo ma licencję, podatki i własne bonusy surowców.' });
       }
+      if (!s.ec4) { s.ec4 = 1; for (const lid in s.L || {}) if (s.L[lid]) s.L[lid].pc = 0; } // v0.40: koszt produkcji usunięty — naliczone, niezapłacone kasujemy
       if (!s.ec3) { // v0.31: trasy do firm same szukają najlepszego odbiorcy; niższe koszty stałe
         s.ec3 = 1;
         for (const u of [...(s.veh || []), ...(s.ships || [])]) if (u.r && u.r.dr && u.r.dr.k === 'f' && !String(u.r.dr.id || '').startsWith('o:')) u.r.auto = true;
@@ -1242,18 +1243,15 @@ function vFinanse() { // skąd zyski i straty: średnio na godzinę z ostatnich 
   const rows = Object.entries(FIN).map(([k, n]) => [k, n, F.r[k] || 0]).filter(x => Math.abs(x[2]) >= .5).sort((a, b) => b[2] - a[2]), mx = Math.max(1, ...rows.map(x => Math.abs(x[2])));
   let h = `<h2>Finanse <span class="mut small" style="font-family:Barlow;font-weight:500">średnio na godzinę, ${F.H < 1 ? `ostatnie ${Math.max(1, Math.round(F.H * 60))} min gry` : `ostatnie ${Math.round(F.H)} h gry`}</span></h2><div class="card fin">`;
   h += rows.map(([k, n, v]) => `<div class="fr"><span class="grow">${n}</span><span class="fb"><i class="${v >= 0 ? 'p' : 'n'}" style="width:${Math.abs(v) / mx * 100}%"></i></span><b class="${v >= 0 ? 'pos' : 'neg'}">${v >= 0 ? '+' : ''}${mH(v)}</b></div>`).join('') || '<div class="mut small">Brak ruchu.</div>';
-  const pNow = Object.values(S.L).reduce((a, L) => a + L.bld.reduce((x, b) => x + (b.off ? 0 : b.cr || 0), 0), 0), pDue = Object.values(S.L).reduce((a, L) => a + (L.pc || 0), 0);
-  h += `<div class="mut small" style="padding:6px 0 2px">Produkcja teraz: ${pNow > .01 ? '−' + mH(pNow) + '/h' : '0 zł/h — zakłady stoją'} · do zapłaty na koniec dnia gry (za ${durTxt((23 - S.hour % 24) * HOUR + Math.max(0, (S.hT || S.clock) - S.clock))}): ${mH(pDue)}</div>`;
   h += `<div class="fr tot"><span class="grow">Wynik operacyjny</span><b class="${F.op >= 0 ? 'pos' : 'neg'}">${F.op >= 0 ? '+' : ''}${mH(F.op)}/h</b></div><div class="mut small" style="margin-top:4px">Bez inwestycji (zakup działek, budowa, pojazdy).</div></div>`;
   // towar, który zalega w składach (produkcja + zakupy większe niż zużycie + sprzedaż)
   const lag = Object.entries(F.q).map(([g, a]) => [g, a[0] + a[3], a[1] + a[2]]).filter(([g, inp, out]) => inp > 1e-6 && inp - out > inp * .1).sort((a, b) => (b[1] - b[2]) * G[b[0]].p - (a[1] - a[2]) * G[a[0]].p);
   const fixed = -((F.r.dz || 0) + (F.r.gar || 0) + (F.r.port || 0) + (F.r.poj || 0) + (F.r.zakl || 0));
   const tips = [];
-  if (lag.length) tips.push(`Towar zalega w składach: ${lag.slice(0, 3).map(([g, i, o]) => `${G[g].n.toLowerCase()} — produkujesz ${uq(i, g)}/h, a sprzedajesz i zużywasz ${uq(o, g)}/h`).join('; ')}. Za produkcję płacisz od razu: włącz „Pod zbyt” albo zmniejsz moc zakładu w Budowie, albo wyślij więcej pojazdów.`);
+  if (lag.length) tips.push(`Towar zalega w składach: ${lag.slice(0, 3).map(([g, i, o]) => `${G[g].n.toLowerCase()} — produkujesz ${uq(i, g)}/h, a sprzedajesz i zużywasz ${uq(o, g)}/h`).join('; ')}. Wyślij więcej pojazdów albo ulepsz ich ładowność; „Pod zbyt” w Budowie zatrzyma zakład, gdy skład się zapełni.`);
   const pr = -(F.r.prod || 0);
   if (pr > 20 && (F.r.sprz || 0) < pr * .3) tips.unshift(`Prawie nic nie sprzedajesz (${mH(F.r.sprz || 0)}/h), a produkcja kosztuje ${mH(pr)}/h. Wyślij towar: Transport → Wyślij towar, albo ustaw trasę „Powtarzaj w kółko”. Każdy towar kupi Skup hurtowy w każdej miejscowości (taniej, ale dużo).`);
   if (fixed > (F.r.sprz || 0) * .5 && fixed > 50) tips.push(`Koszty stałe (${mH(fixed)}/h) to ponad połowa sprzedaży. Najwięcej kosztuje: ${[['dz', 'działki i magazyny'], ['gar', 'garaże'], ['port', 'porty'], ['poj', 'pojazdy'], ['zakl', 'zakłady']].sort((a, b) => (F.r[a[0]] || 0) - (F.r[b[0]] || 0))[0][1]}.`);
-  if ((S.hour || 0) < START_H) h += `<div class="card hint small">🎁 Ulga na start: produkcja o połowę tańsza jeszcze przez ${durTxt((START_H - S.hour) * HOUR)} gry.</div>`;
   if (tips.length && F.H >= 1) h += `<div class="card hint">${tips.map(t => `<div class="small" style="margin:2px 0">${t}</div>`).join('')}</div>`;
   return h;
 }
@@ -2331,7 +2329,7 @@ function vDispatch() {
         <div style="--i:3"><span>${P.buyC ? 'Zakup towaru' : P.rev ? 'Sprzedaż (po podatku)' : 'Rozładunek'}</span><b>${P.buyC ? mL(P.buyC, P.pick.lid) : P.rev ? mL(P.rev, P.drop.lid) : 'do składu'}</b></div>
         ${res ? `<div class="res ${P.net >= 0 ? 'ok' : 'ko'}" style="--i:4"><span>${P.rev ? 'Za kurs: sprzedaż − transport' : 'Razem z transportem'}</span><b>${P.rev ? mH(P.net) : mH(P.buyC + P.fee)}</b></div>` : ''}</div>`;
       if (P.rev) { // ile to naprawdę daje: koszt wytworzenia (już zapłacony) i zarobek na godzinę pracy pojazdu
-        const own = P.pick.k !== 'f' && P.pick.k !== 'of' && Object.values(S.L).some(L => L.bld.some(b => B[b.t] && B[b.t].out[P.g]));
+        const own = false; // koszt produkcji usunięty (v0.40) — nie ma czego doliczać
         const pc = own ? gCost(P.g) * P.q : 0, real = P.net - pc, hrs = (P.tt + P.T1.drive) / 3600; // kurs + powrót
         body += `<div class="card small" style="margin:-2px 0 10px">
           ${own ? `<div class="row"><span class="grow mut">Koszt wyprodukowania tego towaru (liczony przy produkcji)</span><b>≈ ${mH(pc)}</b></div>
@@ -2970,7 +2968,7 @@ function act(a, d) {
       const c = (S.ct || []).find(x => x.id === d.id); if (!c) return;
       const pen = Math.max(0, c.days - (c.ck || 0)) * c.per * c.price * .1; payC(S, curOf(c.lid), pen); fin(S, 'kary', -pen); c.st = 'end'; toast(`Kontrakt zerwany — kara ${mL(pen, c.lid)}`); break;
     }
-    case 'bPw': { const b = S.L[d.l].bld.find(x => x.id == d.id); if (!b) return; b.pw = +d.v; toast(`${B[b.t].n}: moc ${Math.round(b.pw * 100)}% — koszty produkcji też ${Math.round(b.pw * 100)}%`); break; }
+    case 'bPw': { const b = S.L[d.l].bld.find(x => x.id == d.id); if (!b) return; b.pw = +d.v; toast(`${B[b.t].n}: moc ${Math.round(b.pw * 100)}%`); break; }
     case 'bAuto': { const b = S.L[d.l].bld.find(x => x.id == d.id); if (!b) return; b.auto = b.auto === false; toast(b.auto ? `${B[b.t].n}: produkcja pod zbyt — zwalnia, gdy towar nie schodzi` : `${B[b.t].n}: pełna produkcja, nadwyżka idzie do magazynu`); break; }
     case 'bOff': { const b = S.L[d.l].bld.find(x => x.id == d.id); if (!b) return; b.off = !b.off; b.st = b.off ? 'Zatrzymany' : ''; toast(`${B[b.t].n}: ${b.off ? 'produkcja zatrzymana' : 'produkcja wznowiona'}`);
       if (!$('modal').hidden && d.p) { save(); plotSheet(d.l, d.p); render(); return; } break; }
