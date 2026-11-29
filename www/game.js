@@ -33,7 +33,7 @@ const REPO = 'matixpompayt/xyxword';
 const BRANCH_COST = 2500000, PORT_COST = 15000000, SHIP_COST = 25000000, SHIP_CAP = 40000; // statek: 40 tys. t (masowiec Handysize)
 const GARAGE_COST = 200000;
 // koszty stałe na godzinę (v0.31: wcześniej 10–13× za wysokie — sam magazyn średni poz. 4 zjadał ~1900 $/h)
-const GAR_UPK = 20, PORT_UPK = 800, PLOT_UPK = .00001, MAG_UPK = .00001, VEH_UPK = .0001;
+const GAR_UPK = 20, PORT_UPK = 800, PLOT_UPK = .00001, MAG_UPK = .00001; // garaż: $ na poziom raz na dobę
 
 const CONT = [
   { id: 'eu', n: 'Europa',      r: { zboze: 1.2, drewno: 1.1, wegiel: 1.2, ruda: .8,  ropa: .4,  krzem: .7,  miedz: .6 } },
@@ -854,6 +854,11 @@ function depart(s, u, ship, p) { // wyjazd odcinka; zwraca koszt albo 0, gdy bra
   const T = planTimes(s, u, ship, p), from = p.from || u.at;
   if (!canC(s, curOf(from), T.fee)) return 0;
   if (T.fee) { payC(s, curOf(from), T.fee); fin(s, 'trans', -T.fee); }
+  if (!ship && p.rt && p.rt.km) { // licznik kilometrów i przegląd co 15 000 km
+    u.odo = (u.odo || 0) + p.rt.km;
+    while (u.odo - (u.svc || 0) >= SVC_KM) { u.svc = (u.svc || 0) + SVC_KM; const c = svcCost(u); payC(s, curOf(from), c); fin(s, 'poj', -c);
+      addNews(s, `🔧 ${uName(u, false)}: przegląd po ${Math.round(u.svc).toLocaleString('pl-PL')} km — olej silnikowy i filtry, ${mL(c, from)}`); }
+  }
   if (T.duty) addNews(s, `Cło ${mL(T.duty, from)}: ${cName(LOC[from].cc)} → ${cName(LOC[p.to].cc)}`);
   const t0 = s.clock;
   Object.assign(u, { st: ship ? 'sail' : 'go', from, to: p.to, a: p.a, b: p.b, rk: rkey(p.a, p.b), km: p.rt.km, g: p.q ? p.g : null, q: p.q || 0,
@@ -955,8 +960,8 @@ function addNews(s, t) { s.news.unshift({ h: s.hour, c: s.clock, t }); s.news.le
 function tstr(h) { const t = new Date((S && S.clock) || gNow()), d = Math.floor(h / 24) + 1; return `Dzień ${d}, ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`; }
 
 // ===== FINANSE: przychody i koszty wg kategorii (okno 24 h gry) =====
-const FIN = { sprz: 'Sprzedaż towaru', zak: 'Zakup towaru', prod: 'Produkcja (praca, energia)', zakl: 'Utrzymanie zakładów', dz: 'Działki i magazyny',
-  gar: 'Garaże', port: 'Porty', poj: 'Utrzymanie pojazdów', trans: 'Paliwo, kierowcy, cło', kary: 'Kary z kontraktów' };
+const FIN = { sprz: 'Sprzedaż towaru', zak: 'Zakup towaru', prod: 'Produkcja (praca, energia)', zakl: 'Utrzymanie zakładów (raz na dobę)', dz: 'Działki i magazyny',
+  gar: 'Garaże (raz na dobę)', port: 'Porty', poj: 'Przeglądy pojazdów (co 15 000 km)', trans: 'Paliwo, kierowcy, cło', kary: 'Kary z kontraktów' };
 function fin(s, k, v) { if (v) { const c = s.fc || (s.fc = {}); c[k] = (c[k] || 0) + v; } }
 function fq(s, i, g, q) { if (q > 0 && G[g]) { const c = s.fc || (s.fc = {}), m = c.q || (c.q = {}), a = m[g] || (m[g] = [0, 0, 0, 0]); a[i] += q; } } // 0 wyprodukowane, 1 zużyte, 2 sprzedane, 3 kupione
 function finSum(s) { // średnio na godzinę z ostatnich (do) 24 h
@@ -971,7 +976,6 @@ function prod(s, dt) { // produkcja i koszty za dt godzin
     const L = s.L[lid]; let u = 0;
     for (const b of L.bld) {
       const d = B[b.t]; if (!d) continue;
-      const uz = cumCost(b.t, b.l) * .0002 * upkM * dt; u += uz; fin(s, 'zakl', -uz);
       if (b.off) { b.st = 'Zatrzymany'; continue; }
       const k = capQ(b.t, b.l) * prodM * dt, ox = OPEX(b.t) * capQ(b.t, b.l) * upkM * dt, own = 'b' + b.id;
       let f = 1; const miss = [];
@@ -986,16 +990,27 @@ function prod(s, dt) { // produkcja i koszty za dt godzin
       b.st = f < .995 ? `Praca ${Math.round(f * 100)}% — mało: ${miss.join(', ')}` : '';
     }
     if (L.port) { const x = PORT_UPK * upkM * dt; u += x; fin(s, 'port', -x); }
-    if (L.gar) { const x = GAR_UPK * L.gar * upkM * dt; u += x; fin(s, 'gar', -x); }
     for (const p of plots(L)) { const x = (plotCost(lid, p.sz) * PLOT_UPK * p.lv + (p.mg ? MAGC[p.sz] * MAG_UPK * p.mg : 0)) * upkM * dt; u += x; fin(s, 'dz', -x); }
     payC(s, curOf(lid), u); upk += u;
   }
-  for (const v of s.veh) { const u = vVal(v) * VEH_UPK * upkM * dt; payC(s, curOf(v.home), u); upk += u; fin(s, 'poj', -u); }
   s.upkA = (s.upkA || 0) + upk;
 }
+function daily(s) { // raz na dobę gry: utrzymanie zakładów i garaży (ta sama kwota, którą wcześniej brało co godzinę)
+  const upkM = Math.max(.3, 1 - .07 * s.perk.upk); let tot = 0;
+  for (const lid in s.L) {
+    const L = s.L[lid], z = L.bld.reduce((a, b) => a + (B[b.t] ? cumCost(b.t, b.l) * .0002 * upkM : 0), 0), g = L.gar ? GAR_UPK * L.gar * upkM : 0;
+    if (z + g > 0) { payC(s, curOf(lid), z + g); fin(s, 'zakl', -z); fin(s, 'gar', -g); tot += z + g; }
+  }
+  s.upkD = tot;
+  if (tot > 0) addNews(s, `Dobowe utrzymanie zakładów i garaży: ${mH(tot)}`);
+}
+// przeglądy pojazdów: co 15 000 km olej silnikowy, filtry i przegląd (koszt w $, rośnie z ulepszeniami)
+const SVC_KM = 15000, SVC = { van: 260, truck: 680, tir: 1050 };
+const svcCost = u => Math.round(SVC[u.k] * (1 + .1 * (vLv(u) - 1)));
 function hourly(s) { // raz na godzinę: rynki, kursy, AI, wydarzenia, kontrakty, sezon
   s.hour++;
-  s.upk = s.upkA || 0; s.upkA = 0;
+  s.upk = (s.upkA || 0) + (s.upkD || 0) / 24; s.upkA = 0;
+  if (s.hour % 24 === 0) daily(s);
   s.fx = s.fx || {}; s.fxp = s.fxp || {};
   for (const c in FX0) { if (c === 'USD') continue; const f = s.fx[c] || 1; s.fx[c] = clamp(f * Math.exp((Math.random() + Math.random() + Math.random() - 1.5) * .004) + (1 - f) * .01, .7, 1.35); }
   if (s.hour % 24 === 0) s.fxp = { ...s.fx };
@@ -2318,7 +2333,10 @@ function vehSheet(id) { // ulepszenia pojazdu: ładowność, spalanie, czas jazd
   const lv = vLv(u), cur = vUp(u), k = VEH[u.k], c = vUpCost(u), cu = u.st === 'idle' ? u.at : u.home, idle = u.st === 'idle' && !u.pend;
   $('modal').hidden = false;
   $('modal').innerHTML = `<div class="sheet"><div class="row"><b class="grow" style="font-size:18px">${VIC[u.k]} ${uName(u, false)}</b><button class="btn s" data-a="close">Zamknij</button></div>
-    <div class="mut small" style="margin:4px 0 10px">Poziom ${lv}/${VUP.length}: ${cur.n.toLowerCase()} · ładowność ${String(uCap(u, false)).replace('.', ',')} t · spalanie ${Math.round(k.l100 * cur.fuel)} l/100 km</div>
+    <div class="mut small" style="margin:4px 0 8px">Poziom ${lv}/${VUP.length}: ${cur.n.toLowerCase()} · ładowność ${String(uCap(u, false)).replace('.', ',')} t · spalanie ${Math.round(k.l100 * cur.fuel)} l/100 km</div>
+    <div class="card small" style="margin-bottom:10px"><div class="row"><span class="grow mut">Przebieg</span><b>${Math.round(u.odo || 0).toLocaleString('pl-PL')} km</b></div>
+      <div class="bar"><i style="width:${Math.min(100, ((u.odo || 0) - (u.svc || 0)) / SVC_KM * 100)}%"></i></div>
+      <div class="row" style="margin-top:6px"><span class="grow mut">Przegląd (olej, filtry) za ${Math.max(0, Math.round(SVC_KM - ((u.odo || 0) - (u.svc || 0)))).toLocaleString('pl-PL')} km</span><b>${mL(svcCost(u), u.home)}</b></div></div>
     <div class="vups">${VUP.map((x, i) => { const st = i + 1 < lv ? 'done' : i + 1 === lv ? 'cur' : i === lv ? 'next' : '';
       return `<div class="vu ${st}"><i>${i + 1 <= lv ? '✓' : i + 1}</i><div class="grow"><b>${x.n}</b><div class="mut small">${x.d}</div></div>
         <div class="vun"><b>${String(Math.round(k.cap * x.cap * 100) / 100).replace('.', ',')} t</b><small>${x.fuel > 1 ? `+${Math.round((x.fuel - 1) * 100)}% paliwa` : 'bazowe spalanie'}${x.tm > 1 ? `, +${Math.round((x.tm - 1) * 100)}% czasu` : ''}</small></div></div>`; }).join('')}</div>
