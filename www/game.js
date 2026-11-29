@@ -436,7 +436,7 @@ function newState(o = {}) {
     v: 2, created: Date.now(), setup: !!o.done, ceo: o.ceo || '', name: o.name || 'Moja Firma', color: o.color || COLORS[0], hq, hl, diff,
     w: { [curOfCC(LOC[hl].cc)]: cash * (FX0[curOfCC(LOC[hl].cc)] || 1) }, fx: {}, fxp: {}, hour: 0, last: Date.now(), tep: TCFG.ep,
     c: { [hq]: {} }, lic: { [LOC[hl].cc]: true }, L: { [hl]: newLoc() }, ships: [], veh: [], custom: [], nid: 1, m, ai: mkAI(cash, diff),
-    pl: 1, ec: 2, tr: 1, rt: 2, ec3: 1, ec4: 1, clock: gNow(), fm: {}, ct: [], pend: [], season: 1, pp: 0, perk: { prod: 0, upk: 0, ship: 0, sell: 0 }, ev: [],
+    pl: 1, ec: 2, tr: 1, rt: 2, ec3: 1, ec4: 1, cr: 60, loans: [], clock: gNow(), fm: {}, ct: [], pend: [], season: 1, pp: 0, perk: { prod: 0, upk: 0, ship: 0, sell: 0 }, ev: [],
     news: [], inc: 0, upk: 0, lastSeason: null, tut: { step: o.tut === false ? 99 : 0, sold: false, rew: false },
   };
   for (const g of GK) m[g].h = Array(8).fill(price(g, s));
@@ -764,7 +764,7 @@ function buy(s, lid, g, q) {
   if (q <= 0 || !canC(s, curOf(lid), cost)) return false;
   payC(s, curOf(lid), cost); fin(s, 'zak', -cost); fq(s, 3, g, q); s.m[g].sat -= q; add(ensureL(s, lid), g, q); return cost;
 }
-const taxOf = lid => TIERS[tierOf(LOC[lid].cc)].tax;
+const taxOf = lid => TIERS[tierOf(LOC[lid].cc)].tax * (typeof S !== 'undefined' && S && sseOn(S, LOC[lid].rg) ? .5 : 1); // strefa ekonomiczna: połowa podatku
 const landOf = lid => Math.round(T(lid).land * TIERS[tierOf(LOC[lid].cc)].land);
 const hasLic = lid => !!(S && S.lic && S.lic[LOC[lid].cc]);
 function resF(s, lid, g) { // państwo × region × wydarzenia na kontynencie
@@ -780,7 +780,7 @@ function upCost(b) { return b.l >= LVMAX ? Infinity : lvCost(b.t, b.l + 1); }
 const garUp = L => GARAGE_COST * L.gar;
 const xCost = (L, lid) => T(lid).xCost * (L.x + 1);
 function worth(s = S) {
-  let w = totUSD(s);
+  let w = totUSD(s) - debt(s); // minus kredyty
   for (const cc in s.lic || {}) if (cc !== (LOC[s.hl] || {}).cc) w += licCost(cc) * .5;
   for (const lid in s.L) {
     const L = s.L[lid];
@@ -967,7 +967,7 @@ function tstr(h) { const t = new Date((S && S.clock) || gNow()), d = Math.floor(
 
 // ===== FINANSE: przychody i koszty wg kategorii (okno 24 h gry) =====
 const FIN = { sprz: 'Sprzedaż towaru', zak: 'Zakup towaru', prod: 'Produkcja (płatna raz na dobę)', zakl: 'Utrzymanie zakładów (raz na dobę)', dz: 'Działki i magazyny',
-  gar: 'Garaże (raz na dobę)', port: 'Porty', poj: 'Przeglądy pojazdów (co 15 000 km)', trans: 'Paliwo, kierowcy, cło', kary: 'Kary z kontraktów' };
+  gar: 'Garaże (raz na dobę)', port: 'Porty', poj: 'Przeglądy pojazdów (co 15 000 km)', trans: 'Paliwo, kierowcy, cło', kary: 'Kary z kontraktów', kred: 'Odsetki i kary kredytów', dot: 'Dotacje' };
 function fin(s, k, v) { if (v) { const c = s.fc || (s.fc = {}); c[k] = (c[k] || 0) + v; } }
 function fq(s, i, g, q) { if (q > 0 && G[g]) { const c = s.fc || (s.fc = {}), m = c.q || (c.q = {}), a = m[g] || (m[g] = [0, 0, 0, 0]); a[i] += q; } } // 0 wyprodukowane, 1 zużyte, 2 sprzedane, 3 kupione
 function finSum(s) { // średnio na godzinę: ostatnie (do) 24 pełne godziny + zaczęta godzina — liczy się od razu
@@ -976,6 +976,213 @@ function finSum(s) { // średnio na godzinę: ostatnie (do) 24 pełne godziny + 
   const D = Math.max(H, 1 / 60);
   for (const h of [...fh, s.fc || {}]) { for (const k in FIN) r[k] = (r[k] || 0) + (h[k] || 0) / D; for (const g in h.q || {}) { const a = q[g] || (q[g] = [0, 0, 0, 0]); h.q[g].forEach((v, i) => a[i] += v / D); } }
   return { H, r, q, op: Object.values(r).reduce((a, b) => a + b, 0) };
+}
+// ===== BANK: kredyty, ocena kredytowa, komornik =====
+const LOAN = {
+  obr: { n: 'Obrotowy', d: 'na 7 dni gry, cała kwota z odsetkami do oddania na koniec — na ratowanie gotówki', days: 7, k: .35 },
+  rat: { n: 'Ratalny', d: 'na 30 dni gry, rata schodzi raz na dobę razem z rozliczeniem dnia', days: 30, k: 1 },
+  inw: { n: 'Inwestycyjny', d: 'na 30 dni gry, rata raz na dobę; tańszy, bo pod zastaw zakładów i działek (do 50% ich wartości)', days: 30, k: .6 },
+};
+const BASE_R = [.06, .10, .16]; // koszt kredytu na 30 dni gry: kraje bogate / średnie / biedne
+const CRF = { A: { lim: .8, r: .7 }, B: { lim: .6, r: .85 }, C: { lim: .4, r: 1 }, D: { lim: .2, r: 1.3 }, E: { lim: 0, r: 1.6 } };
+const crGrade = s => { const v = s.cr ?? 60; return v >= 85 ? 'A' : v >= 70 ? 'B' : v >= 50 ? 'C' : v >= 30 ? 'D' : 'E'; };
+const debt = s => (s.loans || []).reduce((a, l) => a + l.left, 0);
+const assetsVal = s => Object.entries(s.L).reduce((a, [lid, L]) => a + plots(L).reduce((x, p) => x + pVal(lid, p), 0) + L.bld.reduce((x, b) => x + bldValue(b), 0), 0);
+function loanMax(s, k) { // ile jeszcze można pożyczyć danym kredytem ($)
+  if (crGrade(s) === 'E') return 0;
+  if (k === 'inw') return Math.max(0, assetsVal(s) * .5 - (s.loans || []).filter(l => l.k === 'inw').reduce((a, l) => a + l.left, 0));
+  const d = debt(s); return Math.max(0, (worth(s) + d) * CRF[crGrade(s)].lim - d);
+}
+const loanR = (s, k, cc) => BASE_R[tierOf(cc)] * LOAN[k].k * CRF[crGrade(s)].r;
+const myCCs = s => [...new Set([LOC[s.hl] && LOC[s.hl].cc, ...Object.keys(s.L).map(l => LOC[l] && LOC[l].cc)])].filter(Boolean);
+const ccLid = (s, cc) => Object.keys(s.L).find(l => LOC[l] && LOC[l].cc === cc) || (LOC[s.hl] && LOC[s.hl].cc === cc ? s.hl : null);
+function loanTake(s, k, cc, amt) {
+  const lid = ccLid(s, cc); if (!lid || !LOAN[k] || !(amt > 0) || amt > loanMax(s, k) + 1) return false;
+  const r = loanR(s, k, cc), tot = amt * (1 + r);
+  (s.loans = s.loans || []).push({ id: s.nid++, k, cc, lid, amt, tot, left: tot, r, t0: s.clock, days: LOAN[k].days, miss: 0, pen: 0 });
+  earnC(s, curOf(lid), amt); addNews(s, `🏦 Kredyt ${LOAN[k].n.toLowerCase()}: ${mL(amt, lid)}, do oddania ${mL(tot, lid)}`); return true;
+}
+const loanPayoff = (s, l) => Math.max(0, l.left - (l.tot - l.amt) * Math.max(0, 1 - (s.clock - l.t0) / (l.days * DAY))); // wcześniej: bez odsetek za niewykorzystany czas
+const loanDue = (s, l) => l.k === 'obr' ? (s.clock >= l.t0 + l.days * DAY - 1e3 ? l.left : 0) : Math.min(l.left, l.tot / l.days + (l.pen || 0));
+function loanDaily(s) { // rozliczenie dnia: raty; 3 niezapłacone → komornik
+  for (const l of [...(s.loans || [])]) {
+    const due = loanDue(s, l); if (due > .01) {
+      const c = curOf(l.lid);
+      if (canC(s, c, due)) { payC(s, c, due); l.left -= due; l.pen = 0; l.miss = 0; s.cr = Math.min(100, (s.cr ?? 60) + 1); fin(s, 'kred', -due * l.r / (1 + l.r)); }
+      else {
+        const p = due * .1; l.left += p; l.pen = (l.pen || 0) + p; l.miss = (l.miss || 0) + 1; s.cr = Math.max(0, (s.cr ?? 60) - 10);
+        addNews(s, `🏦 Nie zapłacono raty kredytu: ${mL(due, l.lid)} — za mało ${c}. Kara ${mL(p, l.lid)}. Zaległe raty: ${l.miss}/3${l.miss >= 3 ? ' — sprawa trafia do komornika' : ''}`);
+        if (l.miss >= 3) seize(s, l);
+      }
+    }
+    if (l.left <= .5) { s.loans = s.loans.filter(x => x !== l); s.cr = Math.min(100, (s.cr ?? 60) + 5); addNews(s, `🏦 Kredyt ${LOAN[l.k].n.toLowerCase()} spłacony. Ocena kredytowa: ${crGrade(s)}`); }
+  }
+}
+const plotSeizeVal = (lid, L, p) => pVal(lid, p) + L.bld.filter(b => b.p === p.id).reduce((a, b) => a + cumCost(b.t, b.l) * .4, 0);
+function aucPost(col, doc) { if (DB && USER && S && doc) DB.collection(col).add(doc).catch(() => {}); }
+function seize(s, l) { // komornik: najpierw towar, potem pojazdy, na końcu działki z zabudową; przejęte idzie na licytację dla innych graczy
+  let need = l.left; const took = [], me = USER && USER.uid;
+  for (const lid in s.L) for (const st of stores(s.L[lid])) for (const g of Object.keys(st.inv)) {
+    if (need <= 0) break; const q = st.inv[g]; if (!(q > 1e-6) || !G[g]) continue;
+    const pu = Math.max(1e-6, lBase(s, lid, g) * .7), tq = fl(Math.min(q, need / pu)); if (tq <= 0) continue;
+    st.inv[g] -= tq; if (st.inv[g] < 1e-9) delete st.inv[g]; need -= tq * pu; took.push(`${uq(tq, g)} ${G[g].n.toLowerCase()}`);
+    const [la, lo] = stPos(lid, st);
+    if (me) aucPost('offers', { uid: 'komornik', src: me, name: `Komornik (${clean(s.name)})`, lid, la, lo, g, price: pu, left: tq, ts: Date.now() });
+  }
+  for (const u of [...s.veh].sort((a, b) => (a.st === 'idle' ? 0 : 1) - (b.st === 'idle' ? 0 : 1))) {
+    if (need <= 0) break; if (u.pend) continue;
+    const v = vSellP(u), [la, lo] = uHere(u); s.veh = s.veh.filter(x => x !== u); need -= v; took.push(uName(u, false));
+    if (me) aucPost('licytacje', { k: 'veh', uid: me, from: clean(s.name), name: `${VEH[u.k].n}${vLv(u) > 1 ? `, ulepszenia poz. ${vLv(u)}` : ''}, przebieg ${Math.round(u.odo || 0).toLocaleString('pl-PL')} km`,
+      lid: u.at, la, lo, p0: v, tg: s.clock, d: { k: u.k, lv: vLv(u), odo: u.odo || 0, svc: u.svc || 0 }, ts: Date.now() });
+  }
+  const ps = Object.entries(s.L).flatMap(([lid, L]) => plots(L).map(p => ({ lid, L, p, v: plotSeizeVal(lid, L, p) }))).sort((a, b) => a.v - b.v);
+  for (const { lid, L, p, v } of ps) {
+    if (need <= 0) break;
+    const bs = L.bld.filter(b => b.p === p.id);
+    L.bld = L.bld.filter(b => b.p !== p.id); L.P = plots(L).filter(x => x !== p); syncGar(L); need -= v;
+    took.push(`${pName(p).toLowerCase()} w ${LOC[lid].n}${bs.length ? ` (${bs.map(b => B[b.t].n).join(', ')})` : ''}`);
+    if (me) aucPost('licytacje', { k: 'plot', uid: me, from: clean(s.name), lid, la: p.la, lo: p.lo, p0: v, tg: s.clock, ts: Date.now(),
+      name: `${PSZ[p.sz].n} działka poz. ${p.lv}${bs.length ? ': ' + bs.map(b => `${B[b.t].n} poz. ${b.l}`).join(', ') : ''}${p.mg ? `, magazyn poz. ${p.mg}` : ''}${p.g ? `, garaż poz. ${p.g}` : ''}`,
+      d: { p: { sz: p.sz, lv: p.lv, la: p.la, lo: p.lo, g: p.g || 0, mg: p.mg || 0 }, b: bs.map(b => ({ t: b.t, l: b.l })) } });
+  }
+  const got = l.left - Math.max(0, need);
+  if (need < 0) earnC(s, curOf(l.lid), -need); // nadwyżka wraca na konto
+  l.left = Math.max(0, need); l.miss = 0; l.pen = 0;
+  addNews(s, `⚖️ Komornik przejął: ${took.join(', ') || 'nic — brak majątku'}. Pokryto ${mL(got, l.lid)} długu${need < 0 ? `, nadwyżka ${mL(-need, l.lid)} wróciła na konto` : l.left > .5 ? `, nadal do spłaty ${mL(l.left, l.lid)}` : ''}. Przejęte rzeczy idą na licytację na Giełdzie.`);
+  if (s === S) setTimeout(() => toast('⚖️ Komornik przejął część majątku — zobacz Wiadomości'), 300);
+}
+// licytacje komornicze (od innych graczy): cena spada o 10% na dobę gry, najniżej do 30%
+let AUC = [];
+function listenAuc() { if (!DB || ui.aucUnsub) return; ui.aucUnsub = DB.collection('licytacje').onSnapshot(sn => { AUC = sn.docs.map(d => ({ id: d.id, ...d.data() })); if (S && ui.tab === 'gielda') render(); }, () => {}); }
+const aucPrice = a => a.p0 * Math.max(.3, 1 - .1 * Math.floor(Math.max(0, gNow() - (a.tg || 0)) / DAY));
+const aucGar = a => Object.keys(S.L).filter(l => S.L[l].gar && LOC[l].ld === LOC[a.lid].ld && garUsed(S, l) < garCap(S, l) && garCls(S, l) >= VCLS[a.d.k]).sort((x, y) => km(x, a.lid) - km(y, a.lid))[0];
+function aucCan(a) { // '' albo powód, dla którego nie da się kupić
+  if (!LOC[a.lid] || !a.d) return 'Nieznana miejscowość';
+  if (a.k === 'plot') { if (!hasLic(a.lid)) return `Potrzebna licencja: ${cName(LOC[a.lid].cc)}`; if (pCount(S.L[a.lid], a.d.p.sz) >= PLIM[LOC[a.lid].t][a.d.p.sz]) return 'Limit działek w tej miejscowości'; }
+  if (a.k === 'veh' && !aucGar(a)) return `Potrzebny wolny garaż na tym lądzie${VCLS[a.d.k] ? ` (na ${['małej', 'średniej', 'dużej'][VCLS[a.d.k]]} działce)` : ''}`;
+  if (!canL(a.lid, aucPrice(a))) return `Za mało ${curOf(a.lid)}`;
+  return '';
+}
+function aucBuy(id) {
+  const a = AUC.find(x => x.id === id); if (!a || !DB || !USER) return;
+  const err = aucCan(a); if (err) { toast(err); return; }
+  const ref = DB.collection('licytacje').doc(id);
+  DB.runTransaction(tx => tx.get(ref).then(d => { if (!d.exists) return null; tx.delete(ref); return { id: d.id, ...d.data() }; }))
+    .then(x => {
+      if (!x) { toast('Ktoś już to kupił'); return; }
+      const e2 = aucCan(x); if (e2) { const { id: _, ...rest } = x; DB.collection('licytacje').add(rest).catch(() => {}); toast(e2); return; }
+      const pr = aucPrice(x); payC(S, curOf(x.lid), pr);
+      if (x.k === 'veh') S.veh.push({ id: S.nid++, k: x.d.k, home: aucGar(x), at: x.lid, pos: [x.la, x.lo], st: 'idle', from: null, to: null, g: null, q: 0, eta: 0, dur: 1, lv: x.d.lv || 1, odo: x.d.odo || 0, svc: x.d.svc || 0 });
+      else { const L = ensureL(S, x.lid), p = { id: S.nid++, ...x.d.p }; plots(L).push(p); for (const b of x.d.b || []) if (B[b.t]) L.bld.push({ id: S.nid++, t: b.t, l: b.l, st: '', p: p.id }); syncGar(L); }
+      addNews(S, `⚖️ Licytacja: kupiono ${x.name} (${LOC[x.lid].n}) za ${mL(pr, x.lid)}`); toast(`Kupiono z licytacji — ${mL(pr, x.lid)}`); save(); render(true);
+    }).catch(() => toast('Nie udało się kupić (sprawdź reguły Firestore)'));
+}
+// ===== DOTACJE od państwa =====
+const GRANTS = {
+  agro: { n: 'Rozwój rolnictwa', d: 'farmy, plantacje, leśnictwo, hodowle i paszarnie', pct: .3, max: 300000, deps: ['uprawa', 'hodowla', 'pasza', 'lesn'] },
+  przem: { n: 'Inwestycje w przemysł', d: 'fabryki i przetwórnie', pct: .25, max: 500000, deps: ['drzew', 'metal', 'plast', 'chem', 'papier', 'tekst', 'odziez', 'mieso', 'spoz', 'alko', 'slod', 'elektr', 'mech'] },
+  wydob: { n: 'Wydobycie i surowce', d: 'kopalnie i wydobycie', pct: .2, max: 400000, deps: ['wydob'] },
+  sse: { n: 'Specjalna strefa ekonomiczna', d: 'podatek od sprzedaży o połowę niższy przez 7 dni gry w całym regionie strefy', sse: true },
+};
+const GMUL = [.8, 1, 1.4], GBUD = [600000, 900000, 1400000], GCOND = 10; // mnożnik i budżet na sezon wg zamożności kraju; dni pracy zakładu po dotacji
+const isSSE = rg => rg >= 0 && hashS('sse' + rg) % 4 === 0;
+const sseOn = (s, rg) => !!s && (s.sse || []).some(x => x.rg === rg && x.until > s.clock);
+const grS = s => s.gr || (s.gr = { apps: [], used: {}, done: {}, n: 0 });
+const gKey = (s, cc, pid) => `${cc}:${pid}:${s.season}`;
+const gBudLeft = (s, cc) => GBUD[tierOf(cc)] - (grS(s).used[cc + ':' + s.season] || 0);
+const gAmt = (s, pid, cc, b) => Math.min(GRANTS[pid].max * GMUL[tierOf(cc)], GRANTS[pid].pct * GMUL[tierOf(cc)] * cumCost(b.t, b.l), gBudLeft(s, cc));
+function grantApply(s, pid, lid, bid) {
+  const G0 = GRANTS[pid], l = LOC[lid]; if (!G0 || !l) return;
+  const R = grS(s), cc = l.cc, key = gKey(s, cc, pid); if (R.done[key]) { toast('Ten program już wykorzystany w tym sezonie'); return; }
+  const first = !(R.n > 0) && !R.apps.length;
+  let amt = 0, b = null;
+  if (G0.sse) { if (!isSSE(l.rg)) return; }
+  else { b = (s.L[lid] || { bld: [] }).bld.find(x => x.id == bid); if (!b || b.gr || !G0.deps.includes(B[b.t].d)) return; amt = gAmt(s, pid, cc, b); if (amt < 100) { toast('Budżet programu w tym kraju się wyczerpał'); return; } b.gr = 1; }
+  R.done[key] = 1; R.used[cc + ':' + s.season] = (R.used[cc + ':' + s.season] || 0) + amt;
+  const a = { id: s.nid++, pid, cc, lid, bid: b ? b.id : null, rg: l.rg, amt, t0: s.clock, st: 'wait' };
+  R.apps.unshift(a); R.apps.length = Math.min(R.apps.length, 20);
+  if (first) grantPay(s, a, true); else addNews(s, `📝 Wniosek o dotację „${G0.n}” złożony (${l.n}). Decyzja za dobę gry.`);
+}
+function grantPay(s, a, first) {
+  const G0 = GRANTS[a.pid]; grS(s).n++;
+  if (G0.sse) { (s.sse = s.sse || []).push({ rg: a.rg, until: s.clock + 7 * DAY }); a.st = 'done'; addNews(s, `🏛️ Specjalna strefa ekonomiczna: region ${rName(LOC[a.lid])} — podatek od sprzedaży o połowę niższy przez 7 dni gry.`); return; }
+  earnC(s, curOf(a.lid), a.amt); fin(s, 'dot', a.amt);
+  if (first) { a.st = 'done'; addNews(s, `🏛️ Pierwsza dotacja „${G0.n}”: ${mL(a.amt, a.lid)} — wypłacona od razu, bez warunków.`); }
+  else { a.st = 'cond'; a.until = s.clock + GCOND * DAY; addNews(s, `🏛️ Dotacja „${G0.n}”: ${mL(a.amt, a.lid)}. Warunek: zakład musi pracować przez ${GCOND} dni gry, inaczej zwrot.`); }
+}
+function grantTick(s) { // co godzinę: decyzje i pilnowanie warunku
+  const R = s.gr; if (!R) return;
+  for (const a of R.apps) {
+    if (a.st === 'wait' && s.clock >= a.t0 + DAY - 1e3) grantPay(s, a, false);
+    else if (a.st === 'cond') {
+      const b = s.L[a.lid] && s.L[a.lid].bld.find(x => x.id === a.bid);
+      if (!b || b.off) { payC(s, curOf(a.lid), a.amt); fin(s, 'dot', -a.amt); a.st = 'back'; s.cr = Math.max(0, (s.cr ?? 60) - 5); addNews(s, `🏛️ Zwrot dotacji ${mL(a.amt, a.lid)}: zakład ${b ? 'zatrzymany' : 'zniknął'} przed końcem warunku.`); }
+      else if (s.clock >= a.until) { a.st = 'done'; addNews(s, `🏛️ Warunek dotacji spełniony — ${B[b.t].n} (${LOC[a.lid].n}). Dotacja zostaje.`); }
+    }
+  }
+  if (s.sse) s.sse = s.sse.filter(x => x.until > s.clock);
+}
+// ===== widoki: Bank i Dotacje (w zakładce Firma) =====
+function vBank() {
+  const g = crGrade(S), d = debt(S), ccs = myCCs(S), cc = ccs.includes(ui.lcc) ? ui.lcc : LOC[S.hl].cc, k = LOAN[ui.lk] ? ui.lk : 'rat', lid = ccLid(S, cc) || S.hl, mx = loanMax(S, k), r = loanR(S, k, cc);
+  ui.la = clamp(ui.la ?? Math.round(mx / 2), 0, mx);
+  let h = `<div class="card bank"><div class="row"><span class="grade g${g}">${g}</span><div class="grow"><b>Ocena kredytowa</b><div class="mut small">Rośnie, gdy spłacasz w terminie; spada za zaległości. Od niej zależy limit i oprocentowanie.</div></div></div>
+    <div class="row" style="margin-top:10px"><span class="grow mut">Zadłużenie</span><b class="${d > 0 ? 'neg' : ''}">${mH(d)}</b></div></div>`;
+  h += `<h2>Twoje kredyty (${(S.loans || []).length})</h2>`;
+  h += (S.loans || []).map(l => { const due = l.k === 'obr' ? `spłata całości za ${durTxt(Math.max(0, l.t0 + l.days * DAY - S.clock))}: ${mL(l.left, l.lid)}` : `rata ${mL(Math.min(l.left, l.tot / l.days + (l.pen || 0)), l.lid)} przy rozliczeniu dnia`, po = loanPayoff(S, l);
+    return `<div class="card loan"><div class="row"><b class="grow">${flag(l.cc)} ${LOAN[l.k].n}</b><span class="mut small">${Math.round(l.r * 100)}% · ${mL(l.amt, l.lid)}</span></div>
+      <div class="bar"><i style="width:${clamp(1 - l.left / l.tot, 0, 1) * 100}%"></i></div>
+      <div class="row small" style="margin-top:6px"><span class="grow mut">${due}</span><span>zostało ${mL(l.left, l.lid)}</span></div>
+      ${l.miss ? `<div class="warn">Zaległe raty: ${l.miss}/3 — przy trzeciej komornik zabierze towar, potem pojazdy i działki. Doładuj ${curOf(l.lid)} w kantorze (Rynek).</div>` : ''}
+      <div class="btns"><button class="btn s" data-a="loanPay" data-id="${l.id}" ${canC(S, curOf(l.lid), po) ? '' : 'disabled'}>Spłać teraz — ${mL(po, l.lid)}</button></div></div>`; }).join('') || '<div class="card mut small">Nie masz kredytów.</div>';
+  h += `<h2>Weź kredyt</h2><div class="card"><div class="chips">${Object.entries(LOAN).map(([id, x]) => `<button class="${id === k ? 'on' : ''}" data-a="lk" data-v="${id}">${x.n}</button>`).join('')}</div>
+    <div class="mut small" style="margin:-2px 0 8px">${LOAN[k].d}.</div>
+    ${ccs.length > 1 ? `<label class="f">Bank w kraju (waluta kredytu)</label><div class="chips">${ccs.map(c => `<button class="${c === cc ? 'on' : ''}" data-a="lcc" data-v="${c}">${flag(c)} ${esc(cName(c))} <small>${curOfCC(c)}</small></button>`).join('')}</div>` : ''}
+    ${mx < 1 ? `<div class="warn">${g === 'E' ? 'Przy ocenie E bank nie udziela kredytów. Spłać zaległości, żeby ocena wzrosła.' : k === 'inw' ? 'Brak zabezpieczenia: kredyt inwestycyjny to do 50% wartości Twoich zakładów i działek.' : 'Limit wykorzystany.'}</div>` :
+    `<label class="f">Kwota (limit ${mL(mx, lid)})</label><div class="qty"><input type="range" min="0" max="${Math.floor(mx)}" step="${Math.max(1, Math.round(mx / 200))}" value="${Math.round(ui.la)}" data-in="loanAmt" style="--p:${mx ? ui.la / mx * 100 : 0}%"><span class="qv" id="loanV">${mL(ui.la, lid)}</span></div>
+    <div class="sum" style="margin-top:10px"><div><span>Oprocentowanie</span><b>${(r * 100).toFixed(1).replace('.', ',')}%</b></div><div><span>Do oddania</span><b id="loanTot">${mL(ui.la * (1 + r), lid)}</b></div>
+      <div class="res"><span>${k === 'obr' ? `Spłata za ${LOAN[k].days} dni gry` : `Rata raz na dobę (${LOAN[k].days} dni)`}</span><b id="loanRata">${mL(k === 'obr' ? ui.la * (1 + r) : ui.la * (1 + r) / LOAN[k].days, lid)}</b></div></div>
+    <button class="btn p go" data-a="loanTake" ${ui.la >= 1 ? '' : 'disabled'}>🏦 Weź kredyt</button>`}</div>
+    <div class="mut small" style="margin-top:6px">Brak pieniędzy na ratę: kara 10% raty i spadek oceny. Po 3 niezapłaconych ratach komornik zabiera towar, potem pojazdy, a na końcu działki z zakładami — wszystko trafia na licytację, którą mogą kupić inni gracze.</div>`;
+  return h;
+}
+function vDot() {
+  const R = grS(S), first = !(R.n > 0) && !R.apps.length, STT = { wait: 'decyzja za', cond: 'zakład musi pracować jeszcze', done: 'zakończona', back: 'zwrócona' };
+  let h = first ? `<div class="card hint">🎁 Pierwsza dotacja jest wypłacana od razu i bez warunku pracy zakładu.</div>` : '';
+  if (R.apps.length) h += `<h2>Twoje wnioski</h2><div class="card">${R.apps.slice(0, 8).map(a => { const G0 = GRANTS[a.pid], b = a.bid && S.L[a.lid] && S.L[a.lid].bld.find(x => x.id === a.bid);
+    return `<div class="row news"><span class="grow"><b>${G0.n}</b> · ${esc(LOC[a.lid].n)}${b ? ` · ${B[b.t].n}` : ''}<br><span class="mut small">${STT[a.st]}${a.st === 'wait' ? ' ' + durTxt(a.t0 + DAY - S.clock) : a.st === 'cond' ? ` ${durTxt(a.until - S.clock)} — nie zatrzymuj go` : ''}</span></span><b class="${a.st === 'back' ? 'neg' : 'pos'}">${G0.sse ? 'strefa' : mL(a.amt, a.lid)}</b></div>`; }).join('')}</div>`;
+  for (const cc of myCCs(S)) {
+    const left = gBudLeft(S, cc), tier = tierOf(cc);
+    h += `<h2>${flag(cc)} ${esc(cName(cc))} <span class="mut small" style="font-family:Barlow;font-weight:500">budżet na sezon ${S.season}: ${mH(Math.max(0, left))}</span></h2>`;
+    for (const [pid, G0] of Object.entries(GRANTS)) {
+      const used = R.done[gKey(S, cc, pid)];
+      let rows = '';
+      if (!used) {
+        if (G0.sse) {
+          const towns = Object.keys(S.L).filter(l => LOC[l].cc === cc && isSSE(LOC[l].rg)), seen = new Set();
+          rows = towns.filter(l => !seen.has(LOC[l].rg) && seen.add(LOC[l].rg)).map(l => `<div class="row pit"><span class="grow small">Region ${esc(rName(LOC[l]))}${sseOn(S, LOC[l].rg) ? ' <span class="pos">· strefa działa</span>' : ''}</span><button class="btn s g" data-a="grApply" data-p="sse" data-l="${l}">Złóż wniosek</button></div>`).join('')
+            || '<div class="mut small">Żadna z Twoich miejscowości w tym kraju nie leży w strefie.</div>';
+        } else {
+          const el = Object.keys(S.L).filter(l => LOC[l].cc === cc).flatMap(l => S.L[l].bld.filter(b => !b.gr && G0.deps.includes(B[b.t].d)).map(b => [l, b])).sort((a, b) => cumCost(b[1].t, b[1].l) - cumCost(a[1].t, a[1].l)).slice(0, 6);
+          rows = el.map(([l, b]) => { const amt = gAmt(S, pid, cc, b); return `<div class="row pit"><span class="grow small">${B[b.t].n} poz. ${b.l} · ${esc(LOC[l].n)}</span><button class="btn s g" data-a="grApply" data-p="${pid}" data-l="${l}" data-id="${b.id}" ${amt >= 100 ? '' : 'disabled'}>${first ? 'Weź' : 'Wniosek'} — ${mL(Math.max(0, amt), l)}</button></div>`; }).join('')
+            || '<div class="mut small">Nie masz tu zakładu z tej branży (albo już dostał dotację).</div>';
+        }
+      }
+      h += `<div class="card"><div class="row"><b class="grow">${G0.n}</b>${G0.sse ? '' : `<span class="mut small">${Math.round(G0.pct * GMUL[tier] * 100)}% kosztu, do ${mH(G0.max * GMUL[tier])}</span>`}</div>
+        <div class="mut small" style="margin:2px 0 6px">${G0.d}</div>${used ? '<div class="mut small">Wykorzystany w tym sezonie.</div>' : rows}</div>`;
+    }
+  }
+  h += `<div class="mut small">Wniosek rozpatrywany jest przez dobę gry. Każdy program raz na sezon w danym kraju. Po dotacji zakład musi pracować ${GCOND} dni gry — zatrzymanie albo utrata zakładu oznacza zwrot. W biednych krajach dotacje są większe.</div>`;
+  return h;
+}
+function vAuc() { // licytacje komornicze na Giełdzie
+  const list = AUC.filter(a => LOC[a.lid] && a.d).sort((a, b) => aucPrice(a) - aucPrice(b)).slice(0, 30);
+  if (!list.length) return '';
+  return `<h2>⚖️ Licytacje komornicze (${list.length})</h2>` + list.map(a => { const pr = aucPrice(a), err = aucCan(a), days = Math.floor(Math.max(0, gNow() - (a.tg || 0)) / DAY);
+    return `<div class="card offer"><div class="row"><div class="grow"><b>${a.k === 'veh' ? VIC[a.d.k] || '🚚' : '🏭'} ${esc(a.name)}</b>
+      <div class="mut small">${flag(LOC[a.lid].cc)} ${esc(LOC[a.lid].n)} · od komornika (dług: ${esc(a.from || '?')})${days < 7 ? ' · jutro taniej o 10%' : ''}</div></div>
+      <div class="n"><b>${mL(pr, a.lid)}</b>${pr < a.p0 - 1 ? `<div class="mut small"><s>${mL(a.p0, a.lid)}</s></div>` : ''}</div></div>
+      <div class="btns"><button class="btn s p" data-a="aucBuy" data-id="${a.id}" ${err ? 'disabled' : ''}>${err || 'Kup'}</button></div></div>`; }).join('');
 }
 // ================== SYMULACJA 1 GODZINY ==================
 function prod(s, dt) { // produkcja i koszty za dt godzin
@@ -1019,7 +1226,7 @@ function daily(s) { // raz na dobę gry: produkcja z całej doby (suma faktyczne
     if (z + g + pc > 0) { payC(s, curOf(lid), z + g + pc); fin(s, 'zakl', -z); fin(s, 'gar', -g); tot += z + g; prd += pc; }
   }
   s.upkD = tot;
-  if (tot + prd > 0) addNews(s, `Rozliczenie doby: produkcja ${mH(prd)}, utrzymanie zakładów i garaży ${mH(tot)}`);
+  if (tot + prd > 0) addNews(s, `Rozliczenie doby: ${prd > .5 ? `produkcja ${mH(prd)}, ` : ''}utrzymanie zakładów i garaży ${mH(tot)}`);
 }
 // przeglądy pojazdów: co 15 000 km olej silnikowy, filtry i przegląd (koszt w $, rośnie z ulepszeniami)
 const SVC_KM = 15000, SVC = { van: 260, truck: 680, tir: 1050 };
@@ -1027,7 +1234,8 @@ const svcCost = u => Math.round(SVC[u.k] * (1 + .1 * (vLv(u) - 1)));
 function hourly(s) { // raz na godzinę: rynki, kursy, AI, wydarzenia, kontrakty, sezon
   s.hour++;
   s.upk = (s.upkA || 0) + (s.upkD || 0) / 24; s.upkA = 0;
-  if (s.hour % 24 === 0) daily(s);
+  if (s.hour % 24 === 0) { daily(s); loanDaily(s); }
+  grantTick(s);
   s.fx = s.fx || {}; s.fxp = s.fxp || {};
   for (const c in FX0) { if (c === 'USD') continue; const f = s.fx[c] || 1; s.fx[c] = clamp(f * Math.exp((Math.random() + Math.random() + Math.random() - 1.5) * .004) + (1 - f) * .01, .7, 1.35); }
   if (s.hour % 24 === 0) s.fxp = { ...s.fx };
@@ -1213,6 +1421,9 @@ document.addEventListener('input', e => {
   if (t.dataset.pq) { ui.pq = t.value; const r = $('pqRes'); if (r) r.innerHTML = pqRes(); }
   if (t.dataset.q) { ui.locQ = t.value; const r = $('locRes'); if (r) r.innerHTML = locRes(ui.bc, ui.bl); }
   if (t.dataset.np && ui.np) ui.np[t.dataset.np] = t.value;
+  if (t.dataset.in === 'loanAmt') { const v = +t.value, cc = myCCs(S).includes(ui.lcc) ? ui.lcc : LOC[S.hl].cc, k = LOAN[ui.lk] ? ui.lk : 'rat', lid = ccLid(S, cc) || S.hl, r = loanR(S, k, cc);
+    ui.la = v; t.style.setProperty('--p', (+t.max ? v / +t.max * 100 : 0) + '%'); const a = $('loanV'), b = $('loanTot'), c = $('loanRata');
+    if (a) a.textContent = mL(v, lid); if (b) b.textContent = mL(v * (1 + r), lid); if (c) c.textContent = mL(k === 'obr' ? v * (1 + r) : v * (1 + r) / LOAN[k].days, lid); }
   if (t.dataset.in === 'dpQ' && ui.dp && G[ui.dp.g]) { const q = fl(+t.value), o = $('dpQv'); t.style.setProperty('--p', (+t.max ? q / +t.max * 100 : 0) + '%'); if (o) o.textContent = uq(q, ui.dp.g); }
 });
 
@@ -1257,6 +1468,11 @@ function vFinanse() { // skąd zyski i straty: średnio na godzinę z ostatnich 
   return h;
 }
 function vFirma() {
+  const sub = ['firma', 'bank', 'dot'].includes(ui.fsub) ? ui.fsub : 'firma', loans = (S.loans || []).length, miss = (S.loans || []).some(l => l.miss);
+  const seg = `<div class="seg3">${[['firma', 'Przegląd'], ['bank', `Bank${loans ? ` (${loans})` : ''}${miss ? ' ⚠️' : ''}`], ['dot', 'Dotacje']].map(([k, n]) => `<button class="${k === sub ? 'on' : ''}" data-a="fsub" data-v="${k}">${n}</button>`).join('')}</div>`;
+  return seg + (sub === 'bank' ? vBank() : sub === 'dot' ? vDot() : vFirmaMain());
+}
+function vFirmaMain() {
   const r = ranking(), pos = r.findIndex(x => x.me) + 1;
   const day = Math.floor((S.hour % SEASON_H) / 24) + 1;
   let h = '';
@@ -2465,6 +2681,7 @@ function vGielda() {
   if (!me || !DB) return h + `<div class="card">Handel z innymi graczami działa po zalogowaniu (konto online). W ustawieniach możesz założyć konto — gra gościa przeniesie się na nie.</div>`;
   h += `<div class="card"><label class="f">Towar</label><select data-in="gg"><option value="">Wszystkie</option>${goodsOpts(gf)}</select>
     <div class="mut small" style="margin-top:6px">Oferty sprzedaży odbierasz własnym pojazdem (płacisz przy odbiorze). Zlecenia skupu realizujesz, dowożąc towar do zakładu gracza.</div></div>`;
+  h += vAuc();
   const offs = OFF.filter(o => o.uid !== me && o.left > 1e-6 && G[o.g] && LOC[o.lid] && (!gf || o.g === gf)).sort((a, b) => dist(a.lid) - dist(b.lid)).slice(0, 40);
   h += `<h2>Sprzedają (${offs.length})</h2>` + (offs.map(o => `<div class="card offer"><div class="row"><div class="grow"><b>${G[o.g].n}</b> · ${uq(o.left, o.g)}
       <div class="mut small">👤 ${esc(clean(o.name || '?'))} · ${flag(LOC[o.lid].cc)} ${esc(LOC[o.lid].n)} · ${kmTxt(dist(o.lid))} od Ciebie</div></div>
@@ -2960,6 +3177,15 @@ function act(a, d) {
       setTimeout(dpLaunch, RM ? 0 : 650); return; }
     case 'garSel': ui.garAt = d.v; break;
     case 'vUpS': ui.sellV = null; vehSheet(d.id); return;
+    case 'fsub': ui.fsub = d.v; $('view').scrollTop = 0; break;
+    case 'lk': ui.lk = d.v; ui.la = null; break;
+    case 'lcc': ui.lcc = d.v; ui.la = null; break;
+    case 'loanTake': { const cc = myCCs(S).includes(ui.lcc) ? ui.lcc : LOC[S.hl].cc, k = LOAN[ui.lk] ? ui.lk : 'rat';
+      if (loanTake(S, k, cc, Math.min(ui.la || 0, loanMax(S, k)))) { toast(`🏦 Kredyt przyznany — ${mL(ui.la, ccLid(S, cc))}`); ui.la = null; } else toast('Bank odmówił — za wysoka kwota'); break; }
+    case 'loanPay': { const l = (S.loans || []).find(x => x.id == d.id); if (!l) return; const p = loanPayoff(S, l), c = curOf(l.lid); if (!canC(S, c, p)) { toast(`Za mało ${c}`); return; }
+      payC(S, c, p); fin(S, 'kred', -Math.max(0, p - l.amt * l.left / l.tot)); S.loans = S.loans.filter(x => x !== l); S.cr = Math.min(100, (S.cr ?? 60) + 3); addNews(S, `🏦 Kredyt spłacony przed terminem: ${mL(p, l.lid)}`); toast('Kredyt spłacony'); break; }
+    case 'grApply': grantApply(S, d.p, d.l, d.id); break;
+    case 'aucBuy': aucBuy(d.id); return;
     case 'vSellNo': ui.sellV = null; vehSheet(d.id); return;
     case 'vSell': {
       const u = S.veh.find(x => x.id == d.id); if (!u || u.st !== 'idle' || u.pend || u.q > 0) return;
@@ -3066,6 +3292,7 @@ document.addEventListener('change', e => {
     const ls = t.value === '' ? BYC[cid].filter(l => l.cc === cc) : BYC[cid].filter(l => l.rg === +t.value);
     ui.rgSel = t.value !== ''; if (ls.length) { const own = ls.find(l => S.L[l.id]); ui.bl = (own || ls[0]).id; fitTo(ls); } }
   else if (k === 'dpQ') { if (ui.dp) ui.dp.q = +t.value; }
+  else if (k === 'loanAmt') ui.la = +t.value;
   else if (k === 'dpRt') { if (ui.dp) ui.dp.rt = t.checked; }
   else if (k === 'dpAuto') { if (ui.dp) ui.dp.auto = t.checked; }
   else if (k === 'vehK') ui.vehK = t.value;
@@ -3649,9 +3876,9 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { save(); cloudSave(true); }
   else if (S.setup) { advance(S, gNow()); save(); render(true); }
 });
-if (VERSION === 'dev') window.__xyx = { get S() { return S; }, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
+if (VERSION === 'dev') window.__xyx = { get S() { return S; }, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, seize, grantApply, grantTick, loanMax, crGrade, debt, daily, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
 registerCustom(null);
-if (FB) { au.mode = 'wait'; renderAuth(); firebase.auth().onAuthStateChanged(onUser); listenPlaces(); listenBld(); listenOrders(); listenOffers(); listenTime(); }
+if (FB) { au.mode = 'wait'; renderAuth(); firebase.auth().onAuthStateChanged(onUser); listenPlaces(); listenBld(); listenOrders(); listenOffers(); listenTime(); listenAuc(); }
 else if (localStorage.getItem('xyx_guest') === '1') startGame(load(SAVE) || newState());
 else renderAuth();
 setInterval(loop, 1000);

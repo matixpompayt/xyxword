@@ -343,6 +343,13 @@ tr.me td{color:var(--me,var(--acc));font-weight:700}
 .dlbar i{display:block;height:100%;background:linear-gradient(90deg,var(--acc),var(--yel));border-radius:6px;transition:width .2s linear}
 .dlinfo b{font-size:22px}
 
+/* firma: bank i dotacje */
+.seg3{display:grid;grid-template-columns:repeat(3,1fr);background:var(--surf2);border:1px solid var(--line);border-radius:13px;padding:3px;margin:0 0 12px}
+.seg3 button{background:none;border:0;min-height:38px;border-radius:10px;font-weight:700;font-size:13.5px;color:var(--mut);transition:background .25s,color .25s}
+.seg3 button.on{background:var(--acc);color:var(--acc-ink)}
+.grade{flex:none;width:52px;height:52px;border-radius:14px;display:grid;place-items:center;font:800 30px/1 BarlowC,Barlow,sans-serif;background:var(--surf2);border:2px solid var(--line)}
+.grade.gA{color:var(--ok);border-color:var(--ok)}.grade.gB{color:var(--ok);border-color:var(--ok-soft)}.grade.gC{color:var(--yel);border-color:var(--yel)}.grade.gD{color:var(--bad);border-color:var(--bad-soft)}.grade.gE{color:var(--bad);border-color:var(--bad)}
+.loan .bar{margin-top:9px}
 /* firma / budowa / rynek */
 .pwrow{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap}
 .seg4{display:grid;grid-template-columns:repeat(4,1fr);background:var(--surf2);border:1px solid var(--line);border-radius:11px;padding:2px;flex:1;min-width:190px}

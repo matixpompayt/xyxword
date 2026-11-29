@@ -23,11 +23,19 @@ service cloud.firestore {
     // oferty sprzedaży: właściciel tworzy/usuwa; kupujący mogą tylko zmniejszyć "left" (odbiór)
     match /offers/{id} {
       allow read: if true;
-      allow create: if request.auth != null && request.resource.data.uid == request.auth.uid;
-      allow delete: if request.auth != null && resource.data.uid == request.auth.uid;
+      // gracz wystawia swoje oferty; „komornik” — towar przejęty za długi (src = gracz, któremu go zabrano)
+      allow create: if request.auth != null && (request.resource.data.uid == request.auth.uid ||
+        (request.resource.data.uid == 'komornik' && request.resource.data.src == request.auth.uid));
+      allow delete: if request.auth != null && (resource.data.uid == request.auth.uid || isAdmin());
       allow update: if request.auth != null && (resource.data.uid == request.auth.uid ||
         (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['left', 'ts'])
          && request.resource.data.left < resource.data.left && request.resource.data.left >= 0));
+    }
+    // licytacje komornicze: pojazdy i działki przejęte za długi; wystawia dłużnik (jego gra), kupujący usuwa przy zakupie
+    match /licytacje/{id} {
+      allow read: if true;
+      allow create: if request.auth != null && request.resource.data.uid == request.auth.uid;
+      allow delete: if request.auth != null;
     }
     // płatności za odebrany towar: tworzy kupujący, czyta i usuwa sprzedający
     match /payments/{id} {
