@@ -196,6 +196,7 @@ const vLv = u => Math.min(VUP.length, Math.max(1, u.lv || 1));
 const vUp = u => VUP[vLv(u) - 1];
 const vUpCost = u => vLv(u) >= VUP.length ? Infinity : Math.round(VEH[u.k].cost * VUP[vLv(u)].c);
 const vVal = u => VEH[u.k].cost * (1 + VUP.slice(1, vLv(u)).reduce((a, x) => a + x.c, 0)); // cena pojazdu z ulepszeniami
+const vSellP = u => Math.round(vVal(u) * Math.max(.25, .6 - (u.odo || 0) / 1e6)); // odsprzedaż: 60% ceny z ulepszeniami, −10% na każde 100 000 km, min. 25%
 const POS = { eu: [52, 24], na: [21, 26], sa: [31, 62], af: [53, 54], as: [77, 30], au: [86, 68] };
 
 // towary: realne jednostki (u), ceny w USD za jednostkę (p, stan ~XI 2026), waga jednostki w tonach (w) — do transportu
@@ -2364,7 +2365,12 @@ function vehSheet(id) { // ulepszenia pojazdu: ładowność, spalanie, czas jazd
     ${lv >= VUP.length ? '<div class="mut small" style="margin-top:10px">Pojazd ma wszystkie ulepszenia.</div>' :
       `<div class="btns"><button class="btn p" style="flex:1;min-height:50px" data-a="vUp" data-id="${u.id}" ${!idle || !canL(cu, c) ? 'disabled' : ''}>${!idle ? 'Ulepszysz, gdy pojazd będzie wolny' : `Ulepsz: ${VUP[lv].n.toLowerCase()} — ${mL(c, cu)}`}</button></div>
        <div class="mut small" style="margin-top:6px">Większy ładunek to mniej kursów: paliwo i kierowca kosztują prawie tyle samo, a wieziesz więcej. Załadunek trwa dłużej.</div>`}
-  </div>`;
+    <h2 style="margin-top:18px">Sprzedaż</h2>
+    <div class="card small"><div class="row"><span class="grow mut">Dostaniesz (60% ceny z ulepszeniami, mniej przy dużym przebiegu)</span><b>${mL(vSellP(u), cu)}</b></div>
+      ${u.q > 0 ? '<div class="warn">Najpierw rozładuj albo sprzedaj towar z pojazdu.</div>' : !idle ? '<div class="mut" style="margin-top:6px">Sprzedasz, gdy pojazd skończy kurs.</div>' : u.r ? '<div class="mut" style="margin-top:6px">Sprzedaż zakończy jego trasę.</div>' : ''}
+      ${ui.sellV == u.id && idle && !(u.q > 0) ? `<div class="btns"><button class="btn" style="flex:1;background:var(--bad);border-color:var(--bad);color:#fff" data-a="vSell" data-id="${u.id}">Na pewno: sprzedaj za ${mL(vSellP(u), cu)}</button><button class="btn" data-a="vSellNo" data-id="${u.id}">Nie</button></div>`
+        : `<div class="btns"><button class="btn" style="flex:1" data-a="vSell" data-id="${u.id}" ${!idle || u.q > 0 ? 'disabled' : ''}>Sprzedaj pojazd</button></div>`}</div>
+  </div>`;  if (ui.sellV == u.id) { const sh = $('modal').querySelector('.sheet'); if (sh) sh.scrollTop = sh.scrollHeight; } // potwierdzenie widoczne
 }
 function vCard(u, ship, i) {
   const t = gNow(), k = ship ? 'sf' : 'vf', mv = u.st !== 'idle';
@@ -2382,8 +2388,8 @@ function vCard(u, ship, i) {
   }
   const rt = u.r ? `<div class="route">🔁 ${esc(stripN(u.r.pk))} → ${u.r.auto ? `najlepszy odbiorca${u.dr && u.dr.k === 'f' ? ` (teraz: ${esc(stripN(u.dr))})` : ''}` : esc(stripN(u.r.dr))} · ${G[u.r.g].n}<button class="btn s" data-a="rtStop" data-k="${k}" data-id="${u.id}">Zakończ trasę</button></div>` : '';
   const acts = !mv && !u.pend && !u.r ? `<div class="vacts">${u.q ? `<button class="btn s p" data-a="dpVehLoad" data-id="${u.id}" data-sh="${ship ? 1 : ''}">Zawieź ładunek</button>`
-    : `<button class="btn s p" data-a="dpNew" data-v="send" data-id="${u.id}" data-sh="${ship ? 1 : ''}">Wyślij</button><button class="btn s b" data-a="dpNew" data-v="buy" data-id="${u.id}" data-sh="${ship ? 1 : ''}">Zakupy</button>`}${ship ? '' : `<button class="btn s" data-a="vUpS" data-id="${u.id}">⚙ ${vLv(u) < VUP.length ? 'Ulepsz' : 'Ulepszenia'}</button>`}</div>`
-    : ship ? '' : `<div class="vacts"><button class="btn s" data-a="vUpS" data-id="${u.id}">⚙ Ulepszenia</button></div>`;
+    : `<button class="btn s p" data-a="dpNew" data-v="send" data-id="${u.id}" data-sh="${ship ? 1 : ''}">Wyślij</button><button class="btn s b" data-a="dpNew" data-v="buy" data-id="${u.id}" data-sh="${ship ? 1 : ''}">Zakupy</button>`}${ship ? '' : `<button class="btn s" data-a="vUpS" data-id="${u.id}">⚙ Ulepsz / sprzedaj</button>`}</div>`
+    : ship ? '' : `<div class="vacts"><button class="btn s" data-a="vUpS" data-id="${u.id}">⚙ Ulepsz / sprzedaj</button></div>`;
   return `<div class="vcard ${mv ? 'mv' : ''}" style="--i:${i}"><button class="vic" data-a="vFocus" data-k="${k}" data-id="${u.id}" aria-label="Pokaż na mapie">${uIc(u, ship)}</button>
     <div class="vn">${uName(u, ship)} <span class="vcap">${String(uCap(u, ship)).replace('.', ',')} t${!ship && vLv(u) > 1 ? ` · poz. ${vLv(u)}` : ''}</span></div>${right || '<span></span>'}<div class="vs">${s}${s2 ? `<br>${s2}` : ''}</div>${bar}${acts}${rt ? `<div style="grid-column:2/4">${rt}</div>` : ''}</div>`;
 }
@@ -2401,7 +2407,7 @@ function vehDests(at) { // Twoje miejscowości na tym samym lądzie + 25 najbli�
   return [...new Set([...own, ...NEAR[at]])];
 }
 const dOpen = (k, def) => { const o = ui.open || (ui.open = {}); if (o[k] === undefined) o[k] = def; return o[k]; };
-document.addEventListener('toggle', e => { const t = e.target; if (t.dataset && t.dataset.k && t.classList.contains('more')) (ui.open || (ui.open = {}))[t.dataset.k] = t.open; }, true);
+document.addEventListener('toggle', e => { const t = e.target; if (t.dataset && t.dataset.k && (t.classList.contains('more') || t.classList.contains('vgrp'))) (ui.open || (ui.open = {}))[t.dataset.k] = t.open; }, true);
 function vLogistyka() {
   if (ui.dp) return vDispatch();
   ui.dpAnim = null;
@@ -2409,7 +2415,15 @@ function vLogistyka() {
   let h = `<div class="fstat"><div class="live"><b>${mv}</b><span>w trasie</span></div><div><b>${all.length - mv}</b><span>wolne</span></div><div><b>${nr}</b><span>trasy w kółko</span></div></div>`;
   h += `<div class="fab"><button class="btn p" data-a="dpNew" data-v="send">🚚 Wyślij towar</button><button class="btn b" data-a="dpNew" data-v="buy">🛒 Zakupy</button></div>`;
   if (!all.length) h += `<div class="card"><b>Nie masz jeszcze pojazdów</b><div class="mut small" style="margin-top:4px">Pojazdy wożą towar do firm, kupują surowce i jeżdżą po prawdziwych drogach. Kup pierwszy dostawczak w garażu poniżej.</div></div>`;
-  h += all.map(([u, ship], i) => vCard(u, ship, i)).join('');
+  const homes = [...new Set(S.veh.map(u => u.home))].sort((a, b) => (LOC[a] ? LOC[a].n : '').localeCompare(LOC[b] ? LOC[b].n : '', 'pl'));
+  let vi = 0;
+  for (const hm of homes) { // pojazdy pogrupowane wg garażu
+    const vs = S.veh.filter(u => u.home === hm), mvn = vs.filter(u => u.st !== 'idle').length, cap = garCap(S, hm);
+    h += `<details class="vgrp" data-k="vg${hm}" ${dOpen('vg' + hm, true) ? 'open' : ''}><summary><span class="gi">🅿️</span><span class="grow"><b>Garaż ${esc(LOC[hm] ? LOC[hm].n : '?')}</b><small>${cap ? `${vs.length}/${cap} miejsc` : 'bez garażu'} · ${mvn} w trasie</small></span></summary>
+      ${vs.map(u => vCard(u, false, vi++)).join('')}</details>`;
+  }
+  if (S.ships.length) h += `<details class="vgrp" data-k="vgships" ${dOpen('vgships', true) ? 'open' : ''}><summary><span class="gi">🚢</span><span class="grow"><b>Statki</b><small>${S.ships.length} · ${S.ships.filter(u => u.st !== 'idle').length} w rejsie</small></span></summary>
+      ${S.ships.map(u => vCard(u, true, vi++)).join('')}</details>`;
   // --- garaże i pojazdy ---
   const gars = Object.keys(S.L).filter(l => S.L[l].gar);
   h += `<details class="more" data-k="gar" ${dOpen('gar', !S.veh.length) ? 'open' : ''}><summary>Garaże i nowe pojazdy${gars.length ? ` · ${gars.length}` : ''}</summary><div>`;
@@ -2945,7 +2959,16 @@ function act(a, d) {
       const btn = document.querySelector('[data-a=dpGo]'); if (btn) { btn.classList.add('launch'); btn.disabled = true; }
       setTimeout(dpLaunch, RM ? 0 : 650); return; }
     case 'garSel': ui.garAt = d.v; break;
-    case 'vUpS': vehSheet(d.id); return;
+    case 'vUpS': ui.sellV = null; vehSheet(d.id); return;
+    case 'vSellNo': ui.sellV = null; vehSheet(d.id); return;
+    case 'vSell': {
+      const u = S.veh.find(x => x.id == d.id); if (!u || u.st !== 'idle' || u.pend || u.q > 0) return;
+      if (ui.sellV != u.id) { ui.sellV = u.id; vehSheet(u.id); return; } // pierwsze dotknięcie — potwierdzenie
+      const p = vSellP(u), lid = u.at; ui.sellV = null;
+      S.veh = S.veh.filter(x => x !== u); earnC(S, curOf(lid), p);
+      addNews(S, `Sprzedano: ${uName(u, false)} za ${mL(p, lid)}`); toast(`Sprzedano ${uName(u, false)} — ${mL(p, lid)}`);
+      $('modal').hidden = true; break;
+    }
     case 'vUp': {
       const u = S.veh.find(x => x.id == d.id); if (!u || u.st !== 'idle' || u.pend || vLv(u) >= VUP.length) return;
       const c = vUpCost(u); if (!canL(u.at, c)) { toast(`Za mało ${curOf(u.at)}`); return; }
