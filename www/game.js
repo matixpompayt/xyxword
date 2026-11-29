@@ -31,7 +31,6 @@ function timeSync(s) { // skoki czasu ogłoszone przez admina, których ten zapi
 const VERSION = window.XYX_VERSION || 'dev';
 const REPO = 'matixpompayt/xyxword';
 const BRANCH_COST = 2500000, PORT_COST = 15000000, SHIP_COST = 25000000, SHIP_CAP = 40000; // statek: 40 tys. t (masowiec Handysize)
-const GARAGE_COST = 200000;
 // koszty stałe na godzinę (v0.31: wcześniej 10–13× za wysokie — sam magazyn średni poz. 4 zjadał ~1900 $/h)
 const GAR_UPK = 20, PORT_UPK = 800, PLOT_UPK = .00001, MAG_UPK = .00001; // garaż: $ na poziom raz na dobę
 
@@ -87,7 +86,7 @@ const EU = new Set('AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL 
 const HI = new Set('AT BE CH CZ DE DK EE ES FI FR GB IE IS IT LU NL NO PT SE SI SK PL HR LT LV GR MT CY HU US CA AU NZ JP KR SG IL AE SA QA KW BH OM UY CL PA TW HK'.split(' '));
 const MID = new Set('RU TR BR AR MX CN MY TH ZA KZ RO BG RS BY BA ME MK AL GE AM AZ MD UA CO PE EC VE DO CR CU JM BW NA GA LY DZ IR IQ JO LB TN MA EG ID PH VN IN MN TM UZ'.split(' '));
 const TIERS = [ // zamożność państwa: licencja, podatek od sprzedaży, mnożnik ceny działek
-  { n: 'bogate', lic: 3500000, tax: .15, land: 1.3 }, { n: 'średnio zamożne', lic: 1800000, tax: .10, land: 1 }, { n: 'biedne', lic: 800000, tax: .06, land: .7 }];
+  { n: 'bogate', lic: 1200000, tax: .15, land: 1.3 }, { n: 'średnio zamożne', lic: 600000, tax: .10, land: 1 }, { n: 'biedne', lic: 270000, tax: .06, land: .7 }]; // licencje v0.43: ÷3
 const tierOf = cc => HI.has(cc) ? 0 : MID.has(cc) ? 1 : 2;
 const DUTY = .06; // cło od wartości towaru przy przekraczaniu granicy (poza UE)
 const RAW = ['zboze', 'drewno', 'wegiel', 'ruda', 'ropa', 'krzem', 'miedz'];
@@ -187,10 +186,10 @@ const VEH = {
 // ulepszenia pojazdów: c — koszt jako część ceny pojazdu, cap — ładowność, fuel — spalanie, tm — czas jazdy
 const VUP = [
   { n: 'Seryjny', d: 'fabryczna zabudowa', cap: 1, fuel: 1, tm: 1, c: 0 },
-  { n: 'Wzmocnione zawieszenie', d: 'resory i opony na większy nacisk', cap: 1.25, fuel: 1.04, tm: 1, c: .25 },
-  { n: 'Większa zabudowa', d: 'dłuższa i wyższa skrzynia', cap: 1.5, fuel: 1.08, tm: 1.02, c: .35 },
-  { n: 'Przyczepa', d: 'druga oś ładunkowa za pojazdem', cap: 2, fuel: 1.18, tm: 1.06, c: .5 },
-  { n: 'Duża przyczepa', d: 'zestaw drogowy — najwięcej towaru naraz', cap: 2.6, fuel: 1.3, tm: 1.1, c: .8 },
+  { n: 'Wzmocnione zawieszenie', d: 'resory i opony na większy nacisk', cap: 1.25, fuel: 1.04, tm: 1, c: .06 },
+  { n: 'Większa zabudowa', d: 'dłuższa i wyższa skrzynia', cap: 1.5, fuel: 1.08, tm: 1.02, c: .12 },
+  { n: 'Przyczepa', d: 'druga oś ładunkowa za pojazdem', cap: 2, fuel: 1.18, tm: 1.06, c: .2 },
+  { n: 'Duża przyczepa', d: 'zestaw drogowy — najwięcej towaru naraz', cap: 2.6, fuel: 1.3, tm: 1.1, c: .35 },
 ];
 const vLv = u => Math.min(VUP.length, Math.max(1, u.lv || 1));
 const vUp = u => VUP[vLv(u) - 1];
@@ -337,7 +336,7 @@ const B = {
   fab_aut:   { n: 'Fabryka samochodów',    d: 'mech', t: 2, c: [1, 180],       in: { stal: 1, plastik: .2, chipy: .1, opony: 5 }, out: { auta: 1 } }, // Hyundai Ulsan ~1,5 mln/rok
 };
 // ===== POZIOMY I KOSZTY =====
-const LVMAX = 10, T0 = 72;                     // 10 poziomów; budowa zwraca się w ~150 h gry
+const LVMAX = 10, T0 = 72, T0UP = 48;                     // 10 poziomów; budowa zwraca się w ~150 h gry
 const vOut = d => Object.entries(d.out).reduce((a, [g, v]) => a + v * G[g].p, 0);
 const vIn = d => Object.entries(d.in || {}).reduce((a, [g, v]) => a + v * G[g].p, 0);
 const OPEX = id => 0;   // koszt produkcji usunięty (v0.40); wcześniej część marży: 0,5 → 0,38 → 0,25 → 0,15. Zostają: utrzymanie, działki, transport, podatek
@@ -350,7 +349,7 @@ const r2 = v => { const e = Math.pow(10, Math.max(0, Math.floor(Math.log10(Math.
 const LVC = {};
 function lvCost(id, l) { // koszt wejścia na poziom l (l = 1 to budowa)
   const k = id + l; if (LVC[k]) return LVC[k];
-  return LVC[k] = l <= 1 ? r2(Math.max(20000, netH(id, 1) * T0)) : r2((netH(id, l) - netH(id, l - 1)) * T0 * (1 + .12 * (l - 1)));
+  return LVC[k] = l <= 1 ? r2(Math.max(20000, netH(id, 1) * T0)) : r2((netH(id, l) - netH(id, l - 1)) * T0UP); // v0.43: rozbudowa taniej (bez +12% za poziom, 48 h zamiast 72 h)
 }
 const cumCost = (id, l) => { let c = 0; for (let i = 1; i <= l; i++) c += lvCost(id, i); return c; };
 
@@ -531,7 +530,7 @@ function buyPrice(g, q, s = S) { const m = s.m[g]; return priceAt(g, m.sat - q /
 function add(L, g, q) { const p = putL(L, g, q); if (q - p > 1e-9) { L.yard = L.yard || {}; L.yard[g] = (L.yard[g] || 0) + q - p; } }
 const T = lid => TYPE[LOC[lid].t];
 // ===== DZIAŁKI =====
-const PSZ = [{ n: 'Mała', k: 1, m: 25, i: '▫️' }, { n: 'Średnia', k: 3, m: 60, i: '◻️' }, { n: 'Duża', k: 8, m: 150, i: '⬜' }];
+const PSZ = [{ n: 'Mała', k: 1, m: 25, i: '▫️', med: 5000 }, { n: 'Średnia', k: 3, m: 60, i: '◻️', med: 15000 }, { n: 'Duża', k: 8, m: 150, i: '⬜', med: 40000 }]; // med — przyłącza (prąd, woda, droga)
 const PLIM = { w: [6, 10, 5], m: [14, 6, 2] }; // limit działek gracza w jednej miejscowości: małe / średnie / duże
 const PMAX = 5;                                  // maks. poziom działki = maks. liczba budynków
 const HEAVY = new Set(['drzew', 'metal', 'plast', 'chem', 'papier', 'elektr', 'mech']);
@@ -539,15 +538,19 @@ const REQ = t => t === 'gar' ? 0 : (B[t].sz ?? (HEAVY.has(B[t].d) ? 2 : 1)); // 
 const VCLS = { van: 0, truck: 1, tir: 2 };     // pojazd → minimalny rozmiar działki z garażem
 const plots = L => L.P || (L.P = []);
 const pSide = p => PSZ[p.sz].m * (1 + .25 * ((p.lv || 1) - 1)); // bok działki w metrach
-const plotCost = (lid, sz) => landOf(lid) * PSZ[sz].k;
+// v0.43: cena gruntu za m² wg wielkości miejscowości (wieś ~30–60 zł/m², miasto ~100–330 zł/m²), nigdy drożej niż przed zmianą
+const m2Of = lid => { const t = LOC[lid].t, f = TIERS[tierOf(LOC[lid].cc)].land, sq = Math.sqrt(popOf(lid));
+  return Math.min(t === 'w' ? 4 + .05 * sq : 6 + .09 * sq, T(lid).land * 8 / 22500) * f; };
+const plotCost = (lid, sz) => r2(Math.min(m2Of(lid) * PSZ[sz].m * PSZ[sz].m + PSZ[sz].med, landOf(lid) * PSZ[sz].k));
 const pSizeCost = (lid, p) => plotCost(lid, p.sz + 1) - plotCost(lid, p.sz);
-const pLvCost = (lid, p) => Math.round(plotCost(lid, p.sz) * .6 * p.lv);
-const pVal = (lid, p) => plotCost(lid, p.sz) * (.5 + .3 * (p.lv - 1)) + (p.mg ? MAGC[p.sz] * .5 * p.mg : 0);
+const pAF = lv => Math.pow(1 + .25 * ((lv || 1) - 1), 2);                                   // powierzchnia działki względem poz. 1
+const pLvCost = (lid, p) => r2(m2Of(lid) * PSZ[p.sz].m * PSZ[p.sz].m * (pAF(p.lv + 1) - pAF(p.lv)) * 1.1); // dokupienie gruntu (+10% przygotowanie)
+const pVal = (lid, p) => plotCost(lid, p.sz) * pAF(p.lv) * .6 + (p.mg ? MAGC[p.sz] * .5 * magCapP(p) / MAGB[p.sz] : 0);
 const pItems = (L, p) => [...(p.g ? ['gar'] : []), ...(p.mg ? ['mag'] : []), ...L.bld.filter(b => b.p === p.id)];
 // magazyny: pojemność w tonach wg rozmiaru działki, 10 poziomów (×10 od poz. 1 do 10)
-const MAGB = [300, 3000, 30000], MAGC = [150000, 1200000, 9000000], MAGMAX = 10;
+const MAGB = [300, 3000, 30000], MAGC = [90000, 700000, 5000000], MAGMAX = 10; // v0.43: budowa −40%
 const magCapP = p => p.mg ? MAGB[p.sz] * Math.pow(10, (p.mg - 1) / (MAGMAX - 1)) : 0;
-const magUpCost = p => r2(MAGC[p.sz] * .5 * p.mg);
+const magUpCost = p => r2(MAGC[p.sz] * (MAGB[p.sz] * Math.pow(10, p.mg / (MAGMAX - 1)) - magCapP(p)) / MAGB[p.sz] * .8); // za dobudowaną pojemność
 // ===== SKŁADY: każdy zakład ma swój skład (~4 h produkcji), magazyny na działkach, plac ze starym towarem =====
 const capB = b => Math.max(1, 4 * capQ(b.t, b.l) * (Object.entries(B[b.t].out).reduce((a, [g, v]) => a + v * G[g].w, 0) + Object.entries(B[b.t].in || {}).reduce((a, [g, v]) => a + v * G[g].w, 0)));
 const invW = inv => Object.entries(inv).reduce((a, [g, q]) => a + q * (G[g] ? G[g].w : 0), 0);
@@ -587,7 +590,9 @@ const pCount = (L, sz) => L ? plots(L).filter(p => p.sz === sz).length : 0;
 const pName = p => `${PSZ[p.sz].n} działka`;
 function syncGar(L) { L.gar = plots(L).reduce((a, p) => a + (p.g || 0), 0); }
 const garCls = (s, lid) => { const L = s.L[lid]; return L ? plots(L).filter(p => p.g).reduce((a, p) => Math.max(a, p.sz), -1) : -1; };
-const garUpP = p => Math.round(GARAGE_COST * [.4, .8, 1.5][p.sz] * p.g); // ulepszenie garażu: tańsze na małej działce
+const GAR_BUILD = [50000, 120000, 250000];                                         // garaż wg działki ($): ok. 200 tys. / 480 tys. / 1 mln zł
+const garCost = p => GAR_BUILD[p ? p.sz : 0];
+const garUpP = p => r2(GAR_BUILD[p.sz] * .6 * (1 + .05 * (p.g - 1)));              // kolejne miejsca: prawie stała cena za poziom
 function pickPlot(L, t, want) { // działka na nowy budynek: wybrana albo najmniejsza pasująca z wolnym miejscem
   if (!L) return null; const r = REQ(t), ok = p => p.sz >= r && pFree(L, p) > 0;
   const w = plots(L).find(p => p.id == want); if (w && ok(w)) return w;
@@ -777,7 +782,6 @@ function locF(s, lid, d, g) { const t = T(lid); return d.in ? t.fac : t.raw * re
 const dutyOf = (a, b, g, q) => { const A = LOC[a].cc, B2 = LOC[b].cc; return !q || !g || A === B2 || (EU.has(A) && EU.has(B2)) ? 0 : Math.round(q * price(g) * DUTY); };
 function bldValue(b) { return cumCost(b.t, b.l) * .6 + (b.land || 0) * .5; }
 function upCost(b) { return b.l >= LVMAX ? Infinity : lvCost(b.t, b.l + 1); }
-const garUp = L => GARAGE_COST * L.gar;
 const xCost = (L, lid) => T(lid).xCost * (L.x + 1);
 function worth(s = S) {
   let w = totUSD(s) - debt(s); // minus kredyty
@@ -785,7 +789,7 @@ function worth(s = S) {
   for (const lid in s.L) {
     const L = s.L[lid];
     if (L.port) w += PORT_COST * .5;
-    if (L.gar) w += GARAGE_COST * L.gar * .5;
+    for (const p of plots(L)) if (p.g) w += GAR_BUILD[p.sz] * (1 + .6 * (p.g - 1)) * .5;
     for (const p of plots(L)) w += pVal(lid, p);
     for (const b of L.bld) w += bldValue(b);
     const ia = invAll(L); for (const g in ia) w += ia[g] * price(g, s) * .8;
@@ -1957,7 +1961,7 @@ function plotSheet(lid, pid) {
       : '<span class="mut">Pusta działka.</span>'}</div>
     <div class="btns">
       ${fr > 0 ? `<button class="btn p" data-a="pBuild" data-l="${lid}" data-p="${p.id}">Buduj tutaj (${fr} wolne)</button>` : ''}
-      ${fr > 0 && !p.g ? `<button class="btn g" data-a="pGar" data-l="${lid}" data-p="${p.id}" ${!canL(lid, GARAGE_COST) ? 'disabled' : ''}>Garaż — ${mL(GARAGE_COST, lid)}</button>` : ''}
+      ${fr > 0 && !p.g ? `<button class="btn g" data-a="pGar" data-l="${lid}" data-p="${p.id}" ${!canL(lid, garCost(p)) ? 'disabled' : ''}>Garaż — ${mL(garCost(p), lid)}</button>` : ''}
       ${fr > 0 && !p.mg ? `<button class="btn g" data-a="pMag" data-l="${lid}" data-p="${p.id}" ${!canL(lid, MAGC[p.sz]) ? 'disabled' : ''}>Magazyn ${qty(MAGB[p.sz])} t — ${mL(MAGC[p.sz], lid)}</button>` : ''}
       ${p.lv < PMAX ? `<button class="btn" data-a="pLv" data-l="${lid}" data-p="${p.id}" ${!canL(lid, pLvCost(lid, p)) ? 'disabled' : ''}>Poziom ${p.lv + 1} — ${mL(pLvCost(lid, p), lid)}</button>` : ''}
       ${p.sz < 2 ? `<button class="btn" data-a="pSize" data-l="${lid}" data-p="${p.id}" ${!canL(lid, pSizeCost(lid, p)) ? 'disabled' : ''}>Powiększ do ${['', 'średniej', 'dużej'][p.sz + 1]} — ${mL(pSizeCost(lid, p), lid)}</button>` : ''}
@@ -2142,7 +2146,7 @@ function vBudowa() {
       return `<div class="prow ${ui.plot == p.id ? 'on' : ''}"><button class="pmain" data-a="pSel" data-l="${lid}" data-p="${p.id}"><span class="psz s${p.sz}"></span>
         <span class="grow"><b>${pName(p)}</b> <span class="mut small">poz. ${p.lv} · ${it.length}/${p.lv}</span><div class="mut small">${it.length ? it.map(x => x === 'gar' ? 'Garaż' : x === 'mag' ? 'Magazyn' : B[x.t].n).join(', ') : 'pusta'}</div></span></button>
         <div class="pbtn">${fr > 0 && !p.mg ? `<button class="btn s g" data-a="pMag" data-l="${lid}" data-p="${p.id}" ${!canL(lid, MAGC[p.sz]) ? 'disabled' : ''}>+ Magazyn · ${mL(MAGC[p.sz], lid)}</button>` : ''}
-        ${fr > 0 && !p.g ? `<button class="btn s g" data-a="pGar" data-l="${lid}" data-p="${p.id}" ${!canL(lid, GARAGE_COST) ? 'disabled' : ''}>+ Garaż · ${mL(GARAGE_COST, lid)}</button>` : ''}
+        ${fr > 0 && !p.g ? `<button class="btn s g" data-a="pGar" data-l="${lid}" data-p="${p.id}" ${!canL(lid, garCost(p)) ? 'disabled' : ''}>+ Garaż · ${mL(garCost(p), lid)}</button>` : ''}
         ${p.lv < PMAX ? `<button class="btn s" data-a="pLv" data-l="${lid}" data-p="${p.id}" ${!canL(lid, pLvCost(lid, p)) ? 'disabled' : ''}>Poziom +1 · ${mL(pLvCost(lid, p), lid)}</button>` : ''}
         <button class="btn s" data-a="pInfo" data-l="${lid}" data-p="${p.id}">Więcej</button></div></div>`; }).join('') || '<div class="mut small" style="margin:4px 0">Nie masz tu działki. Kup ją, żeby coś zbudować.</div>'}
     <div class="mut small" style="margin:10px 0 6px">Kup działkę ${lmapOn() ? '(potem dotknij mapy)' : ''}:</div>
@@ -3082,8 +3086,8 @@ function act(a, d) {
       if (!$('modal').hidden) { save(); plotSheet(d.l, p.id); render(); return; } break;
     }
     case 'pGar': {
-      const L = S.L[d.l], p = plots(L).find(x => x.id == d.p); if (!p || p.g || pFree(L, p) < 1 || !canL(d.l, GARAGE_COST)) return;
-      payC(S, curOf(d.l), GARAGE_COST); p.g = 1; syncGar(L); ui.garAt = d.l; toast(`Garaż — ${LOC[d.l].n}`);
+      const L = S.L[d.l], p = plots(L).find(x => x.id == d.p); if (!p || p.g || pFree(L, p) < 1 || !canL(d.l, garCost(p))) return;
+      payC(S, curOf(d.l), garCost(p)); p.g = 1; syncGar(L); ui.garAt = d.l; toast(`Garaż — ${LOC[d.l].n}`);
       if (!$('modal').hidden) { save(); plotSheet(d.l, p.id); render(); return; } break;
     }
     case 'pMag': case 'magUp': {
@@ -3876,7 +3880,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { save(); cloudSave(true); }
   else if (S.setup) { advance(S, gNow()); save(); render(true); }
 });
-if (VERSION === 'dev') window.__xyx = { get S() { return S; }, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, seize, grantApply, grantTick, loanMax, crGrade, debt, daily, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
+if (VERSION === 'dev') window.__xyx = { get S() { return S; }, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, seize, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
 registerCustom(null);
 if (FB) { au.mode = 'wait'; renderAuth(); firebase.auth().onAuthStateChanged(onUser); listenPlaces(); listenBld(); listenOrders(); listenOffers(); listenTime(); listenAuc(); }
 else if (localStorage.getItem('xyx_guest') === '1') startGame(load(SAVE) || newState());
