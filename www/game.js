@@ -339,7 +339,7 @@ const B = {
 const LVMAX = 10, T0 = 72;                     // 10 poziomów; budowa zwraca się w ~150 h gry
 const vOut = d => Object.entries(d.out).reduce((a, [g, v]) => a + v * G[g].p, 0);
 const vIn = d => Object.entries(d.in || {}).reduce((a, [g, v]) => a + v * G[g].p, 0);
-const OPEX = id => .25 * Math.max(0, vOut(B[id]) - vIn(B[id]));            // koszt operacyjny na jednostkę (praca, energia); v0.31: 0,5 → 0,38; v0.37: → 0,25
+const OPEX = id => .15 * Math.max(0, vOut(B[id]) - vIn(B[id]));            // koszt operacyjny na jednostkę (praca, energia); v0.31: 0,5 → 0,38; v0.37: → 0,25; v0.39: → 0,15
 const START_H = 24 * 7;                                                      // ulga na start: przez pierwsze 7 dni gry produkcja o połowę tańsza
 const PWS = [.25, .5, .75, 1];                                                // moc produkcji zakładu
 const capQ = (id, l) => { const [a, b] = B[id].c; return a * Math.pow(b / a, (Math.min(LVMAX, Math.max(1, l)) - 1) / (LVMAX - 1)); };
@@ -671,6 +671,7 @@ const FT = {
   chem:     { n: 'Zakłady chemiczne',      w: 1, min: 50000, g: ['ropa', 'gaz', 'plastik', 'krzem', 'kauczuk', 'nawozy', 'farby', 'opakowania'] },
   elektro:  { n: 'Zakłady elektroniczne',  w: 1, min: 100000, g: ['chipy', 'krzem', 'miedz', 'kable', 'plastik', 'aluminium'] },
   terminal: { n: 'Terminal portowy (eksport)', w: 0, min: 0, g: ['zboze', 'wegiel', 'ruda', 'ropa', 'gaz', 'boksyt', 'miedz', 'drewno', 'kakao', 'bawelna', 'kauczuk', 'rzepak', 'cukier', 'stal', 'paliwo', 'nawozy', 'auta', 'aluminium', 'plastik'] },
+  hurtw:    { n: 'Skup hurtowy',           w: 0, min: 0,    g: GK },  // w każdej miejscowości: kupi każdy towar, taniej (ok. 70% ceny), ale dużo
 };
 const SURN = {
   PL: ['Nowak', 'Kowalski', 'Wiśniewski', 'Wójcik', 'Kamiński', 'Lewandowski', 'Zieliński', 'Szymański', 'Woźniak', 'Dąbrowski', 'Kozłowski', 'Mazur', 'Krawczyk', 'Piotrowski', 'Grabowski', 'Pawlak', 'Michalski', 'Zając', 'Król', 'Wieczorek', 'Jabłoński', 'Majewski', 'Olszewski', 'Stępień'],
@@ -688,15 +689,16 @@ function firmsOf(lid) { // deterministyczne firmy w miejscowości; liczba rośni
     if (types.filter(t => t === k).length < (pop > 3e5 ? 4 : pop > 3e4 ? 2 : 1)) types.push(k);
   }
   if (l.port) types.push('terminal');
+  types.push('hurtw'); // na końcu — numery istniejących firm się nie zmieniają
   const R = Math.max(.4, townR(l) * .8), sn = SURN[l.cc] || SURN._;
   return FCACHE[lid] = types.map((k, j) => {
     const h = hashS(lid + '#' + j), a = (h % 360) * Math.PI / 180, r = R * (.12 + ((h >>> 9) % 80) / 100);
     return { id: lid + '#' + j, lid, k, gs: FT[k].g, n: k === 'terminal' ? FT[k].n : `${FT[k].n} ${sn[(h >>> 3) % sn.length]}`,
-      la: l.la + r / 111 * Math.cos(a), lo: l.lo + r / (111 * Math.cos(l.la * Math.PI / 180)) * Math.sin(a), pm: k === 'terminal' ? .92 : .9 + ((h >>> 5) % 21) / 100 };
+      la: l.la + r / 111 * Math.cos(a), lo: l.lo + r / (111 * Math.cos(l.la * Math.PI / 180)) * Math.sin(a), pm: k === 'terminal' ? .92 : k === 'hurtw' ? .7 : .9 + ((h >>> 5) % 21) / 100 };
   });
 }
 const nBuy = (lid, g) => firmsOf(lid).filter(f => f.gs.includes(g)).length;
-const fDepth = (f, g) => f.k === 'terminal' ? SC(g) * .4 : LD(f.lid, g) * 1.5 / Math.max(1, nBuy(f.lid, g));
+const fDepth = (f, g) => f.k === 'terminal' ? SC(g) * .4 : f.k === 'hurtw' ? Math.max(LD(f.lid, g) * 6, SC(g) * .02) : LD(f.lid, g) * 1.5 / Math.max(1, nBuy(f.lid, g) - 1);
 const fsat = (s, f, g) => ((s.fm || {})[f.id] || {})[g] || 0;
 const fPrice = (s, f, g, dq = 0) => f.player ? f.price : lBase(s, f.lid, g) * f.pm * clamp(Math.exp(-(fsat(s, f, g) + dq) / fDepth(f, g)), .15, 3);
 let ORD = []; // zlecenia skupu innych graczy (Firestore)
@@ -730,7 +732,7 @@ const niceQ = v => { const e = Math.pow(10, Math.floor(Math.log10(Math.max(v, 1e
 function offersOf(lid) { // dzisiejsze oferty kontraktów firm w miejscowości
   const di = Math.floor(((S && S.clock) || gNow()) / DAY), r = [];
   for (const f of firmsOf(lid)) {
-    if (f.k === 'terminal' || hashS(f.id + '@' + di) % 4) continue;
+    if (f.k === 'terminal' || f.k === 'hurtw' || hashS(f.id + '@' + di) % 4) continue;
     const h = hashS(f.id + '#' + di), g = f.gs[h % f.gs.length], per = niceQ(fDepth(f, g) * .08), days = 3 + (h >>> 4) % 8;
     r.push({ id: f.id + '@' + di + g, fid: f.id, lid, fn: f.n, g, per, days, price: lBase(S, lid, g) * f.pm * (1.15 + ((h >>> 8) % 11) / 100) });
   }
@@ -940,7 +942,7 @@ function routeNext(s, u, ship) { // trasa w kółko: odbiór → dostawa → odb
   u.dr = r.dr;
   if (u.q > 0 && u.g) { autoDr(s, u, ship); if (!goDrop(s, u, ship, 0)) u.wait = 'brak pieniędzy na kurs'; return; }
   if (r.pk.k === 'st' && u.at === r.pk.lid && (ship || near(u.pos, spPos(r.pk)))) { // stoi przy swoim składzie
-    const L = s.L[r.pk.lid], st = stById(L, r.pk.id), have = st ? (st.inv[r.g] || 0) : invOf(L, r.g), q = fl(Math.min(want, have));
+    const L = s.L[r.pk.lid], have = invOf(L, r.g), q = fl(Math.min(want, have)); // cały towar w tej miejscowości (skład wybrany + składy zakładów — przy „Pod zbyt” towar zostaje w zakładzie)
     if (q < want * .5 && !(q >= want * .2 && s.clock - (u.wt || s.clock) >= 3 * HOUR)) { if (u.wait !== 'czeka na towar') u.wt = s.clock; u.wait = 'czeka na towar'; return; } // nie jedzie z resztką towaru
     u.g = r.g; u.q = fl(takeL(L, r.g, q, r.pk.id)); autoDr(s, u, ship);
     if (!goDrop(s, u, ship, u.q * G[r.g].w)) { putL(L, r.g, u.q, r.pk.id); u.g = null; u.q = 0; u.wait = 'brak pieniędzy na kurs'; }
@@ -1248,6 +1250,8 @@ function vFinanse() { // skąd zyski i straty: średnio na godzinę z ostatnich 
   const fixed = -((F.r.dz || 0) + (F.r.gar || 0) + (F.r.port || 0) + (F.r.poj || 0) + (F.r.zakl || 0));
   const tips = [];
   if (lag.length) tips.push(`Towar zalega w składach: ${lag.slice(0, 3).map(([g, i, o]) => `${G[g].n.toLowerCase()} — produkujesz ${uq(i, g)}/h, a sprzedajesz i zużywasz ${uq(o, g)}/h`).join('; ')}. Za produkcję płacisz od razu: włącz „Pod zbyt” albo zmniejsz moc zakładu w Budowie, albo wyślij więcej pojazdów.`);
+  const pr = -(F.r.prod || 0);
+  if (pr > 20 && (F.r.sprz || 0) < pr * .3) tips.unshift(`Prawie nic nie sprzedajesz (${mH(F.r.sprz || 0)}/h), a produkcja kosztuje ${mH(pr)}/h. Wyślij towar: Transport → Wyślij towar, albo ustaw trasę „Powtarzaj w kółko”. Każdy towar kupi Skup hurtowy w każdej miejscowości (taniej, ale dużo).`);
   if (fixed > (F.r.sprz || 0) * .5 && fixed > 50) tips.push(`Koszty stałe (${mH(fixed)}/h) to ponad połowa sprzedaży. Najwięcej kosztuje: ${[['dz', 'działki i magazyny'], ['gar', 'garaże'], ['port', 'porty'], ['poj', 'pojazdy'], ['zakl', 'zakłady']].sort((a, b) => (F.r[a[0]] || 0) - (F.r[b[0]] || 0))[0][1]}.`);
   if ((S.hour || 0) < START_H) h += `<div class="card hint small">🎁 Ulga na start: produkcja o połowę tańsza jeszcze przez ${durTxt((START_H - S.hour) * HOUR)} gry.</div>`;
   if (tips.length && F.H >= 1) h += `<div class="card hint">${tips.map(t => `<div class="small" style="margin:2px 0">${t}</div>`).join('')}</div>`;
@@ -2100,6 +2104,7 @@ function vMagazyn() {
     </tbody></table><div class="mut small" style="margin-top:6px">„—” = nikt tu tego nie kupuje. Więcej mieszkańców = więcej firm i większy popyt.</div></div>
     <h2>Firmy w ${esc(pL.n)} (${fs.length})</h2>`;
   for (const f of fs) {
+    if (f.k === 'hurtw') { h += `<div class="card firm"><b>${esc(f.n)}</b><div class="mut small" style="margin-top:3px">Kupuje każdy towar za ok. 70% ceny — dużo naraz, cena spada wolno. Dobre, gdy nikt inny tego nie kupuje.</div></div>`; continue; }
     const gs = f.gs.filter(g => pd === 'all' || GDEP(g) === pd); if (!gs.length) continue;
     h += `<div class="card firm"><div class="row"><b class="grow">${f.player ? '👤 ' : ''}${esc(f.n)}</b>${f.player ? `<span class="mut small">chce ${uq(f.left, f.gs[0])}</span>` : ''}</div>
       <div class="fgs">${gs.map(g => { const sat = f.player ? 0 : clamp(fsat(S, f, g) / fDepth(f, g), 0, 1.5), c = ctFor(f.id, g);
@@ -2127,7 +2132,7 @@ function pickOpts(u, ship, g, nT = 40, nF = 8) { // skąd: swoje składy z towar
       res.push({ k: 'st', lid, id: st.id, la, lo, g, have: st.inv[g], n: `📦 ${st.n} (${LOC[lid].n}) — ${uq(st.inv[g], g)}` }); } }
   for (const o of OFF) if (o.g === g && o.left > 1e-6 && o.uid !== me && ok(LOC[o.lid]))
     res.push({ k: 'of', lid: o.lid, id: o.id, la: ship ? LOC[o.lid].la : o.la, lo: ship ? LOC[o.lid].lo : o.lo, g, have: o.left, pr: o.price, n: `👤 ${clean(o.name || '?')} (${LOC[o.lid].n}) — ${mL(o.price, o.lid)}/${U} · ${uq(o.left, g)}` });
-  townsNear(u.at, ship, nT).flatMap(id => firmsOf(id).filter(f => f.gs.includes(g))).map(f => ({ f, p: fPrice(S, f, g) * 1.15 })).sort((a, b) => a.p - b.p).slice(0, nF)
+  townsNear(u.at, ship, nT).flatMap(id => firmsOf(id).filter(f => f.k !== 'hurtw' && f.gs.includes(g))).map(f => ({ f, p: fPrice(S, f, g) * 1.15 })).sort((a, b) => a.p - b.p).slice(0, nF)
     .forEach(({ f, p }) => res.push({ k: 'f', lid: f.lid, id: f.id, la: ship ? LOC[f.lid].la : f.la, lo: ship ? LOC[f.lid].lo : f.lo, g, pr: p, n: `🏪 ${f.n} (${LOC[f.lid].n}) — ${mL(p, f.lid)}/${U}` }));
   return res;
 }
@@ -2193,7 +2198,7 @@ function dpSellers(g) { // kto sprzedaje: oferty graczy i firmy w okolicy Twoich
   for (const lid of base) for (const t of townsNear(lid, false, 14)) towns.add(t);
   for (const o of OFF) if (o.g === g && o.left > 1e-6 && o.uid !== me && LOC[o.lid])
     res.push({ k: 'of', lid: o.lid, id: o.id, la: o.la || LOC[o.lid].la, lo: o.lo || LOC[o.lid].lo, g, have: o.left, pr: o.price, n: `Gracz ${clean(o.name || '?')}`, n2: `👤 ${clean(o.name || '?')} (${LOC[o.lid].n})`, ic: '👤', pl: 1 });
-  [...towns].flatMap(id => firmsOf(id).filter(f => f.gs.includes(g))).map(f => ({ f, p: fPrice(S, f, g) * 1.15 })).sort((a, b) => a.p - b.p).slice(0, 18)
+  [...towns].flatMap(id => firmsOf(id).filter(f => f.k !== 'hurtw' && f.gs.includes(g))).map(f => ({ f, p: fPrice(S, f, g) * 1.15 })).sort((a, b) => a.p - b.p).slice(0, 18)
     .forEach(({ f, p }) => res.push({ k: 'f', lid: f.lid, id: f.id, la: f.la, lo: f.lo, g, pr: p, n: f.n, n2: `${f.n} (${LOC[f.lid].n})`, ic: '🏪' }));
   return res;
 }
@@ -3623,7 +3628,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { save(); cloudSave(true); }
   else if (S.setup) { advance(S, gNow()); save(); render(true); }
 });
-if (VERSION === 'dev') window.__xyx = { get S() { return S; }, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
+if (VERSION === 'dev') window.__xyx = { get S() { return S; }, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
 registerCustom(null);
 if (FB) { au.mode = 'wait'; renderAuth(); firebase.auth().onAuthStateChanged(onUser); listenPlaces(); listenBld(); listenOrders(); listenOffers(); listenTime(); }
 else if (localStorage.getItem('xyx_guest') === '1') startGame(load(SAVE) || newState());
