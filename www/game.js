@@ -825,7 +825,8 @@ const uCap = (u, ship) => ship ? SHIP_CAP : Math.round(VEH[u.k].cap * vUp(u).cap
 const uName = (u, ship) => ship ? `Statek #${u.id}` : `${VEH[u.k].n} #${u.id}`;
 const DIESEL = cc => [1.75, 1.35, 1.05][tierOf(cc)] * (.9 + (hashS('d' + cc) % 21) / 100); // $/l
 const WAGE = cc => [28, 12, 5][tierOf(cc)];                                                   // kierowca $/h
-const loadMin = (u, ship, tn) => tn <= 0 ? 0 : ship ? 240 + tn / 2000 * 60 : (10 + tn * (u.k === 'van' ? 4 : 2)) * DRV_K; // minuty załadunku/rozładunku (auta: v0.45 o połowę)
+const LDPT = { van: 2, truck: .8, tir: .6 }; // min/t: dostawczy ręcznie, ciężarówka i TIR wózkiem widłowym z rampy
+const loadMin = (u, ship, tn) => tn <= 0 ? 0 : ship ? 240 + tn / 2000 * 60 : (5 + tn * (LDPT[u.k] || 1)) * DRV_K; // minuty załadunku/rozładunku (v0.49: TIR 25 t — 10 min zamiast 30)
 function peakMin(lid, t) { // korki: 7–9 i 15–18 w miastach od 50 tys.
   const h = new Date(t).getHours(), p = popOf(lid);
   return p < 5e4 || !((h >= 7 && h < 9) || (h >= 15 && h < 18)) ? 0 : Math.min(35, 5 + 20 * Math.sqrt(p / 1e6));
@@ -2849,7 +2850,7 @@ function vDispatch() {
       const cur = u.at, res = P.rev || P.buyC;
       body += `<div class="sum">
         <div style="--i:0"><span>Dystans</span><b>${kmTxt(P.km)}</b></div>
-        <div style="--i:1"><span>Czas do celu${TCFG.m !== 'local' && TCFG.k > 1 ? ` (na zegarku ${durTxt(P.tt * 1e3 / TCFG.k)})` : ''}</span><b>${durTxt(P.tt * 1e3)}</b></div>
+        <div style="--i:1"><span>Czas do celu${TCFG.m !== 'local' && TCFG.k > 1 ? ` (na zegarku ${durTxt(P.tt * 1e3 / TCFG.k)})` : ''}</span><b>${durTxt(P.tt * 1e3)}</b><small class="tsp">${[['załadunek', (P.T0 ? P.T0.end : 0) + P.T1.ld], ['jazda', (P.T0 ? P.T0.drive + P.T0.pk : 0) + P.T1.drive + P.T1.pk], ['rozładunek', P.T1.end]].filter(x => x[1] >= 30).map(x => `${x[0]} ${durTxt(x[1] * 1e3)}`).join(' · ')}</small></div>
         <div style="--i:2"><span>Transport${P.duty ? ' (z cłem)' : ''}</span><b>${mL(P.fee, cur)}</b></div>
         <div style="--i:3"><span>${P.buyC ? 'Zakup towaru' : P.rev ? 'Sprzedaż (po podatku)' : 'Rozładunek'}</span><b>${P.buyC ? mL(P.buyC, P.pick.lid) : P.rev ? mL(P.rev, P.drop.lid) : 'do składu'}</b></div>
         ${res ? `<div class="res ${P.net >= 0 ? 'ok' : 'ko'}" style="--i:4"><span>${P.rev ? 'Za kurs: sprzedaż − transport' : 'Razem z transportem'}</span><b>${P.rev ? mH(P.net) : mH(P.buyC + P.fee)}</b></div>` : ''}</div>`;
@@ -4231,7 +4232,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { save(); cloudSave(true); }
   else if (S.setup) { advance(S, gNow()); save(); render(true); }
 });
-if (VERSION === 'dev') window.__xyx = { get S() { return S; }, get ui() { return ui; }, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = null; listenBz(); listenAuc(); }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
+if (VERSION === 'dev') window.__xyx = { get S() { return S; }, get ui() { return ui; }, planTimes, estRoute, loadMin, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = null; listenBz(); listenAuc(); }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
 registerCustom(null);
 if (FB) { au.mode = 'wait'; renderAuth(); firebase.auth().onAuthStateChanged(onUser); listenPlaces(); listenBld(); listenOrders(); listenOffers(); listenTime(); listenAuc(); listenBz(); }
 else if (localStorage.getItem('xyx_guest') === '1') startGame(load(SAVE) || newState());
