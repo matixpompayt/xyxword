@@ -37,7 +37,19 @@ service cloud.firestore {
       allow create: if request.auth != null && request.resource.data.uid == request.auth.uid;
       allow delete: if request.auth != null;
     }
-    // płatności za odebrany towar: tworzy kupujący, czyta i usuwa sprzedający
+    // ogłoszenia graczy (pojazdy, działki): wystawia właściciel; usuwa właściciel (wycofanie), admin
+    // albo kupujący — tylko razem z płatnością payments/{id ogłoszenia} na pełną cenę w tej samej transakcji
+    match /ogloszenia/{id} {
+      allow read: if true;
+      allow create: if request.auth != null && request.resource.data.uid == request.auth.uid
+        && request.resource.data.price is number && request.resource.data.price > 0;
+      allow delete: if request.auth != null && (resource.data.uid == request.auth.uid || isAdmin() ||
+        (existsAfter(/databases/$(database)/documents/payments/$(id))
+         && getAfter(/databases/$(database)/documents/payments/$(id)).data.from == request.auth.uid
+         && getAfter(/databases/$(database)/documents/payments/$(id)).data.to == resource.data.uid
+         && getAfter(/databases/$(database)/documents/payments/$(id)).data.amt >= resource.data.price));
+    }
+    // płatności za odebrany towar i za ogłoszenia: tworzy kupujący, czyta i usuwa sprzedający
     match /payments/{id} {
       allow create: if request.auth != null && request.resource.data.from == request.auth.uid;
       allow read, delete: if request.auth != null && resource.data.to == request.auth.uid;
