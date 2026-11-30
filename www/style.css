@@ -396,6 +396,9 @@ tr.me td{color:var(--me,var(--acc));font-weight:700}
 .chipb small{color:var(--mut);margin-left:4px}
 .route{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;padding:8px 10px;border-radius:12px;background:var(--ok-soft);border:1px solid var(--ok);font-size:13px}
 .route .btn{margin-left:auto}
+.route .rtb{margin-left:auto;display:flex;gap:6px}.route .rtb .btn{margin:0}
+.route .btn.on{background:var(--ok);border-color:var(--ok);color:var(--bg)}
+.rted{flex-basis:100%;margin-top:4px}.rted .qty{margin:4px 0 2px}
 .ctr{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line)}.ctr:first-child{border-top:0}
 .firm .fgs{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .fg{font-size:12px;border:1px solid var(--line);border-radius:9px;padding:4px 7px;display:inline-flex;align-items:center;gap:5px}
@@ -610,6 +613,9 @@ details.vgrp summary small{font-size:12.5px;color:var(--mut)}
 .bzTags span{font-size:11px;font-weight:800;padding:3px 7px;border-radius:6px;background:rgba(0,0,0,.6);color:#fff}
 .bzTags .kom{background:var(--bad)}
 .bzTags .me{background:var(--bzA);color:var(--bg)}
+.bzTags .ai{background:#2E7D5B}
+.bzNote.ai{background:var(--ok-soft)}
+.bzCats button.ai i{background:var(--ok-soft)}
 .bzHero .bzTags span{font-size:13px;padding:4px 9px}
 .bzInfo{padding:8px 10px 10px;display:flex;flex-direction:column;gap:4px;flex:1}
 .bzT{font-size:13.5px;font-weight:600;line-height:1.25;color:var(--ink);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.5em}

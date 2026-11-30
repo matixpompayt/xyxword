@@ -576,6 +576,11 @@ function putL(L, g, q, pref, only) { // kładzie do: wybranego składu, potem do
   for (const st of ss) { if (put >= q - 1e-12) break; const room = stFreeOf(st) / G[g].w; if (room <= 0) continue; const t = Math.min(room, q - put); st.inv[g] = (st.inv[g] || 0) + t; put += t; }
   return put;
 }
+const stoRoom = (L, g) => L ? stores(L).reduce((a, st) => a + (st.k === 'm' || (st.k === 'b' && B[st.o.t].out[g]) ? st.cap : 0), 0) : 0; // ile ton towaru g zmieszczą składy w miejscowości
+function fullNeed(s, lid) { // ile ton czekają trasy „pełny ładunek” z tej miejscowości (wg towaru)
+  const n = {}; for (const v of [...s.veh, ...s.ships]) { const r = v.r; if (r && r.full && r.pk && r.pk.k === 'st' && r.pk.lid === lid && G[r.g]) n[r.g] = Math.max(n[r.g] || 0, Math.min(r.want || Infinity, uCap(v, !v.k) / G[r.g].w) * G[r.g].w); }
+  return n;
+}
 const stCap = (s, lid) => s.L[lid] ? stores(s.L[lid]).reduce((a, st) => a + st.cap, 0) : 0;
 const stUsed = (s, lid) => s.L[lid] ? stores(s.L[lid]).reduce((a, st) => a + (st.k === 'y' ? 0 : invW(st.inv)), 0) : 0;
 const stFree = (s, lid) => s.L[lid] ? stores(s.L[lid]).filter(st => st.k === 'm').reduce((a, st) => a + stFreeOf(st), 0) : 0;
@@ -889,7 +894,7 @@ function goDrop(s, u, ship, ldT) { // jazda z ładunkiem do celu
 }
 function doPick(s, u, ship) { // odbiór w punkcie: swój skład / zakup u firmy; oferta gracza — rozliczana przez serwer
   const pk = u.pk, g = u.wg, want = u.want; let got = 0;
-  if (pk.k === 'st') { const L = s.L[pk.lid]; got = L ? fl(takeL(L, g, want, pk.id)) : 0; }
+  if (pk.k === 'st') { const L = s.L[pk.lid]; got = !L ? 0 : u.r && u.r.full && invOf(L, g) < want - 1e-6 ? 0 : fl(takeL(L, g, want, pk.id)); } // trasa „pełny ładunek”: nie bierze mniej
   else if (pk.k === 'f') { const f = firmById(pk.lid, pk.id); got = f ? buyFrom(s, f, g, want) : 0; if (got) addNews(s, `${uName(u, ship)}: kupiono ${uq(got, g)} ${G[g].n} — ${f.n}`); }
   else if (pk.k === 'of') { (s.pend = s.pend || []).push({ t: 'of', vid: u.id, ship, oid: pk.id, g, q: want, lid: pk.lid }); u.wait = 'rozliczenie z graczem…'; u.pend = 1; return 'async'; }
   if (got > 0) { u.g = g; u.q = got; }
@@ -916,7 +921,7 @@ function autoDr(s, u, ship) { // przed jazdą z ładunkiem na trasie „auto”:
 function afterPick(s, u, ship) { // po odbiorze: dalej do celu
   autoDr(s, u, ship);
   if (u.q > 0 && u.dr) { if (!goDrop(s, u, ship, 0)) u.wait = 'brak pieniędzy na kurs'; }
-  else if (u.r) u.wait = 'czeka na towar';
+  else if (u.r) { u.wait = u.r.full ? 'czeka na pełny ładunek' : 'stoi — brak towaru w składzie'; routeNext(s, u, ship); }
   else addNews(s, `${uName(u, ship)}: nie udało się odebrać towaru w ${LOC[u.at].n}`);
 }
 function arrive(s, u, ship) {
@@ -950,7 +955,9 @@ function routeNext(s, u, ship) { // trasa w kółko: odbiór → dostawa → odb
   if (u.q > 0 && u.g) { autoDr(s, u, ship); if (!goDrop(s, u, ship, 0)) u.wait = 'brak pieniędzy na kurs'; return; }
   if (r.pk.k === 'st' && u.at === r.pk.lid && (ship || near(u.pos, spPos(r.pk)))) { // stoi przy swoim składzie
     const L = s.L[r.pk.lid], have = invOf(L, r.g), q = fl(Math.min(want, have)); // cały towar w tej miejscowości (skład wybrany + składy zakładów — przy „Pod zbyt” towar zostaje w zakładzie)
-    if (q < want * .5 && !(q >= want * .2 && s.clock - (u.wt || s.clock) >= 3 * HOUR)) { if (u.wait !== 'czeka na towar') u.wt = s.clock; u.wait = 'czeka na towar'; return; } // nie jedzie z resztką towaru
+    // pełny ładunek: czeka, aż w składach będzie cała ustawiona ilość; inaczej bierze tyle, ile jest (pusto — stoi)
+    if (r.full ? have < want - 1e-6 : q * G[r.g].w < .01) { const w = G[r.g].w, room = stoRoom(L, r.g);
+      u.wait = r.full ? (want * w > room + 1e-6 ? `czeka na pełny ładunek — w składach zmieści się tylko ${qty(room)} t z ${qty(want * w)} t` : `czeka na pełny ładunek: ${qty(have * w)} z ${qty(want * w)} t`) : 'stoi — brak towaru w składzie'; return; }
     u.g = r.g; u.q = fl(takeL(L, r.g, q, r.pk.id)); autoDr(s, u, ship);
     if (!goDrop(s, u, ship, u.q * G[r.g].w)) { putL(L, r.g, u.q, r.pk.id); u.g = null; u.q = 0; u.wait = 'brak pieniędzy na kurs'; }
     return;
@@ -1121,7 +1128,7 @@ function bzRefresh() {
   if (ae && ae.dataset && ae.dataset.bq !== undefined) { const r = $('bzRes'), n = $('bzCnt'); if (r) { const it = bzList(); r.innerHTML = bzGrid(it); if (n) n.textContent = bzCntTxt(it.length); } }
   else render(false);
 }
-const BZCAT = [['all', 'Wszystko', '🏷️'], ['veh', 'Pojazdy', '🚚'], ['plot', 'Działki', '🌱'], ['zab', 'Działki z zabudową', '🏭'], ['kom', 'Licytacje komornicze', '⚖️'], ['fav', 'Obserwowane', '♥'], ['moje', 'Moje ogłoszenia', '👤']];
+const BZCAT = [['all', 'Wszystko', '🏷️'], ['veh', 'Pojazdy', '🚚'], ['ai', 'Używane z komisu', '🔑'], ['plot', 'Działki', '🌱'], ['zab', 'Działki z zabudową', '🏭'], ['kom', 'Licytacje komornicze', '⚖️'], ['fav', 'Obserwowane', '♥'], ['moje', 'Moje ogłoszenia', '👤']];
 const bzCat = x => x.k === 'veh' ? 'veh' : x.d && x.d.p && ((x.d.b || []).length || x.d.p.g || x.d.p.mg) ? 'zab' : 'plot';
 const vMkt = d => VEH[d.k] ? VEH[d.k].cost * (1 + VUP.slice(1, Math.min(VUP.length, d.lv || 1)).reduce((a, x) => a + x.c, 0)) * Math.max(.3, .85 - (d.odo || 0) / 1e6) : 0;
 const pMkt = (lid, d) => { const p = d.p; return plotCost(lid, p.sz) * pAF(p.lv) + (p.g ? GAR_BUILD[p.sz] * (1 + .6 * (p.g - 1)) * .8 : 0)
@@ -1146,12 +1153,46 @@ const bzMine = () => {
   const ps = Object.entries(S.L).flatMap(([lid, L]) => plots(L).map(p => ({ key: `p${lid}|${p.id}`, k: 'plot', lid, p, d: bzPlotD(L, p), err: bzPlotErr(lid, L, p) })));
   return { veh: vs, plot: ps };
 };
-function bzList() { // ogłoszenia + licytacje po filtrach
+// ----- używane auta od komisów i firm (komputer): co dobę gry nowe ogłoszenia, każde wisi 3 doby -----
+const AI_SELL = [['Auto Komis Nowak', '#5B8DEF'], ['Komis Pod Lasem', '#3FB27F'], ['Euro Trucks', '#C2185B'], ['Leasing Plus — auta po leasingu', '#00897B'],
+  ['Auto-Handel Wiśniewski', '#8E6CEF'], ['Trans-Max (wyprzedaż floty)', '#F4511E'], ['Firma Transportowa Zieliński', '#546E7A'], ['Ciężarówki Kowalczyk', '#B8860B']];
+const AI_DESC = ['Serwisowany w ASO, książka serwisowa.', 'Bezwypadkowy.', 'Po leasingu, pierwszy właściciel.', 'Faktura VAT.', 'Nowe opony.', 'Zadbany, garażowany.', 'Klimatyzacja sprawna.', 'Sprzedaję, bo zmniejszam flotę.'];
+const AI_PER_DAY = 5, AI_DAYS = 3;
+const gAgo = ms => { const h = Math.floor(ms / HOUR); return h < 1 ? 'przed chwilą' : h < 24 ? `${h} h temu` : h < 48 ? 'wczoraj' : `${Math.floor(h / 24)} doby temu`; };
+function aiUsed() {
+  const now = gNow(), di = Math.floor(now / DAY), hq = LOC[S.hl] ? S.hl : Object.keys(S.L)[0], l0 = LOC[hq], out = []; if (!l0) return out;
+  const own = [hq, ...Object.keys(S.L)].filter(id => LOC[id] && LOC[id].ld === l0.ld), ccs = new Set(own.map(id => LOC[id].cc)), pk = 'ai' + own.join(','); // w krajach, gdzie masz firmę, do 350 km od Twoich miejscowości
+  const pool = NEAR[pk] || (NEAR[pk] = LOCS.filter(l => l.ld === l0.ld && ccs.has(l.cc) && (l.t === 'm' || own.includes(l.id)) && own.some(id => km(id, l.id) < 350)).map(l => l.id));
+  if (!pool.length) return out;
+  for (let day = di - AI_DAYS + 1; day <= di; day++) for (let i = 0; i < AI_PER_DAY; i++) {
+    const id = `ai${day}-${i}`; if ((S.aiB || {})[id]) continue;
+    const r = n => hashS(id + ':' + n) % 10000 / 10000, tg = day * DAY + r(9) * DAY; if (tg > now) continue;
+    const k = r(1) < .45 ? 'van' : r(1) < .8 ? 'truck' : 'tir', x2 = r(2), lv = x2 < .55 ? 1 : x2 < .75 ? 2 : x2 < .88 ? 3 : x2 < .96 ? 4 : 5;
+    const odo = Math.round((15000 + Math.pow(r(3), 1.5) * 685000) / 1000) * 1000, d = { k, lv, odo, svc: Math.max(0, odo - Math.round(r(4) * SVC_KM)) };
+    const lid = pool[Math.floor(r(5) * pool.length)], sl = AI_SELL[Math.floor(r(6) * AI_SELL.length)], est = vMkt(d);
+    const deal = r(7) < .12, price = Math.max(500, Math.round(est * (deal ? .62 + r(8) * .1 : .84 + r(8) * .34) / 100) * 100);
+    const desc = [odo < 100000 ? 'Mały przebieg.' : odo > 450000 ? 'Duży przebieg, ale jeździ codziennie — cena do tego dopasowana.' : '', lv > 1 ? `Doposażony: ${VUP.slice(1, lv).map(x => x.n.toLowerCase()).join(', ')}.` : '',
+      AI_DESC[hashS(id + 'a') % AI_DESC.length], AI_DESC[hashS(id + 'b') % AI_DESC.length], SVC_KM - (odo - d.svc) < 2500 ? 'Niedługo przegląd.' : '', deal ? 'Pilnie — szybka sprzedaż.' : ''].filter((t, j, a) => t && a.indexOf(t) === j).join(' ');
+    out.push({ id, src: 'ai', k: 'veh', lid, la: LOC[lid].la, lo: LOC[lid].lo, price, d, name: bzTitle('veh', lid, d), from: sl[0], col: sl[1], desc, ts: Date.now() - (now - tg), when: gAgo(now - tg), left: day + AI_DAYS * 1 - now / DAY });
+  }
+  return out;
+}
+const aiFee = x => { const h = aucGar(x); return h ? Math.round(km(x.lid, h) * 1.25 * 1.5) : 0; }; // komis dowozi auto do garażu (~6 zł/km)
+function aiBuy(id) {
+  const x = bzFind(id, 'ai'); ui.bzArm = null; if (!x) { toast('Ogłoszenie już nieaktualne'); return; }
+  const fee = aiFee(x), e = aucCan(x, x.pr + fee); if (e) { toast(e); bzOpen(id, 'ai'); return; }
+  payC(S, curOf(x.lid), x.pr + fee); bzGive(x, false); const u = S.veh[S.veh.length - 1]; u.at = u.home; delete u.pos; /* dowieziony do garażu */ const di = Math.floor(gNow() / DAY), b = S.aiB || (S.aiB = {}); b[id] = di;
+  for (const k in b) if (b[k] < di - AI_DAYS - 1) delete b[k];
+  addNews(S, `🔑 Kupiono używany: ${x.name} od ${x.from} (${LOC[x.lid].n}) za ${mL(x.pr, x.lid)}${fee ? ` + dowóz ${mL(fee, x.lid)}` : ''} — czeka w garażu: ${LOC[u.home] ? LOC[u.home].n : '?'}`); toast(`Kupione — auto dowiezione do garażu`);
+  $('modal').hidden = true; save(); render(true);
+}
+function bzList() { // ogłoszenia + licytacje + komisy po filtrach
   const me = USER && USER.uid, cat = ui.bzC || 'all', q = (ui.bzQ || '').trim().toLowerCase(), fav = S.bzFav || {};
   const hqs = Object.keys(S.L).length ? Object.keys(S.L) : [S.hl], dist = lid => Math.min(...hqs.map(h => km(h, lid)));
   let it = [...BZ.filter(x => LOC[x.lid] && x.d && (x.k === 'veh' ? VEH[x.d.k] : x.d.p)).map(x => ({ ...x, src: 'bz', pr: x.price, cat: bzCat(x) })),
-    ...AUC.filter(a => LOC[a.lid] && a.d && (a.k === 'veh' ? VEH[a.d.k] : a.d.p)).map(a => ({ ...a, src: 'auc', pr: aucPrice(a), cat: bzCat(a) }))];
-  it = it.filter(x => cat === 'all' ? true : cat === 'kom' ? x.src === 'auc' : cat === 'moje' ? x.src === 'bz' && x.uid === me : cat === 'fav' ? fav[x.id] : x.cat === cat);
+    ...AUC.filter(a => LOC[a.lid] && a.d && (a.k === 'veh' ? VEH[a.d.k] : a.d.p)).map(a => ({ ...a, src: 'auc', pr: aucPrice(a), cat: bzCat(a) })),
+    ...aiUsed().map(a => ({ ...a, pr: a.price, cat: 'veh' }))];
+  it = it.filter(x => cat === 'all' ? true : cat === 'kom' ? x.src === 'auc' : cat === 'ai' ? x.src === 'ai' : cat === 'moje' ? x.src === 'bz' && x.uid === me : cat === 'fav' ? fav[x.id] : x.cat === cat);
   if (q) it = it.filter(x => [x.name, LOC[x.lid].n, x.from, x.desc, rName(LOC[x.lid]), cName(LOC[x.lid].cc)].some(t => t && String(t).toLowerCase().includes(q)));
   const so = ui.bzS || 'new';
   for (const x of it) x.km = dist(x.lid);
@@ -1179,7 +1220,7 @@ function bzPic(x) { // „zdjęcie” ogłoszenia: pojazd z boku albo plan dzia�
   return `<svg viewBox="0 0 200 120" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="200" height="120" class="bzGr"/><path d="M0 8h200M0 112h200" class="bzRd2"/>
     <rect x="${x0}" y="${y0}" width="${W}" height="${H}" class="bzLot"/>${cells}<rect x="${x0}" y="${y0}" width="${W}" height="${H}" class="bzFence"/></svg>`;
 }
-const bzTags = (x, mine) => `<div class="bzTags">${x.src === 'auc' ? '<span class="kom">Komornik</span>' : mine ? '<span class="me">Twoje</span>' : ''}${x.k === 'veh' ? (x.d.lv > 1 ? `<span>poz. ${x.d.lv}/${VUP.length}</span>` : '') : `<span>${Math.round(pSide(x.d.p))}×${Math.round(pSide(x.d.p))} m</span>`}</div>`;
+const bzTags = (x, mine) => `<div class="bzTags">${x.src === 'auc' ? '<span class="kom">Komornik</span>' : x.src === 'ai' ? '<span class="ai">Komis</span>' : mine ? '<span class="me">Twoje</span>' : ''}${x.k === 'veh' ? (x.d.lv > 1 ? `<span>poz. ${x.d.lv}/${VUP.length}</span>` : '') : `<span>${Math.round(pSide(x.d.p))}×${Math.round(pSide(x.d.p))} m</span>`}</div>`;
 function bzCard(x) {
   const fav = (S.bzFav || {})[x.id], mine = x.src === 'bz' && USER && x.uid === USER.uid, cut = x.src === 'auc' && x.pr < x.p0 - 1;
   return `<div class="bzCard" data-a="bzOpen" data-id="${x.id}" data-s="${x.src}" role="button" tabindex="0">
@@ -1187,27 +1228,28 @@ function bzCard(x) {
       <button class="bzFav ${fav ? 'on' : ''}" data-a="bzFav" data-id="${x.id}" aria-label="Obserwuj">${fav ? '♥' : '♡'}</button></div>
     <div class="bzInfo"><div class="bzT">${esc(x.name)}</div>
       <div class="bzP">${mL(x.pr, x.lid)}${cut ? ` <s>${mL(x.p0, x.lid)}</s>` : ''}</div>
-      <div class="bzL">${esc(LOC[x.lid].n)} · ${x.src === 'auc' ? `${Math.round(x.km)} km` : bzWhen(x.ts)}</div></div></div>`;
+      <div class="bzL">${esc(LOC[x.lid].n)} · ${x.src === 'auc' ? `${Math.round(x.km)} km` : x.when || bzWhen(x.ts)}</div></div></div>`;
 }
-const bzGrid = it => it.length ? it.slice(0, 60).map(bzCard).join('') : `<div class="bzEmpty"><b>${ui.bzQ ? 'Nic nie pasuje do wyszukiwania' : (ui.bzC || 'all') === 'moje' ? 'Nie masz wystawionych ogłoszeń' : 'Brak ogłoszeń w tej kategorii'}</b><span>${(ui.bzC || 'all') === 'moje' ? 'Wystaw pojazd albo działkę — kupi ją inny gracz.' : 'Zajrzyj później albo dodaj własne ogłoszenie.'}</span>${(ui.bzC || 'all') === 'kom' ? '' : '<button class="btn p s" data-a="bzNew">Dodaj ogłoszenie</button>'}</div>`;
+const bzGrid = it => it.length ? it.slice(0, 60).map(bzCard).join('') : `<div class="bzEmpty"><b>${ui.bzQ ? 'Nic nie pasuje do wyszukiwania' : (ui.bzC || 'all') === 'moje' ? 'Nie masz wystawionych ogłoszeń' : 'Brak ogłoszeń w tej kategorii'}</b><span>${(ui.bzC || 'all') === 'moje' ? 'Wystaw pojazd albo działkę — kupi ją inny gracz.' : 'Zajrzyj później albo dodaj własne ogłoszenie.'}</span>${['kom', 'ai'].includes(ui.bzC) || !USER || !DB ? '' : '<button class="btn p s" data-a="bzNew">Dodaj ogłoszenie</button>'}</div>`;
 function vBazar() {
   const me = USER && USER.uid, cat = ui.bzC || 'all';
   let h = `<div class="bz"><div class="bzTop"><div class="bzLogo">bazar<span>.xyx</span></div>${me && DB ? '<button class="bzAdd" data-a="bzNew">+ Dodaj ogłoszenie</button>' : ''}</div>`;
-  if (!me || !DB) return h + `<div class="card">Ogłoszenia działają po zalogowaniu (konto online) — sprzedajesz i kupujesz pojazdy oraz działki od innych graczy. Konto założysz w ustawieniach, gra gościa przeniesie się na nie.</div></div>`;
-  const it = bzList(), all = { all: BZ.length + AUC.length, kom: AUC.length, moje: BZ.filter(x => x.uid === me).length, fav: Object.keys(S.bzFav || {}).filter(id => BZ.some(x => x.id === id) || AUC.some(x => x.id === id)).length };
-  for (const c of ['veh', 'plot', 'zab']) all[c] = [...BZ, ...AUC].filter(x => x.d && bzCat(x) === c).length;
+  if (!me || !DB) h += `<div class="bzNote">Ogłoszenia graczy i licytacje komornicze działają po zalogowaniu. Używane auta z komisów kupisz i bez konta.</div>`;
+  const ai = aiUsed(), it = bzList(), all = { all: BZ.length + AUC.length + ai.length, kom: AUC.length, ai: ai.length, moje: me ? BZ.filter(x => x.uid === me).length : 0, fav: Object.keys(S.bzFav || {}).filter(id => BZ.some(x => x.id === id) || AUC.some(x => x.id === id) || ai.some(x => x.id === id)).length };
+  for (const c of ['veh', 'plot', 'zab']) all[c] = [...BZ, ...AUC, ...ai].filter(x => x.d && bzCat(x) === c).length;
   h += `<label class="bzSearch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3a7 7 0 0 1 5.6 11.2l5.1 5.1-1.4 1.4-5.1-5.1A7 7 0 1 1 10 3Zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z"/></svg><input data-bq placeholder="Czego szukasz? np. TIR, młyn, Dębno" value="${esc(ui.bzQ || '')}" enterkeyhint="search"></label>
     <div class="bzCats">${BZCAT.map(([id, n, i]) => `<button class="${id === cat ? 'on' : ''} ${id}" data-a="bzC" data-v="${id}"><i>${i}${all[id] ? `<b>${all[id] > 99 ? '99+' : all[id]}</b>` : ''}</i><span>${n}</span></button>`).join('')}</div>
     <div class="bzBar"><b id="bzCnt">${bzCntTxt(it.length)}</b><select data-in="bzS" aria-label="Sortuj">${[['new', 'Najnowsze'], ['cheap', 'Najtańsze'], ['exp', 'Najdroższe'], ['near', 'Najbliżej']].map(([k, n]) => `<option value="${k}" ${k === (ui.bzS || 'new') ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+    ${cat === 'ai' ? '<div class="bzNote ai">Komisy i firmy wystawiają używane auta co dobę gry; ogłoszenie wisi 3 doby. Taniej niż nowe, ale z przebiegiem. Komis dowozi auto do Twojego garażu (płatny dowóz) — potrzebujesz w nim wolnego miejsca.</div>' : ''}
     ${cat === 'kom' ? '<div class="bzNote">Rzeczy zajęte przez komornika za niespłacone kredyty. Cena spada o 10% co dobę gry, najniżej do 30% wartości.</div>' : ''}
     <div id="bzRes" class="bzGrid">${bzGrid(it)}</div></div>`;
   return h;
 }
-function bzFind(id, src) { const x = (src === 'auc' ? AUC : BZ).find(a => a.id === id); return x && LOC[x.lid] && x.d ? { ...x, src, pr: src === 'auc' ? aucPrice(x) : x.price, cat: bzCat(x) } : null; }
+function bzFind(id, src) { const x = (src === 'auc' ? AUC : src === 'ai' ? aiUsed() : BZ).find(a => a.id === id); return x && LOC[x.lid] && x.d ? { ...x, src, pr: src === 'auc' ? aucPrice(x) : x.price, cat: bzCat(x) } : null; }
 function bzOpen(id, src) { // strona ogłoszenia
   const x = bzFind(id, src), m = $('modal'); ui.bzOpen = { id, s: src };
   if (!x) { if (!m.hidden && m.querySelector('.bzDet')) m.innerHTML = `<div class="sheet bzDet"><div class="row"><b class="grow">Ogłoszenie nieaktualne</b><button class="btn s" data-a="close">Zamknij</button></div><div class="mut" style="margin-top:8px">Ktoś już je kupił albo sprzedający je wycofał.</div></div>`; return; }
-  const me = USER && USER.uid, mine = src === 'bz' && x.uid === me, est = bzEst(x), l = LOC[x.lid], err = mine ? '' : src === 'auc' ? aucCan(x) : aucCan(x, x.pr), fav = (S.bzFav || {})[id];
+  const fee = src === 'ai' ? aiFee(x) : 0, me = USER && USER.uid, mine = src === 'bz' && !!me && x.uid === me, est = bzEst(x), l = LOC[x.lid], err = mine ? '' : src === 'auc' ? aucCan(x) : aucCan(x, x.pr + fee), fav = (S.bzFav || {})[id], act = src === 'auc' ? 'bzAuc' : src === 'ai' ? 'bzAi' : 'bzBuy';
   const hqs = Object.keys(S.L).length ? Object.keys(S.L) : [S.hl], near = hqs.sort((a, b) => km(a, x.lid) - km(b, x.lid))[0], dk = km(near, x.lid);
   const ratio = est ? x.pr / est : 1, chk = ratio < .9 ? ['good', `Dobra cena — ${Math.round((1 - ratio) * 100)}% poniżej wartości`] : ratio > 1.1 ? ['high', `Cena ${Math.round((ratio - 1) * 100)}% powyżej wartości`] : ['ok', 'Cena rynkowa'];
   let par = [], extra = '';
@@ -1223,23 +1265,24 @@ function bzOpen(id, src) { // strona ogłoszenia
   }
   const arm = ui.bzArm === id;
   const buy = mine ? (arm ? `<button class="btn bzBad" data-a="bzDel" data-id="${id}">Na pewno wycofać?</button>` : `<button class="btn" data-a="bzDel" data-id="${id}">Wycofaj ogłoszenie</button>`)
-    : arm && !err ? `<button class="btn p bzBuy" data-a="${src === 'auc' ? 'bzAuc' : 'bzBuy'}" data-id="${id}">Potwierdź zakup — ${mL(x.pr, x.lid)}</button>`
-    : `<button class="btn p bzBuy" data-a="${src === 'auc' ? 'bzAuc' : 'bzBuy'}" data-id="${id}" ${err ? 'disabled' : ''}>${src === 'auc' ? 'Kup z licytacji' : 'Kup teraz'}</button>`;
+    : arm && !err ? `<button class="btn p bzBuy" data-a="${act}" data-id="${id}">Potwierdź zakup — ${mL(x.pr + fee, x.lid)}</button>`
+    : `<button class="btn p bzBuy" data-a="${act}" data-id="${id}" ${err ? 'disabled' : ''}>${src === 'auc' ? 'Kup z licytacji' : 'Kup teraz'}</button>`;
   m.hidden = false;
-  m.innerHTML = `<div class="sheet bzDet"><div class="row bzCrumb"><span class="grow">bazar › ${BZCAT.find(c => c[0] === (src === 'auc' ? 'kom' : x.cat))[1]}</span><button class="btn s" data-a="close">Zamknij</button></div>
+  m.innerHTML = `<div class="sheet bzDet"><div class="row bzCrumb"><span class="grow">bazar › ${BZCAT.find(c => c[0] === (src === 'auc' ? 'kom' : src === 'ai' ? 'ai' : x.cat))[1]}</span><button class="btn s" data-a="close">Zamknij</button></div>
     <div class="bzHero">${bzPic(x)}${bzTags(x, mine)}</div>
-    <div class="bzWhen">${src === 'auc' ? `Licytacja od ${Math.floor(Math.max(0, gNow() - (x.tg || 0)) / DAY)} ${pl(Math.floor(Math.max(0, gNow() - (x.tg || 0)) / DAY), 'doby', 'dób', 'dób')} gry` : `Dodane ${bzWhen(x.ts)}`}</div>
+    <div class="bzWhen">${src === 'auc' ? `Licytacja od ${Math.floor(Math.max(0, gNow() - (x.tg || 0)) / DAY)} ${pl(Math.floor(Math.max(0, gNow() - (x.tg || 0)) / DAY), 'doby', 'dób', 'dób')} gry` : `Dodane ${x.when || bzWhen(x.ts)}${src === 'ai' && x.left > 0 ? ` · zniknie za ${durTxt(x.left * DAY)}` : ''}`}</div>
     <h1 class="bzH">${esc(x.name)}</h1>
     <div class="bzPrice">${mL(x.pr, x.lid)}${src === 'auc' && x.pr < x.p0 - 1 ? ` <s>${mL(x.p0, x.lid)}</s>` : ''}</div>
     ${src === 'auc' && x.pr > x.p0 * .31 ? `<div class="mut small">Jutro taniej o 10% (${mL(Math.max(x.p0 * .3, x.pr - x.p0 * .1), x.lid)})</div>` : ''}
     ${est ? `<div class="bzCheck ${chk[0]}"><b>${chk[1]}</b><span>Wartość szacunkowa: ${mL(est, x.lid)}</span></div>` : ''}
+    ${src === 'ai' && aucGar(x) ? `<div class="mut small">🚚 Komis dowiezie auto do garażu w ${esc(LOC[aucGar(x)].n)} — dowóz ${mL(fee, x.lid)} (${kmTxt(km(x.lid, aucGar(x)))}).</div>` : ''}
     <div class="btns bzAct">${buy}<button class="btn bzHeart ${fav ? 'on' : ''}" data-a="bzFav" data-id="${id}" data-m="1" aria-label="Obserwuj">${fav ? '♥' : '♡'}</button></div>
-    ${err ? `<div class="warn">${esc(err)}</div>` : arm && !mine ? `<div class="mut small">Zapłacisz ${mL(x.pr, x.lid)} (${curOf(x.lid)}). ${x.k === 'veh' ? `Pojazd stanie w Twoim garażu: ${esc(LOC[aucGar(x)] ? LOC[aucGar(x)].n : '?')}.` : 'Działka z zabudową od razu przechodzi na Ciebie.'}</div>` : ''}
+    ${err ? `<div class="warn">${esc(err)}</div>` : arm && !mine ? `<div class="mut small">Zapłacisz ${mL(x.pr + fee, x.lid)} (${curOf(x.lid)}). ${x.k === 'veh' ? (src === 'ai' ? `Auto czeka w garażu: ${esc(LOC[aucGar(x)] ? LOC[aucGar(x)].n : '?')}.` : `Pojazd stoi w ${esc(l.n)}, przypisany do garażu: ${esc(LOC[aucGar(x)] ? LOC[aucGar(x)].n : '?')}.`) : 'Działka z zabudową od razu przechodzi na Ciebie.'}</div>` : ''}
     <h3>Parametry</h3><div class="bzParams">${par.map(([a, b]) => `<span><i>${a}</i>${esc(b)}</span>`).join('')}</div>
     ${extra}
     <h3>Opis</h3><div class="bzDesc">${x.desc ? esc(x.desc) : src === 'auc' ? `Zajęte przez komornika za niespłacony kredyt firmy ${esc(x.from || '?')}. Sprzedaż w stanie, w jakim zostało zajęte.` : '<span class="mut">Sprzedający nie dodał opisu.</span>'}</div>
     <h3>Lokalizacja</h3><div class="bzLoc"><span class="bzPin">📍</span><div class="grow"><b>${esc(l.n)}</b>, ${esc(rName(l) || cName(l.cc))}<div class="mut small">${flag(l.cc)} ${esc(cName(l.cc))} · ${dk < 1 ? 'w Twojej miejscowości' : `${kmTxt(dk)} od ${esc(LOC[near].n)}`}</div></div></div>
-    <div class="bzSeller"><span class="bzAv" style="background:${esc(src === 'auc' ? '#5b6672' : x.col || '#7d8a99')}">${src === 'auc' ? '⚖️' : esc(String(x.from || '?').slice(0, 1).toUpperCase())}</span><div class="grow"><b>${src === 'auc' ? 'Komornik sądowy' : esc(x.from || '?')}</b><div class="mut small">${src === 'auc' ? `dłużnik: ${esc(x.from || '?')}` : mine ? 'to Ty' : 'sprzedający · gracz'}</div></div></div>
+    <div class="bzSeller"><span class="bzAv" style="background:${esc(src === 'auc' ? '#5b6672' : x.col || '#7d8a99')}">${src === 'auc' ? '⚖️' : esc(String(x.from || '?').slice(0, 1).toUpperCase())}</span><div class="grow"><b>${src === 'auc' ? 'Komornik sądowy' : esc(x.from || '?')}</b><div class="mut small">${src === 'auc' ? `dłużnik: ${esc(x.from || '?')}` : src === 'ai' ? 'komis · sprzedawca komputerowy' : mine ? 'to Ty' : 'sprzedający · gracz'}</div></div></div>
   </div>`;
 }
 function bzNewSheet() { // dodawanie ogłoszenia
@@ -1419,7 +1462,7 @@ function vDot() {
 function prod(s, dt) { // produkcja i koszty za dt godzin
   const prodM = 1 + .08 * s.perk.prod, upkM = Math.max(.3, 1 - .07 * s.perk.upk); let upk = 0;
   for (const lid in s.L) {
-    const L = s.L[lid]; let u = 0;
+    const L = s.L[lid], need = fullNeed(s, lid); let u = 0;
     for (const b of L.bld) {
       const d = B[b.t]; if (!d) continue; b.cr = 0;
       if (b.off) { b.st = 'Zatrzymany'; continue; }
@@ -1429,17 +1472,18 @@ function prod(s, dt) { // produkcja i koszty za dt godzin
       for (const g in d.in || {}) { const r = invOf(L, g) / (d.in[g] * k); if (r < 1) miss.push(G[g].n); f = Math.min(f, r); }
       if (f <= 1e-4) { b.st = 'Stoi — brak: ' + miss.join(', '); continue; }
       const ow = Object.entries(d.out).reduce((a, [g, v]) => a + v * G[g].w * locF(s, lid, d, g), 0);
-      if (auto) { // produkcja pod zbyt: od 2 h zapasu wyrobów w składzie zakładu zwalnia, przy 4 h staje; magazyn nie jest zapychany
-        const st = stById(L, own), full = 4 * capQ(b.t, b.l) * prodM * Object.entries(d.out).reduce((a, [g, v]) => a + v * G[g].w, 0);
-        const ph = st && full > 0 ? Object.keys(d.out).reduce((a, g) => a + (st.inv[g] || 0) * G[g].w, 0) / full : 0;
+      const nd = Object.keys(d.out).reduce((a, g) => Math.max(a, need[g] || 0), 0); // trasa czeka na pełny ładunek tego wyrobu
+      if (auto) { // produkcja pod zbyt: od 2 h zapasu wyrobów w składzie zakładu zwalnia, przy 4 h staje; magazyn nie jest zapychany (chyba że trasa czeka na pełny ładunek)
+        const st = stById(L, own), full = Math.max(4 * capQ(b.t, b.l) * prodM * Object.entries(d.out).reduce((a, [g, v]) => a + v * G[g].w, 0), nd * 1.25);
+        const ph = st && full > 0 ? Object.keys(d.out).reduce((a, g) => a + (nd ? invOf(L, g) : st.inv[g] || 0) * G[g].w, 0) / full : 0;
         fa = clamp((1 - ph) / .5, 0, 1);
         if (fa <= 1e-3) { b.st = 'Czeka — towar nie schodzi (produkcja pod zbyt)'; continue; }
       }
-      const room = stores(L).filter(st => st.id === own || (!auto && st.k === 'm')).reduce((a, st) => a + stFreeOf(st), 0);
+      const room = stores(L).filter(st => st.id === own || ((!auto || nd) && st.k === 'm')).reduce((a, st) => a + stFreeOf(st), 0);
       if (room < ow * k * f) { f = Math.max(0, room / (ow * k)); if (f <= 1e-4) { b.st = auto ? 'Czeka — pełny skład zakładu' : 'Stoi — pełny skład i magazyn'; continue; } miss.push('miejsca w składzie'); }
       const lim = fa < f; f = Math.min(f, fa);
       for (const g in d.in || {}) { takeL(L, g, d.in[g] * k * f, own); fq(s, 1, g, d.in[g] * k * f); }
-      for (const g in d.out) { const q = d.out[g] * k * f * locF(s, lid, d, g); putL(L, g, q, own, auto); fq(s, 0, g, q); }
+      for (const g in d.out) { const q = d.out[g] * k * f * locF(s, lid, d, g); putL(L, g, q, own, auto && !nd); fq(s, 0, g, q); }
       L.pc = (L.pc || 0) + ox * f; fin(s, 'prod', -ox * f); b.cr = dt > 0 ? ox * f / dt : 0; // koszt produkcji narasta, płatny raz na dobę (daily)
       b.st = f < .995 ? (lim ? `Praca ${Math.round(f * pw * 100)}% — pod zbyt, towar schodzi wolniej` : `Praca ${Math.round(f * pw * 100)}% — mało: ${miss.join(', ')}`) : '';
     }
@@ -1655,6 +1699,7 @@ document.addEventListener('input', e => {
   if (t.dataset.in === 'loanAmt') { const v = +t.value, cc = myCCs(S).includes(ui.lcc) ? ui.lcc : LOC[S.hl].cc, k = LOAN[ui.lk] ? ui.lk : 'rat', lid = ccLid(S, cc) || S.hl, r = loanR(S, k, cc);
     ui.la = v; t.style.setProperty('--p', (+t.max ? v / +t.max * 100 : 0) + '%'); const a = $('loanV'), b = $('loanTot'), c = $('loanRata');
     if (a) a.textContent = mL(v, lid); if (b) b.textContent = mL(v * (1 + r), lid); if (c) c.textContent = mL(k === 'obr' ? v * (1 + r) : v * (1 + r) / LOAN[k].days, lid); }
+  if (t.dataset.in === 'rtW') { const v = +t.value, e = $('rtWv' + t.dataset.k + t.dataset.id); if (e) e.textContent = qty(v) + ' t'; t.style.setProperty('--p', v / +t.max * 100 + '%'); }
   if (t.dataset.in === 'lpA') { const l = (S.loans || []).find(x => x.id == t.dataset.id); if (l) { const v = +t.value; ui.lpv = v; t.style.setProperty('--p', (+t.max ? v / +t.max * 100 : 0) + '%');
     const a = $('lpV'), b = $('lpInfo'), g = document.querySelector(`[data-a=lpGo][data-id="${l.id}"]`); if (a) a.textContent = mL(v, l.lid); if (b) b.textContent = lpInfo(l, v); if (g) g.disabled = v < 1; } }
   if (t.dataset.bq !== undefined) { ui.bzQ = t.value; const r = $('bzRes'), n = $('bzCnt'); if (r) { const it = bzList(); r.innerHTML = bzGrid(it); if (n) n.textContent = bzCntTxt(it.length); } }
@@ -2680,7 +2725,7 @@ function dpPlan() { // pełny plan kursu: dojazd, odbiór, jazda, rozładunek, k
   let have = Infinity;
   if (pick.k === 'st') { const st = stById(S.L[pick.lid], pick.id); have = st ? st.inv[d.g] || 0 : 0; }
   else if (pick.k === 'veh') have = u.q; else if (pick.k === 'of') have = pick.have;
-  const mx = fl(Math.min(uCap(u, ship) / G[d.g].w, have)), q = clamp(fl(d.q ?? mx), 0, mx), pp = spPos(pick), dp = spPos(drop);
+  const mx = fl(Math.min(uCap(u, ship) / G[d.g].w, d.rt && pick.k === 'st' ? Infinity : have)), q = clamp(fl(d.q ?? mx), 0, mx), pp = spPos(pick), dp = spPos(drop);
   const leg0 = pick.k !== 'veh' && !(ship ? u.at === pick.lid : near(here, pp));
   const r0 = leg0 ? rtGet(rkey(here, pp)) : null, r1 = rtGet(rkey(pp, dp));
   const P = { u, ship, here, pick, drop, g: d.g, q, mx, have, pp, dp, leg0, r0, r1, ready: (!leg0 || !!r0) && !!r1 };
@@ -2767,7 +2812,7 @@ function vDispatch() {
     body += `<div class="row" style="margin:2px 0 6px"><span class="grow mut small">${uIc(u, ship)} ${uName(u, ship)} · ${qty(uCap(u, ship))} t</span><button class="lnk" data-a="dpStep" data-v="2">zmień</button></div>`;
     if (P.pick.k === 'veh') body += `<div class="flow">W pojeździe: <em>${uq(P.q, P.g)} ${G[P.g].n}</em></div>`;
     else body += `<label class="f">Ilość: ${G[P.g].n.toLowerCase()}</label><div class="qty"><input type="range" min="0" max="${P.mx}" step="${P.mx > 50 ? 1 : P.mx > 5 ? .1 : .001}" value="${P.q}" data-in="dpQ" style="--p:${P.mx ? P.q / P.mx * 100 : 0}%"><span class="qv" id="dpQv">${uq(P.q, P.g)}</span></div>
-      <div class="mut small">max ${uq(P.mx, P.g)} (${qty(P.mx * G[P.g].w)} t)${P.have < Infinity ? ` · dostępne ${uq(P.have, P.g)}` : ''}</div>`;
+      <div class="mut small">${qty(P.q * G[P.g].w)} t z ${qty(P.mx * G[P.g].w)} t${P.have < Infinity ? ` · w składzie teraz ${uq(P.have, P.g)}` : ''}</div>`;
     if (!P.ready) {
       body += `<div class="card" style="margin-top:12px;display:flex;gap:10px;align-items:center"><span class="spin s" style="border-top-color:var(--acc)"></span><span>Liczę trasę po drogach…</span></div>`;
       Promise.all([P.leg0 ? fetchRoute(P.here, P.pp, ship) : null, fetchRoute(P.pp, P.dp, ship)]).then(() => render(true));
@@ -2791,6 +2836,10 @@ function vDispatch() {
       body += `<div class="mut small">${P.T0 ? `Dojazd po towar ${kmTxt(P.r0.km)} · ${durTxt(P.T0.tot * 1e3)}. ` : ''}Jazda ${durTxt(P.T1.drive * 1e3)}${P.T1.ld ? `, załadunek ${durTxt(P.T1.ld * 1e3)}` : ''}, rozładunek ${durTxt(P.T1.end * 1e3)}${P.T1.pk ? `, korki +${durTxt(P.T1.pk * 1e3)}` : ''}.${P.est ? ' Trasa szacunkowa (brak połączenia z serwerem tras).' : ''}</div>`;
       const canRt = P.pick.k !== 'veh' && !sameSp(P.pick, P.drop);
       if (canRt) body += `<label class="chk"><input type="checkbox" data-in="dpRt" ${d.rt ? 'checked' : ''}> Powtarzaj w kółko (trasa)</label>`;
+      if (canRt && d.rt && P.pick.k === 'st') { const room = stoRoom(S.L[P.pick.lid], P.g), tn = P.q * G[P.g].w;
+        body += `<label class="chk"><input type="checkbox" data-in="dpFull" ${d.full ? 'checked' : ''}> Tylko pełny ładunek (${qty(tn)} t)</label><div class="mut small" style="margin:2px 0 0 32px">${d.full
+          ? `Pojazd bierze dokładnie ${qty(tn)} t i czeka w składzie, aż tyle będzie.${tn > room + 1e-6 ? ` <span class="neg">Składy w ${esc(LOC[P.pick.lid].n)} zmieszczą tylko ${qty(room)} t — zmniejsz ilość albo rozbuduj magazyn.</span>` : ''}`
+          : `Odznaczone: pojazd bierze tyle, ile jest (do ${qty(tn)} t). Gdy skład jest pusty — stoi i czeka na towar.`}</div>`; }
       const canAuto = canRt && d.rt && P.drop.k === 'f' && !String(P.drop.id).startsWith('o:');
       if (canAuto) body += `<label class="chk"><input type="checkbox" data-in="dpAuto" ${d.auto !== false ? 'checked' : ''}> Sprzedawaj tam, gdzie w okolicy płacą najwięcej</label><div class="mut small" style="margin:2px 0 0 32px">Gdy jedna firma ma za dużo towaru i obniża cenę, pojazd sam pojedzie do innej.</div>`;
       if (P.buyC && !canL(P.pick.lid, P.buyC)) body += `<div class="warn">Masz za mało ${curOf(P.pick.lid)} na cały zakup — pojazd kupi tyle, na ile starczy. Wymień walutę w kantorze (Rynek).</div>`;
@@ -2837,7 +2886,12 @@ function vCard(u, ship, i) {
     s = `${u.pend ? 'Rozliczenie z graczem…' : u.wait ? esc(u.wait) : 'Wolny'} · ${LOC[u.at].n}`;
     if (u.q) s2 = `Ładunek: ${uq(u.q, u.g)} ${G[u.g].n.toLowerCase()}`;
   }
-  const rt = u.r ? `<div class="route">🔁 ${esc(stripN(u.r.pk))} → ${u.r.auto ? `najlepszy odbiorca${u.dr && u.dr.k === 'f' ? ` (teraz: ${esc(stripN(u.dr))})` : ''}` : esc(stripN(u.r.dr))} · ${G[u.r.g].n}<button class="btn s" data-a="rtStop" data-k="${k}" data-id="${u.id}">Zakończ trasę</button></div>` : '';
+  let rt = '';
+  if (u.r) { const r = u.r, w = G[r.g].w, cap = uCap(u, ship), wt = Math.min(cap, (r.want || Infinity) * w), ed = ui.rtEd === k + u.id, stp = cap > 50 ? 1 : cap > 5 ? .5 : .1;
+    rt = `<div class="route">🔁 ${esc(stripN(r.pk))} → ${r.auto ? `najlepszy odbiorca${u.dr && u.dr.k === 'f' ? ` (teraz: ${esc(stripN(u.dr))})` : ''}` : esc(stripN(r.dr))} · ${G[r.g].n} · ${qty(wt)} t${r.full ? ' · pełny ładunek' : ''}
+      <span class="rtb"><button class="btn s ${ed ? 'on' : ''}" data-a="rtEd" data-k="${k}" data-id="${u.id}">${ed ? 'Gotowe' : 'Ładunek'}</button><button class="btn s" data-a="rtStop" data-k="${k}" data-id="${u.id}">Zakończ trasę</button></span>
+      ${ed ? `<div class="rted"><div class="qty"><input type="range" min="${stp}" max="${cap}" step="${stp}" value="${Math.round(wt / stp) * stp}" data-in="rtW" data-k="${k}" data-id="${u.id}" style="--p:${wt / cap * 100}%"><span class="qv" id="rtWv${k}${u.id}">${qty(wt)} t</span></div>
+        ${r.pk.k === 'st' ? `<label class="chk"><input type="checkbox" data-in="rtFull" data-k="${k}" data-id="${u.id}" ${r.full ? 'checked' : ''}> Tylko pełny ładunek</label><div class="mut small" style="margin:2px 0 0 32px">${r.full ? 'Bierze dokładnie tyle, ile ustawisz, i czeka, aż tyle będzie w składzie.' : 'Bierze tyle, ile jest; gdy skład pusty — stoi i czeka.'}${r.full && wt > stoRoom(S.L[r.pk.lid], r.g) + 1e-6 ? ` <span class="neg">Składy zmieszczą tylko ${qty(stoRoom(S.L[r.pk.lid], r.g))} t.</span>` : ''}</div>` : ''}</div>` : ''}</div>`; }
   const acts = !mv && !u.pend && !u.r ? `<div class="vacts">${u.q ? `<button class="btn s p" data-a="dpVehLoad" data-id="${u.id}" data-sh="${ship ? 1 : ''}">Zawieź ładunek</button>`
     : `<button class="btn s p" data-a="dpNew" data-v="send" data-id="${u.id}" data-sh="${ship ? 1 : ''}">Wyślij</button><button class="btn s b" data-a="dpNew" data-v="buy" data-id="${u.id}" data-sh="${ship ? 1 : ''}">Zakupy</button>`}${ship ? '' : `<button class="btn s" data-a="vUpS" data-id="${u.id}">⚙ Ulepsz / sprzedaj</button>`}</div>`
     : ship ? '' : `<div class="vacts"><button class="btn s" data-a="vUpS" data-id="${u.id}">⚙ Ulepsz / sprzedaj</button></div>`;
@@ -3103,12 +3157,17 @@ function dpLaunch() { // wyjazd zaplanowanego kursu
   u.dr = P.drop;
   if (P.pick.k === 'veh') fee = goDrop(S, u, ship, 0);
   else if (!P.leg0 && P.pick.k === 'st') { // towar ze składu na miejscu
-    const L = S.L[P.pick.lid], took = fl(takeL(L, g, want, P.pick.id)); if (took <= 0) { toast('Tego towaru już tu nie ma'); render(true); return; }
+    const L = S.L[P.pick.lid], rt = ui.dp.rt, full = rt && ui.dp.full, have = invOf(L, g);
+    if (rt && (full ? have < want - 1e-6 : have * G[g].w < .01)) { // trasa startuje od czekania w składzie
+      u.r = { pk: P.pick, dr: P.drop, g, want, full: !!full, rt2: { km: P.r1.km, s: P.r1.s }, auto: P.drop.k === 'f' && !String(P.drop.id).startsWith('o:') && ui.dp.auto !== false }; rtRev(P.pp, P.dp);
+      u.pos = P.pp; routeNext(S, u, ship); ui.dp = null; ui.camT = null; save(); toast(`${uName(u, ship)}: trasa ustawiona — ${full ? 'czeka na pełny ładunek' : 'czeka na towar'}`); render(true); return;
+    }
+    const took = fl(takeL(L, g, full ? want : Math.min(want, have), P.pick.id)); if (took <= 0) { toast('Tego towaru już tu nie ma'); render(true); return; }
     u.g = g; u.q = took; u.pos = P.pp; fee = goDrop(S, u, ship, took * G[g].w);
     if (!fee) { putL(L, g, took, P.pick.id); u.g = null; u.q = 0; }
   } else fee = goPick(S, u, ship, P.pick, P.drop, g, want);
   if (!fee) { toast(`Za mało ${curOf(u.at)} na kurs`); render(true); return; }
-  if (ui.dp.rt && P.pick.k !== 'veh') { u.r = { pk: P.pick, dr: P.drop, g, want, rt2: { km: P.r1.km, s: P.r1.s }, auto: P.drop.k === 'f' && !String(P.drop.id).startsWith('o:') && ui.dp.auto !== false }; rtRev(P.pp, P.dp); }
+  if (ui.dp.rt && P.pick.k !== 'veh') { u.r = { pk: P.pick, dr: P.drop, g, want, full: !!(ui.dp.full && P.pick.k === 'st'), rt2: { km: P.r1.km, s: P.r1.s }, auto: P.drop.k === 'f' && !String(P.drop.id).startsWith('o:') && ui.dp.auto !== false }; rtRev(P.pp, P.dp); }
   ui.dp = null; ui.camT = null; save();
   toast(`${uName(u, ship)} w drodze · ${durTxt(u.t1 - u.t0)}${u.r ? ' · trasa w kółko' : ''}`); render(true);
 }
@@ -3435,6 +3494,7 @@ function act(a, d) {
     case 'bzPr': { const N = ui.bzN, x = N && bzMine()[N.k].find(y => y.key === N.id); if (!x) return; N.desc = $('bzDesc') ? $('bzDesc').value : N.desc; N.pr = String(Math.round(bzEst(x) * +d.v * rate(curOf(x.lid)))); bzNewSheet(); return; }
     case 'bzGo': bzPost(); return;
     case 'bzBuy': if (ui.bzArm !== d.id) { ui.bzArm = d.id; bzOpen(d.id, 'bz'); return; } bzBuy(d.id); return;
+    case 'bzAi': if (ui.bzArm !== d.id) { ui.bzArm = d.id; bzOpen(d.id, 'ai'); return; } aiBuy(d.id); return;
     case 'bzAuc': if (ui.bzArm !== d.id) { ui.bzArm = d.id; bzOpen(d.id, 'auc'); return; } ui.bzArm = null; aucBuy(d.id); return;
     case 'bzDel': if (ui.bzArm !== d.id) { ui.bzArm = d.id; bzOpen(d.id, 'bz'); return; } bzCancel(d.id); return;
     case 'vSellNo': ui.sellV = null; vehSheet(d.id); return;
@@ -3457,6 +3517,7 @@ function act(a, d) {
     case 'vehSel': ui.vehK = d.v; break;
     case 'shipSel': ui.shipAt = d.v; break;
     case 'theme': setTheme(d.v); save(); settings(); render(true); return;
+    case 'rtEd': ui.rtEd = ui.rtEd === d.k + d.id ? null : d.k + d.id; break;
     case 'rtStop': { const u = (d.k === 'sf' ? S.ships : S.veh).find(x => x.id == d.id); if (u) { delete u.r; u.wait = ''; toast('Trasa zakończona — pojazd dokończy bieżący kurs'); } break; }
     case 'vFocus': { const u = (d.k === 'sf' ? S.ships : S.veh).find(x => x.id == d.id); if (!u) return; ui.flyV = uPos(u); ui.tab = 'logistyka'; if (ui.snap === 'full') setSnap('half'); break; }
     case 'ctAcc': {
@@ -3549,6 +3610,9 @@ document.addEventListener('change', e => {
   else if (k === 'bzS') ui.bzS = t.value;
   else if (k === 'dpRt') { if (ui.dp) ui.dp.rt = t.checked; }
   else if (k === 'dpAuto') { if (ui.dp) ui.dp.auto = t.checked; }
+  else if (k === 'dpFull') { if (ui.dp) ui.dp.full = t.checked; }
+  else if (k === 'rtFull' || k === 'rtW') { const ship = t.dataset.k === 'sf', u = (ship ? S.ships : S.veh).find(x => x.id == t.dataset.id);
+    if (u && u.r && G[u.r.g]) { if (k === 'rtFull') u.r.full = t.checked; else u.r.want = Math.max(.001, +t.value / G[u.r.g].w); if (u.st === 'idle' && !u.pend) { u.wait = ''; routeNext(S, u, ship); } save(); } }
   else if (k === 'vehK') ui.vehK = t.value;
   t.blur(); render(true);
 });
