@@ -4,7 +4,9 @@
 const SAVE = 'xyxword_save_v1';
 const HOUR_MS = 3600000;         // czas rzeczywisty: 1 godzina gry = 1 godzina
 const SEASON_H = 24 * 30;        // sezon = 30 dni gry
-const OFFLINE_MAX_H = 24;   // gracz poza grą: firma pracuje jeszcze 24 h gry, potem stoi (produkcja, pojazdy i koszty wstrzymane)
+const OFFLINE_MAX_H = 24;   // gracz poza grą: po 24 h gry bez logowania fabryki stają (bez produkcji i ich utrzymania); pojazdy, trasy i reszta świata działają dalej
+const CATCH_MAX_H = 14 * 24; // nadrabianie nieobecności: najwyżej 14 dób gry (dalej firma czeka w miejscu)
+const asleep = s => s.act != null && s.clock - s.act > OFFLINE_MAX_H * 36e5;
 // ===== CZAS GRY: tempo ustawia admin (cfg/time w Firestore) =====
 // m: 'local' — zegar gry = zegar rzeczywisty; 'fast' — od chwili r0 (ms rzeczywiste) czas gry płynie k razy szybciej od g0 (k = 0 → pauza)
 // j: skoki czasu (np. powrót do czasu lokalnego): { ep, at: kiedy (ms rzecz.), from: czas gry przed, to: czas gry po }
@@ -16,7 +18,7 @@ const kTxt = k => String(Math.round(k * 100) / 100).replace('.', ',');
 const tcTxt = c => c.m === 'local' ? 'czas lokalny 1:1' : c.k === 0 ? 'pauza' : `1:${kTxt(c.k)}`;
 function shiftTime(s, d) { // przesuwa wszystkie chwile gry o d ms (skok czasu, pominięcie długiej nieobecności)
   if (!d) return;
-  for (const k of ['clock', 'hT', 'rtTry']) if (s[k]) s[k] += d;
+  for (const k of ['clock', 'hT', 'rtTry', 'act']) if (s[k]) s[k] += d;
   for (const u of [...(s.veh || []), ...(s.ships || [])]) for (const k of ['t0', 'tD', 'tA', 't1', 'wt']) if (u[k]) u[k] += d;
   for (const c of s.ct || []) if (c.t0) c.t0 += d;
 }
@@ -711,7 +713,57 @@ function firmsOf(lid) { // deterministyczne firmy w miejscowości; liczba rośni
 }
 const nBuy = (lid, g) => firmsOf(lid).filter(f => f.gs.includes(g)).length;
 const fDepth = (f, g) => f.k === 'terminal' ? SC(g) * .4 : f.k === 'hurtw' ? Math.max(LD(f.lid, g) * 6, SC(g) * .02) : LD(f.lid, g) * 1.5 / Math.max(1, nBuy(f.lid, g) - 1);
-const fsat = (s, f, g) => ((s.fm || {})[f.id] || {})[g] || 0;
+// ===== wspólny rynek: sprzedaż i zakupy wszystkich graczy w firmach komputerowych (Firestore rynek/{miejscowość}) =====
+// zapis: {fid: {towar: {godzina gry: ilość}}} — sprzedaż +, zakup −; odczyt: suma z zanikiem 6%/h (jak odbijanie firm), bez własnych wpisów
+const MK = {}, MKP = {}, MK_TTL = 5 * 60e3, MK_H = 24;
+const mkF = fid => String(fid).replace(/[.\/\[\]*`~]/g, '_');
+const mkH = () => Math.floor(((S && S.clock) || gNow()) / HOUR);
+function mkGet(lid) { // dane rynku z serwera (cache 5 min, pobierane w tle)
+  if (!DB || !USER || !LOC[lid]) return null;
+  const m = MK[lid] || (MK[lid] = { d: null, at: 0, busy: false });
+  if (!m.busy && Date.now() - m.at > MK_TTL && !document.hidden && online()) {
+    m.busy = true;
+    DB.collection('rynek').doc(lid).get().then(d => { m.d = d.exists ? d.data() : {}; m.at = Date.now(); m.busy = false; MKC.v++; if (S && (ui.dp || ui.tab === 'magazyn' || ui.tab === 'gielda')) render(false); })
+      .catch(() => { m.at = Date.now(); m.busy = false; });
+  }
+  return m.d;
+}
+const MKC = { v: 0, c: {} }; // pamięć wyliczeń (unieważniana po pobraniu)
+function mkOthers(f, g) { // ile „nasycenia” tej firmy w tym towarze zrobili inni gracze
+  if (!f || f.player || !S) return 0;
+  const d = mkGet(f.lid); if (!d) return 0;
+  const H = mkH(), key = `${f.lid}|${f.id}|${g}`, ck = MKC.c[key]; if (ck && ck.v === MKC.v && ck.H === H) return ck.x;
+  const b = d[mkF(f.id)] && d[mkF(f.id)][g], mine = ((S.mkm || {})[key]) || {};
+  let x = 0;
+  if (b) for (const h in b) { const a = H - +h; if (a >= 0 && a <= MK_H) x += (+b[h] || 0) * Math.pow(.94, a); }
+  for (const h in mine) { const a = H - +h; if (a >= 0 && a <= MK_H) x -= mine[h] * Math.pow(.94, a); }
+  MKC.c[key] = { v: MKC.v, H, x }; return x;
+}
+function mkAdd(f, g, q) { // zapisz własną sprzedaż (+) / zakup (−) do wysłania
+  if (!f || f.player || !DB || !USER || !q || f.lid == null) return;
+  const key = `${f.lid}|${f.id}|${g}`, h = mkH(); (MKP[key] = MKP[key] || {})[h] = (MKP[key][h] || 0) + q;
+}
+function mkFlush() { // co minutę: paczka do serwera (atomowe dodawanie), czyszczenie starych godzin
+  if (!DB || !USER || !S || !online()) return;
+  const inc = firebase.firestore.FieldValue.increment, del = firebase.firestore.FieldValue.delete, H = mkH(), by = {};
+  for (const key in MKP) { const [lid, fid, g] = key.split('|'); (by[lid] = by[lid] || []).push([key, fid, g, MKP[key]]); }
+  for (const lid in by) {
+    const doc = {}, sent = by[lid];
+    for (const [key, fid, g, hs] of sent) { const fk = mkF(fid), o = ((doc[fk] = doc[fk] || {})[g] = {});
+      for (const h in hs) if (Math.abs(hs[h]) > 1e-6) o[h] = inc(+hs[h].toFixed(4));
+      const old = MK[lid] && MK[lid].d && MK[lid].d[fk] && MK[lid].d[fk][g]; if (old) for (const h in old) if (H - +h > MK_H) o[h] = del(); }
+    for (const [key] of sent) delete MKP[key];
+    DB.collection('rynek').doc(lid).set(doc, { merge: true }).then(() => {
+      const mm = S.mkm = S.mkm || {}; for (const [key, , , hs] of sent) { const t = mm[key] = mm[key] || {}; for (const h in hs) t[h] = (t[h] || 0) + hs[h]; }
+      for (const k in mm) { for (const h in mm[k]) if (H - +h > MK_H) delete mm[k][h]; if (!Object.keys(mm[k]).length) delete mm[k]; }
+      if (MK[lid]) MK[lid].at = 0; MKC.v++; // odśwież przy następnym odczycie
+    }).catch(() => { for (const [key, , , hs] of sent) { const t = MKP[key] = MKP[key] || {}; for (const h in hs) t[h] = (t[h] || 0) + hs[h]; } });
+  }
+}
+setInterval(mkFlush, 60e3);
+document.addEventListener('visibilitychange', () => { if (document.hidden) mkFlush(); });
+const mkCrowd = (f, g) => { const x = mkOthers(f, g), dp = fDepth(f, g); return dp > 0 && x / dp > .12; }; // inni gracze mocno tu sprzedają
+const fsat = (s, f, g) => (((s.fm || {})[f.id] || {})[g] || 0) + mkOthers(f, g);
 const fPrice = (s, f, g, dq = 0) => f.player ? f.price : lBase(s, f.lid, g) * f.pm * clamp(Math.exp(-(fsat(s, f, g) + dq) / fDepth(f, g)), .15, 3);
 let ORD = []; // zlecenia skupu innych graczy (Firestore)
 function orderFirms(lid) {
@@ -728,14 +780,14 @@ function sellNPC(s, f, g, q) { // sprzedaż do firmy; najpierw kontrakt (stała 
   let rev = 0, qq = q;
   const c = (s.ct || []).find(c => c.fid === f.id && c.g === g && c.st === 'on');
   if (c) { const di = cDay(s, c), left = Math.max(0, c.per - (c.done[di] || 0)), qc = Math.min(qq, left); if (qc > 0) { rev += qc * c.price; c.done[di] = (c.done[di] || 0) + qc; qq -= qc; } }
-  if (qq > 0) { rev += fPrice(s, f, g, qq / 2) * qq; const fm = (s.fm = s.fm || {})[f.id] || (s.fm[f.id] = {}); fm[g] = (fm[g] || 0) + qq; s.m[g].sat += qq * .02; }
+  if (qq > 0) { rev += fPrice(s, f, g, qq / 2) * qq; const fm = (s.fm = s.fm || {})[f.id] || (s.fm[f.id] = {}); fm[g] = (fm[g] || 0) + qq; s.m[g].sat += qq * .02; mkAdd(f, g, qq); }
   rev *= (1 + .04 * s.perk.sell) * (1 - taxOf(f.lid));
   earnC(s, curOf(f.lid), rev); fin(s, 'sprz', rev); fq(s, 2, g, q); if (s.tut) s.tut.sold = true; return rev;
 }
 function buyFrom(s, f, g, q) { // zakup od firmy (hurt, marża 15%); zwraca kupioną ilość
   const c = curOf(f.lid), pu = fPrice(s, f, g, -q / 2) * 1.15, can = wal(s, c) / rate(c, s) / pu;
   q = fl(Math.min(q, can)); if (q <= 0) return 0;
-  payC(s, c, pu * q); fin(s, 'zak', -pu * q); fq(s, 3, g, q); const fm = (s.fm = s.fm || {})[f.id] || (s.fm[f.id] = {}); fm[g] = (fm[g] || 0) - q; s.m[g].sat -= q * .02; return q;
+  payC(s, c, pu * q); fin(s, 'zak', -pu * q); fq(s, 3, g, q); const fm = (s.fm = s.fm || {})[f.id] || (s.fm[f.id] = {}); fm[g] = (fm[g] || 0) - q; s.m[g].sat -= q * .02; mkAdd(f, g, -q); return q;
 }
 // ===== KONTRAKTY =====
 const DAY = 864e5;
@@ -1389,8 +1441,9 @@ function grantPay(s, a, first) {
   else { a.st = 'cond'; a.until = s.clock + GCOND * DAY; addNews(s, `🏛️ Dotacja „${G0.n}”: ${mL(a.amt, a.lid)}. Warunek: zakład musi pracować przez ${GCOND} dni gry, inaczej zwrot.`); }
 }
 function grantTick(s) { // co godzinę: decyzje i pilnowanie warunku
-  const R = s.gr; if (!R) return;
+  const R = s.gr; if (!R) return; const zzz = asleep(s);
   for (const a of R.apps) {
+    if (zzz && a.st === 'cond') { a.until += HOUR; continue; } // fabryki uśpione: odliczanie warunku dotacji stoi
     if (a.st === 'wait' && s.clock >= a.t0 + DAY - 1e3) grantPay(s, a, false);
     else if (a.st === 'cond') {
       const b = s.L[a.lid] && s.L[a.lid].bld.find(x => x.id === a.bid);
@@ -1467,14 +1520,43 @@ function vDot() {
   h += `<div class="mut small">Wniosek rozpatrywany jest przez dobę gry. Każdy program raz na sezon w danym kraju. Po dotacji zakład musi pracować ${GCOND} dni gry — zatrzymanie albo utrata zakładu oznacza zwrot. W biednych krajach dotacje są większe.</div>`;
   return h;
 }
+// ===== powiadomienia (Android): planowane, gdy wychodzisz z gry; kasowane, gdy wracasz =====
+const LN = () => !IS_WEB() && window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.LocalNotifications;
+const g2r = gt => (gt - gNow()) / (TCFG.m === 'local' ? 1 : Math.max(1, TCFG.k || 1)); // czas gry → ms na zegarku od teraz
+async function notifInit() {
+  const ln = LN(); if (!ln || !S || S.notif === false) return;
+  try { await ln.createChannel({ id: 'xyx', name: 'XyxWord', description: 'Firma, pojazdy, kontrakty, kredyty', importance: 4, visibility: 1 }); } catch (e) {}
+  try { const p = await ln.checkPermissions(); if (p.display !== 'granted' && p.display !== 'denied') await ln.requestPermissions(); } catch (e) {}
+}
+async function notifClear() { const ln = LN(); if (!ln) return; try { const r = await ln.getPending(); if (r.notifications.length) await ln.cancel({ notifications: r.notifications.map(n => ({ id: n.id })) }); } catch (e) {} }
+async function notifPlan() {
+  const ln = LN(); if (!ln || !S || !S.setup || S.notif === false || NET.kick) return;
+  await notifClear();
+  const out = [], add = (id, gt, title, body) => { const ms = g2r(gt); if (!(ms > 60e3 && ms < 14 * 864e5)) return;
+    out.push({ id, title, body, channelId: 'xyx', smallIcon: 'ic_stat_xyx', iconColor: '#FFB23E', schedule: { at: new Date(Date.now() + ms), allowWhileIdle: true } }); };
+  if (Object.values(S.L).some(L => L.bld.some(b => !b.off))) add(1, (S.act || S.clock) + (OFFLINE_MAX_H - 1) * HOUR, '💤 Za godzinę fabryki staną', `${S.name}: prawie doba bez logowania. Wejdź do gry, żeby produkcja szła dalej.`);
+  let i = 0;
+  for (const u of [...S.veh, ...S.ships]) if (u.st !== 'idle' && !u.r && u.t1 && u.job !== 'pick' && i < 8) { const ship = !u.k;
+    add(100 + i++, u.t1, `${u.job ? '📦' : '🚚'} ${uName(u, ship)} ${u.job ? 'dostarczył towar' : 'dojechał'}`, `${LOC[u.to] ? LOC[u.to].n + ' — ' : ''}czeka na nowy kurs.`); }
+  i = 0;
+  for (const c of S.ct || []) if (c.st === 'on' && i < 5) { const di = cDay(S, c), left = ctLeft(c); if (di < c.days && left > 1e-6) add(200 + i++, c.t0 + (di + 1) * DAY - 2 * HOUR, `📄 Kontrakt: ${c.fn}`, `Za 2 h koniec doby — brakuje ${uq(left, c.g)} (${G[c.g].n.toLowerCase()}). Za brak jest kara.`); }
+  const nd = S.clock + nextDayMs(S); i = 0;
+  for (const l of S.loans || []) { const due = l.k === 'obr' ? (l.t0 + l.days * DAY <= nd + 1e3 ? l.left : 0) : Math.max(0, Math.min(l.left + (l.ahead || 0), l.tot / l.days + (l.pen || 0)) - (l.ahead || 0));
+    if (due > 1 && !canC(S, curOf(l.lid), due) && i < 3) add(300 + i++, nd - 2 * HOUR, '🏦 Brakuje na ratę kredytu', `Za 2 h rozliczenie doby — rata ${mL(due, l.lid)}. Po 3 nieopłaconych ratach wchodzi komornik.`); }
+  add(400, S.clock + (SEASON_H - (S.hour % SEASON_H)) * HOUR - 2 * HOUR, '🏆 Sezon kończy się za 2 h', `${S.name}: ostatnia szansa na lepsze miejsce w rankingu.`);
+  if (out.length) try { await ln.schedule({ notifications: out }); } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) notifPlan(); else notifClear(); });
 // ================== SYMULACJA 1 GODZINY ==================
 function prod(s, dt) { // produkcja i koszty za dt godzin
-  const prodM = 1 + .08 * s.perk.prod, upkM = Math.max(.3, 1 - .07 * s.perk.upk); let upk = 0;
+  const prodM = 1 + .08 * s.perk.prod, upkM = Math.max(.3, 1 - .07 * s.perk.upk), zzz = asleep(s); let upk = 0;
+  if (zzz && !s.zzz) { s.zzz = 1; addNews(s, '💤 Doba bez logowania — fabryki stanęły. Pojazdy jeżdżą dalej, póki mają co wozić.'); }
   for (const lid in s.L) {
     const L = s.L[lid], need = fullNeed(s, lid); let u = 0;
     for (const b of L.bld) {
       const d = B[b.t]; if (!d) continue; b.cr = 0;
       if (b.off) { b.st = 'Zatrzymany'; continue; }
+      if (zzz) { b.st = 'Uśpiony — doba bez logowania'; continue; }
       const pw = b.pw || 1, auto = b.auto !== false, ulga = (s.hour || 0) < START_H ? .5 : 1;
       const k = capQ(b.t, b.l) * prodM * dt * pw, ox = OPEX(b.t) * capQ(b.t, b.l) * upkM * dt * pw * ulga, own = 'b' + b.id;
       let f = 1, fa = 1; const miss = [];
@@ -1505,12 +1587,12 @@ function prod(s, dt) { // produkcja i koszty za dt godzin
 function daily(s) { // raz na dobę gry: produkcja z całej doby (suma faktycznej produkcji), utrzymanie zakładów i garaży (kwota jak wcześniej za godzinę)
   const upkM = Math.max(.3, 1 - .07 * s.perk.upk); let tot = 0, prd = 0;
   for (const lid in s.L) {
-    const L = s.L[lid], z = L.bld.reduce((a, b) => a + (B[b.t] ? cumCost(b.t, b.l) * .0002 * upkM : 0), 0), g = L.gar ? GAR_UPK * L.gar * upkM : 0, pc = L.pc || 0;
+    const L = s.L[lid], z = asleep(s) ? 0 : L.bld.reduce((a, b) => a + (B[b.t] ? cumCost(b.t, b.l) * .0002 * upkM : 0), 0), /* uśpione fabryki bez utrzymania */ g = L.gar ? GAR_UPK * L.gar * upkM : 0, pc = L.pc || 0;
     L.pc = 0;
     if (z + g + pc > 0) { payC(s, curOf(lid), z + g + pc); fin(s, 'zakl', -z); fin(s, 'gar', -g); tot += z + g; prd += pc; }
   }
   s.upkD = tot;
-  if (tot + prd > 0) addNews(s, `Rozliczenie doby: ${prd > .5 ? `produkcja ${mH(prd)}, ` : ''}utrzymanie zakładów i garaży ${mH(tot)}`);
+  if (tot + prd > 0) addNews(s, `Rozliczenie doby: ${prd > .5 ? `produkcja ${mH(prd)}, ` : ''}${asleep(s) ? 'utrzymanie garaży (fabryki śpią)' : 'utrzymanie zakładów i garaży'} ${mH(tot)}`);
 }
 // przeglądy pojazdów: co 15 000 km olej silnikowy, filtry i przegląd (koszt w $, rośnie z ulepszeniami)
 const SVC_KM = 15000, SVC = { van: 260, truck: 680, tir: 1050 };
@@ -1540,8 +1622,8 @@ const HOUR = 36e5;
 function advance(s, to) { // symulacja zdarzeniowa do chwili „to” (ms czasu gry, zob. gNow)
   if (!s.clock) s.clock = s.last || gNow();
   if (!s.hT) s.hT = s.clock + HOUR;
-  const max = OFFLINE_MAX_H * HOUR;
-  if (to - s.clock > max) shiftTime(s, to - max - s.clock);
+  const max = CATCH_MAX_H * HOUR;
+  if (to - s.clock > max) { shiftTime(s, to - max - s.clock); s.skip = 1; }
   let guard = 0;
   while (s.clock < to && guard++ < 200000) {
     let t = Math.min(to, s.hT);
@@ -2826,7 +2908,8 @@ function vDispatch() {
       body += list.map((y, i) => {
         const isSt = y.k === 'st', v = !isSt && mx > mn ? (y.pr - mn) / (mx - mn) : .5;
         const cc = y.ct && ctFor(y.id, d.g);
-        y.sub = `${esc(LOC[y.lid].n)} · ${kmTxt(y.d || 0)}${isSt ? ` · wolne ${qty(y.free)} t${y.use ? ' · zużywa ten towar' : ''}` : cc ? ` · <span class="pos">kontrakt — dziś brakuje ${uq(ctLeft(cc), d.g)}</span>` : y.left ? ` · chce ${uq(y.left, d.g)}` : ''}`;
+        const fo = !isSt && !y.pl && firmById(y.lid, y.id);
+        y.sub = `${esc(LOC[y.lid].n)} · ${kmTxt(y.d || 0)}${isSt ? ` · wolne ${qty(y.free)} t${y.use ? ' · zużywa ten towar' : ''}` : cc ? ` · <span class="pos">kontrakt — dziś brakuje ${uq(ctLeft(cc), d.g)}</span>` : y.left ? ` · chce ${uq(y.left, d.g)}` : ''}${fo && mkCrowd(fo, d.g) ? ' · <span class="neg">👥 inni gracze tu sprzedają</span>' : ''}`;
         pts.push({ la: y.la, lo: y.lo, c: isSt ? pinC.me : y.ct ? pinC.ct : y.pl ? pinC.pl : priceCol(v), t: y.ct ? 'Kontrakt: ' + y.n : y.n, i, on: d.drop && sameSp(d.drop, y) ? 1 : 0 });
         return dpRow(y, i, d.drop && sameSp(d.drop, y), isSt ? `<small>Twój skład</small>` : `<b class="${v > .66 ? 'ok' : ''}">${mL(y.pr, y.lid)}</b><small>${y.rev ? '≈ ' + mL(y.rev, y.lid) : 'za ' + G[d.g].u}</small>`);
       }).join('') || `<div class="card mut">${d.m === 'send' ? 'W okolicy nikt tego nie kupuje i nie masz wolnego składu.' : 'Nie masz składu z wolnym miejscem na tym lądzie. Postaw magazyn na działce.'}</div>`;
@@ -3273,6 +3356,8 @@ function settings() {
     <h2>Konto</h2><div class="card"><div class="row"><div class="grow">${USER ? `<b>${isAdmin() ? 'admin <span class="ltag g">ADMIN</span>' : esc(USER.email)}</b><div class="mut small">Zapis w chmurze${cloudAt ? ': ' + new Date(cloudAt).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' }) : ' włączony'}</div>`
       : '<b>Gość</b><div class="mut small">Gra zapisana tylko na tym telefonie</div>'}</div>
       ${USER ? '<button class="btn" data-a="logout">Wyloguj</button>' : `<button class="btn p" data-a="toLogin" ${FB ? '' : 'disabled'}>Załóż konto</button>`}</div></div>
+    ${LN() ? `<h2>Powiadomienia</h2><div class="card"><label class="chk"><input type="checkbox" data-in="notif" ${S.notif !== false ? 'checked' : ''}> Powiadomienia, gdy nie grasz</label>
+      <div class="mut small" style="margin:4px 0 0 32px">Fabryki zasną za godzinę, pojazd dojechał, brakuje na kontrakt albo ratę, koniec sezonu.</div></div>` : ''}
     <h2>Wygląd</h2><div class="themes">${Object.entries(THEMES).map(([k, t]) => `<button class="theme ${theme() === k ? 'on' : ''}" data-a="theme" data-v="${k}"><div class="tv" style="background:${t.pv[0]}"><u style="background:${t.pv[2]}"></u><i style="background:${t.pv[1]};border:1px solid ${t.pv[3]}"></i></div><b>${t.n}</b></button>`).join('')}</div>
     <div class="mut small" style="margin:6px 2px 0">${THEMES[theme()].d}. Motyw zmienia też wygląd mapy.</div>
     <h2>Mapa</h2><div class="card"><div class="row"><div class="grow">${S.mapMode === 'svg' ? 'Prosta (offline)' : 'Szczegółowa — drogi, miasta (internet)'}<div class="mut small">© OpenFreeMap, © OpenMapTiles, © OpenStreetMap</div></div>
@@ -3646,6 +3731,7 @@ document.addEventListener('change', e => {
   else if (k === 'dpRt') { if (ui.dp) ui.dp.rt = t.checked; }
   else if (k === 'dpAuto') { if (ui.dp) ui.dp.auto = t.checked; }
   else if (k === 'dpFull') { if (ui.dp) ui.dp.full = t.checked; }
+  else if (k === 'notif') { S.notif = t.checked; if (t.checked) notifInit(); else notifClear(); save(); return; }
   else if (k === 'rtFull' || k === 'rtW') { const ship = t.dataset.k === 'sf', u = (ship ? S.ships : S.veh).find(x => x.id == t.dataset.id);
     if (u && u.r && G[u.r.g]) { if (k === 'rtFull') u.r.full = t.checked; else u.r.want = Math.max(.001, +t.value / G[u.r.g].w); if (u.st === 'idle' && !u.pend) { u.wait = ''; routeNext(S, u, ship); } save(); } }
   else if (k === 'vehK') ui.vehK = t.value;
@@ -3863,7 +3949,7 @@ async function onUser(user) {
   }
   au.justReg = false; au.pass = au.pass2 = '';
   startGame(s || newState());
-  cloudSave(true); sessClaim(user);
+  cloudSave(true); sessClaim(user); setTimeout(() => { notifInit(); notifClear(); }, 2500);
   toast(`Zalogowano: ${user.email}`);
 }
 const guestSave = () => { const g = load(SAVE); return g && g.setup ? g : null; };
@@ -3905,19 +3991,21 @@ function startGame(s) {
   registerCustom(S); ui.z = {}; ui.dp = null; ui.camT = null; ui.snapTab = null; ui.animTab = null; ui.cashShown = null; ui.wzLast = null; if (LM) LM.cid = null;
   ui.bc = S.hq; ui.bl = ui.ml = S.hl; ui.tab = 'firma';
   if (S.setup) {
-    timeSync(S);
-    const off = (gNow() - (S.clock || gNow())) / HOUR;
+    timeSync(S); if (S.act == null) S.act = S.clock || gNow();
+    const off = (gNow() - (S.clock || gNow())) / HOUR, away = (gNow() - S.act) / HOUR;
     if (off > .05) {
-      const c0 = totUSD(S); advance(S, gNow());
+      const c0 = totUSD(S); S.skip = 0; advance(S, gNow());
       const d = totUSD(S) - c0, res = `${d >= 0 ? '+' : ''}${mH(d)}`;
-      if (off > OFFLINE_MAX_H) addNews(S, `Byłeś poza grą ${durTxt(off * HOUR)}. Firma pracowała ${OFFLINE_MAX_H} h, potem stała: produkcja, pojazdy i koszty były wstrzymane. Wynik: ${res}`);
-      setTimeout(() => toast(off > OFFLINE_MAX_H ? `Poza grą ${durTxt(off * HOUR)} — firma pracowała ${OFFLINE_MAX_H} h, potem stała · ${res}` : `Pod Twoją nieobecność minęło ${durTxt(off * HOUR)} · ${res}`), 400);
+      if (away > OFFLINE_MAX_H) addNews(S, `Byłeś poza grą ${durTxt(away * HOUR)}. Fabryki pracowały ${OFFLINE_MAX_H} h, potem spały; pojazdy jeździły dalej${S.skip ? ` (świat nadrobiony do ${CATCH_MAX_H / 24} dób)` : ''}. Wynik: ${res}`);
+      setTimeout(() => toast(away > OFFLINE_MAX_H ? `Poza grą ${durTxt(away * HOUR)} — fabryki spały po ${OFFLINE_MAX_H} h, pojazdy jeździły · ${res}` : `Pod Twoją nieobecność minęło ${durTxt(off * HOUR)} · ${res}`), 400);
     } else advance(S, gNow());
+    S.act = S.clock; S.zzz = 0;
   }
   acc = 0; prev = performance.now();
   save(); renderAuth(); render(true); renderWiz();
 }
 function logout() {
+  notifClear();
   if (NET.unsub) { NET.unsub(); NET.unsub = null; } if (NET.kick) { NET.kick = false; S = null; } netView();
   if (ADM.on) { ADM.on = false; if (ADM.unsub) ADM.unsub(); ADM.unsub = null; $('adm').hidden = true; ui.place = false; }
   if (USER) { save(); cloudSave(true); }
@@ -4205,7 +4293,7 @@ function admTime() {
       lst.push('Godziny szczytu na drogach i pora dnia będą zgodne z zegarem w telefonie.');
     } else if (sel.k === 0) lst.push('Produkcja, pojazdy, koszty i sezon stoją u wszystkich graczy, aż zmienisz tempo.');
     else lst.push(`1 minuta na zegarku = ${kTxt(sel.k)} min gry.`, `Przejazd 2 h trwa ${durTxt(2 * H / sel.k)}, sezon (30 dni gry) — ${durTxt(30 * 24 * H / sel.k)}.`,
-      'Zegar gry płynie dalej od obecnej chwili, bez skoku.', `Firma gracza, który nie gra, pracuje jeszcze ${OFFLINE_MAX_H} h gry (${durTxt(OFFLINE_MAX_H * H / sel.k)} na zegarku), potem stoi.`);
+      'Zegar gry płynie dalej od obecnej chwili, bez skoku.', `Fabryki gracza, który nie gra, pracują jeszcze ${OFFLINE_MAX_H} h gry (${durTxt(OFFLINE_MAX_H * H / sel.k)} na zegarku), potem śpią; pojazdy jeżdżą dalej.`);
     h += `<div class="card hint" style="margin-top:12px"><b>${sel.m === 'local' ? 'Czas lokalny 1:1' : sel.k === 0 ? 'Pauza' : '1:' + kTxt(sel.k)}</b>${lst.map(x => `<div class="small" style="margin-top:5px">${x}</div>`).join('')}
       <div class="btns"><button class="btn p" data-a="admTset" ${tSame(c, sel) ? 'disabled' : ''}>Zastosuj u wszystkich</button><button class="btn" data-a="admTsel" data-m="">Anuluj</button></div></div>`;
   }
@@ -4260,6 +4348,7 @@ let acc = 0, prev = performance.now(), n = 0;
 function loop() { // co sekundę: symulacja do teraz, animacja pojazdów; render co 5 s
   if (!S || !S.setup || ui.locked || (netGate() && !online())) return;
   const h0 = S.hour; advance(S, gNow()); n++;
+  if (!document.hidden) { S.act = S.clock; if (S.zzz) { S.zzz = 0; addNews(S, '🏭 Jesteś w grze — fabryki znów pracują.'); } } // gracz jest — fabryki pracują
   animVeh();
   if (n % 15 === 0) processPend();
   if (n % 30 === 0) save();
@@ -4271,7 +4360,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { save(); cloudSave(true); }
   else if (S.setup) { advance(S, gNow()); save(); render(true); }
 });
-if (VERSION === 'dev') window.__xyx = { get S() { return S; }, get ui() { return ui; }, NET, sessClaim, netSet, onUser, planTimes, estRoute, loadMin, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = null; listenBz(); listenAuc(); }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
+if (VERSION === 'dev') window.__xyx = { get S() { return S; }, get ui() { return ui; }, sellNPC, notifPlan, mkOthers, mkFlush, MK, MKP, asleep, firmById, NET, sessClaim, netSet, onUser, planTimes, estRoute, loadMin, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = null; listenBz(); listenAuc(); }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
 registerCustom(null);
 if (FB) { au.mode = 'wait'; renderAuth(); firebase.auth().onAuthStateChanged(onUser); listenPlaces(); listenBld(); listenOrders(); listenOffers(); listenTime(); listenAuc(); listenBz(); }
 else renderAuth();

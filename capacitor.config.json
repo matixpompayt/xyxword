@@ -11,6 +11,10 @@
       "providers": [
         "google.com"
       ]
+    },
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_xyx",
+      "iconColor": "#FFB23E"
     }
   }
 }
