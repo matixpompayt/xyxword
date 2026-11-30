@@ -799,9 +799,10 @@ function worth(s = S) {
   return w;
 }
 const spdM = s => 1 + .2 * s.perk.ship;
+const DRV_K = .5;   // v0.44: przejazd pojazdów 2× krótszy (jazda i korki; załadunek bez zmian)
 function shipHours(s, a, b) { return Math.max(6, Math.round(km(a, b) * 1.3 / (150 * spdM(s)))); }
 function shipFee(a, b, tn) { return Math.round(km(a, b) * tn * .004) + 20000; } // fracht ~0,004 $/t·km + opłaty portowe
-function vehHours(s, k, a, b) { return Math.ceil(km(a, b) * 1.25 / (VEH[k].spd * spdM(s))) + 1; }
+function vehHours(s, k, a, b) { return Math.ceil(km(a, b) * 1.25 * DRV_K / (VEH[k].spd * spdM(s))) + 1; }
 function vehFee(k, a, b) { return Math.round(km(a, b) * 1.6 * VEH[k].fuel) + 50; }
 const GSLOT = [2, 3, 4], GARMAX = 10; // miejsca na poziom garażu: mała / średnia / duża działka
 const garCap = (s, lid) => s.L[lid] ? plots(s.L[lid]).reduce((a, p) => a + (p.g || 0) * GSLOT[p.sz], 0) : 0;
@@ -852,8 +853,8 @@ function fetchRoute(a, b, ship) {
 }
 function planTimes(s, u, ship, p) { // czasy odcinka (s) i koszt; p: from, to, rt, g, q (ładunek w drodze), ldT / endT (tony załadunku na starcie / pracy na końcu)
   const spd = spdM(s), from = p.from || u.at, ld = loadMin(u, ship, p.ldT || 0) * 60, end = loadMin(u, ship, p.endT || 0) * 60;
-  const drive = (ship ? p.rt.km / 37 * 3600 : p.rt.s * VEH[u.k].sf * vUp(u).tm) / spd;
-  const pk = ship || p.rt.km < .3 ? 0 : (peakMin(from, s.clock) + peakMin(p.to, s.clock + (ld + drive) * 1e3)) * 60;
+  const drive = (ship ? p.rt.km / 37 * 3600 : p.rt.s * VEH[u.k].sf * vUp(u).tm * DRV_K) / spd;
+  const pk = ship || p.rt.km < .3 ? 0 : (peakMin(from, s.clock) + peakMin(p.to, s.clock + (ld + drive) * 1e3)) * 60 * DRV_K;
   const tot = ld + drive + pk + end, tn = p.q && p.g ? p.q * G[p.g].w : 0, duty = tn ? dutyOf(from, p.to, p.g, p.q) : 0;
   return { ld, drive, pk, end, tot, duty, fee: (p.rt.km < .3 && !tn ? 0 : tripCost(u, ship, from, p.rt.km, tot / 3600, tn)) + duty };
 }
@@ -900,7 +901,7 @@ function bestDrop(s, u, ship, g, q, a, from) { // trasa „najlepszy odbiorca”
     const l = LOC[id]; if (!l || (ship ? !l.port : l.ld !== L0.ld)) continue;
     for (const f of buyers(id, g)) {
       if (f.player && !(f.left > 1e-6)) continue;
-      const b = ship ? [l.la, l.lo] : [f.la, f.lo], kmv = Math.max(.5, kmLL(a[0], a[1], b[0], b[1]) * 1.3), hrs = kmv / (ship ? 37 : 60) * (ship ? 1 : VEH[u.k].sf * vUp(u).tm);
+      const b = ship ? [l.la, l.lo] : [f.la, f.lo], kmv = Math.max(.5, kmLL(a[0], a[1], b[0], b[1]) * 1.3), hrs = kmv / (ship ? 37 : 60) * (ship ? 1 : VEH[u.k].sf * vUp(u).tm * DRV_K);
       const tn = q * G[g].w, v = (revEst(f, g, q, id) - 2 * tripCost(u, ship, from, kmv, hrs, tn)) / (2 * hrs + 2 * loadMin(u, ship, tn) / 60 + .2);
       if (v > bv) { bv = v; best = f; }
     }
