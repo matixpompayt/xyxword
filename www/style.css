@@ -677,3 +677,12 @@ details.vgrp summary small{font-size:12.5px;color:var(--mut)}
 .bzSearch input:focus{box-shadow:none}
 .bzInfoBox{font-size:12.5px;color:var(--mut);background:var(--surf2);border-radius:10px;padding:9px 11px;margin:10px 0 4px;line-height:1.45}
 .lpay{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+
+/* kontrakty */
+.ctb{display:flex;flex-direction:column;gap:6px;align-items:stretch}
+.ctNew{font-size:11px;font-weight:800;color:var(--bg);background:#22C55E;border-radius:6px;padding:1px 6px}
+.ctPick{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:rgba(34,197,94,.1);border:1.5px solid #22C55E;border-radius:14px;padding:10px 12px;margin:0 0 8px;color:var(--ink)}
+.ctPick .pi{font-size:20px}
+.ctPick small{display:block;font-size:12.5px;color:var(--mut);margin-top:2px}
+.ctPick .ctGo{font-weight:800;font-size:13px;color:#22C55E}
+.ctPick.on{background:rgba(34,197,94,.16)}

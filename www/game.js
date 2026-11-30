@@ -741,15 +741,23 @@ function buyFrom(s, f, g, q) { // zakup od firmy (hurt, marża 15%); zwraca kupi
 const DAY = 864e5;
 const cDay = (s, c) => Math.floor((s.clock - c.t0) / DAY);
 const niceQ = v => { const e = Math.pow(10, Math.floor(Math.log10(Math.max(v, 1e-3)))); return Math.max(e, Math.round(v / e) * e); };
-function offersOf(lid) { // dzisiejsze oferty kontraktów firm w miejscowości
-  const di = Math.floor(((S && S.clock) || gNow()) / DAY), r = [];
+const CT_SLOT = 6 * 36e5; // oferta kontraktu wisi 6 h gry; każda firma ma swój rytm, więc oferty zmieniają się cały czas
+function offersOf(lid) { // aktualne oferty kontraktów firm w miejscowości
+  const now = (S && S.clock) || gNow(), r = [];
   for (const f of firmsOf(lid)) {
-    if (f.k === 'terminal' || f.k === 'hurtw' || hashS(f.id + '@' + di) % 4) continue;
-    const h = hashS(f.id + '#' + di), g = f.gs[h % f.gs.length], per = niceQ(fDepth(f, g) * .08), days = 3 + (h >>> 4) % 8;
-    r.push({ id: f.id + '@' + di + g, fid: f.id, lid, fn: f.n, g, per, days, price: lBase(S, lid, g) * f.pm * (1.15 + ((h >>> 8) % 11) / 100) });
+    if (f.k === 'terminal' || f.k === 'hurtw') continue;
+    const off = hashS(f.id + 'ct') % CT_SLOT, si = Math.floor((now + off) / CT_SLOT);
+    if (hashS(f.id + '@' + si) % 3) continue;
+    const h = hashS(f.id + '#' + si), g = f.gs[h % f.gs.length], per = niceQ(fDepth(f, g) * .08), days = 3 + (h >>> 4) % 8, t0 = si * CT_SLOT - off;
+    r.push({ id: f.id + '@' + si + g, fid: f.id, lid, fn: f.n, g, per, days, price: lBase(S, lid, g) * f.pm * (1.15 + ((h >>> 8) % 11) / 100), from: t0, until: t0 + CT_SLOT });
   }
   return r;
 }
+function ctDrop(c) { // kontrakt jako cel kursu
+  const f = firmById(c.lid, c.fid); if (!f) return null;
+  return { k: 'f', lid: c.lid, id: c.fid, la: f.la, lo: f.lo, g: c.g, pr: c.price, ct: c.id, n: `📄 ${c.fn} (${LOC[c.lid].n})` };
+}
+const ctLeft = c => Math.max(0, c.per - (c.done[Math.min(cDay(S, c), c.days - 1)] || 0)); // ile jeszcze dziś
 function ctCheck(s) { // rozliczenie dni kontraktów
   for (const c of s.ct || []) {
     if (c.st !== 'on') continue;
@@ -2081,6 +2089,8 @@ function ensureLM() {
       if (f) { act('dpSel', { i: String(f.properties.i) }); return; }
     }
     const bb = [[e.point.x - 12, e.point.y - 12], [e.point.x + 12, e.point.y + 12]];
+    const fc = S && !ui.dp && map.getLayer('xy-ct-c') && map.queryRenderedFeatures([[e.point.x - 16, e.point.y - 16], [e.point.x + 16, e.point.y + 16]], { layers: ['xy-ct-c', 'xy-ct-h'] })[0];
+    if (fc) { act('ctSend', { id: fc.properties.id }); return; }
     const fb = map.getLayer('xy-bld-c') && map.queryRenderedFeatures(bb, { layers: ['xy-bld-c', 'xy-bld-s'] })[0];
     if (fb && S) { bldSheet(fb.properties); return; }
     const fp = S && map.getLayer('xy-plot-f') && map.queryRenderedFeatures(bb, { layers: ['xy-3d-e', 'xy-plot-f'] })[0];
@@ -2288,6 +2298,12 @@ function setupLayers() {
     layout: { 'icon-image': ['get', 'ic'], 'icon-size': ['interpolate', ['linear'], ['zoom'], 10, .28, 13, .5, 16, .75], 'icon-allow-overlap': true,
       'text-field': ['step', ['zoom'], '', 12.5, ['get', 'lb']], 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'text-offset': [0, 1.5], 'text-anchor': 'top', 'text-optional': true },
     paint: { 'text-color': TX, 'text-halo-color': HA, 'text-halo-width': 1.4, 'icon-opacity': ['step', ['zoom'], 1, 15, 0] } });
+  // przyjęte kontrakty: zielone punkty (dotknij — wyślij towar)
+  map.addSource('xy-ct', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+  map.addLayer({ id: 'xy-ct-h', type: 'circle', source: 'xy-ct', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 9, 12, 16], 'circle-color': '#22C55E', 'circle-opacity': .22, 'circle-stroke-color': '#22C55E', 'circle-stroke-width': 1.5, 'circle-stroke-opacity': .8 } });
+  map.addLayer({ id: 'xy-ct-c', type: 'circle', source: 'xy-ct', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 5, 12, 8], 'circle-color': '#22C55E', 'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': 2 } });
+  map.addLayer({ id: 'xy-ct-t', type: 'symbol', source: 'xy-ct', minzoom: 6.5, layout: { 'text-field': ['get', 't'], 'text-font': ['Noto Sans Bold'], 'text-size': 11.5, 'text-offset': [0, 1.3], 'text-anchor': 'top', 'text-max-width': 12, 'text-optional': true },
+    paint: { 'text-color': '#22C55E', 'text-halo-color': HA, 'text-halo-width': 1.6 } });
   // nowy kurs: trasa (rysowana animacją) i punkty do wyboru
   const E = { type: 'FeatureCollection', features: [] }, LL = { 'line-cap': 'round', 'line-join': 'round' }, acc = cssV('--acc'), sec = cssV('--sec');
   map.addSource('xy-dpr', { type: 'geojson', lineMetrics: true, data: E });
@@ -2357,6 +2373,8 @@ function drawLM() {
     });
     lm.mk.push(new maplibregl.Marker({ element: d, anchor: 'bottom', offset: [0, on ? 9 : 7] }).setLngLat([l.lo, l.la]).addTo(map));
   }
+  try { map.getSource('xy-ct').setData({ type: 'FeatureCollection', features: (S.ct || []).filter(c => c.st === 'on').map(c => { const f = firmById(c.lid, c.fid); return f && { type: 'Feature', geometry: { type: 'Point', coordinates: [f.lo, f.la] },
+    properties: { id: c.id, t: `Kontrakt: ${c.fn} · ${G[c.g].n} ${qty(Math.min(c.per, c.per - ctLeft(c)))}/${qty(c.per)}` } }; }).filter(Boolean) }); } catch (e) {}
   try { map.getSource('xy-bld').setData({ type: 'FeatureCollection', features: bldFeatures() }); const pg = plotGeo(); map.getSource('xy-plot').setData({ type: 'FeatureCollection', features: pg.ground }); map.getSource('xy-3d').setData({ type: 'FeatureCollection', features: pg.ext }); } catch (e) {}
   const pb = ui.placeB, pl = pb && LOC[pb.lid];
   try { map.getSource('xy-rad').setData({ type: 'FeatureCollection', features: pl ? [circleGeo(pl.la, pl.lo, townR(pl))] : [] }); } catch (e) {}
@@ -2560,12 +2578,12 @@ function kontrakty() {
     h += `<div class="ctr"><div class="grow"><b>${esc(c.fn)}</b> <span class="mut small">· ${esc(LOC[c.lid].n)}</span>
       <div class="small">${uq(c.per, c.g)} ${G[c.g].n} / dzień · ${mL(c.price, c.lid)}/${G[c.g].u} · dzień ${di + 1}/${c.days}</div>
       <div class="bar ${d >= c.per ? '' : 'y'}"><i style="width:${Math.min(100, d / c.per * 100)}%"></i></div><div class="mut small">Dziś dostarczono ${uq(d, c.g)} z ${uq(c.per, c.g)} · kara za brak: 25% wartości</div></div>
-      <button class="btn s" data-a="ctDrop" data-id="${c.id}">Zerwij</button></div>`; }
-  if (!on.length) h += `<div class="mut small">Brak kontraktów. Firmy dają stałą, wyższą cenę za dostawy codziennie przez kilka dni.</div>`;
+      <div class="ctb"><button class="btn s p" data-a="ctSend" data-id="${esc(c.id)}">🚚 Wyślij</button><button class="btn s" data-a="ctDrop" data-id="${c.id}">Zerwij</button></div></div>`; }
+  if (!on.length) h += `<div class="mut small">Brak kontraktów. Firmy dają stałą, wyższą cenę za dostawy codziennie przez kilka dni. Przyjęty kontrakt widać na mapie jako zielony punkt.</div>`;
   const near = [...new Set(Object.keys(S.L).flatMap(id => [id, ...vehDests(id).slice(0, 8)]))].slice(0, 40);
   const offs = near.flatMap(offersOf).filter(o => !(S.ct || []).some(c => c.id === o.id)).sort((a, b) => b.price * b.per - a.price * a.per).slice(0, 10);
-  if (offs.length) h += `<div class="mut small" style="margin:10px 0 4px">Oferty w okolicy (dzisiaj):</div>` + offs.map(o => `<div class="ctr"><div class="grow"><b>${esc(o.fn)}</b> <span class="mut small">· ${esc(LOC[o.lid].n)}</span>
-      <div class="small">${uq(o.per, o.g)} ${G[o.g].n} / dzień przez ${o.days} dni · <b>${mL(o.price, o.lid)}</b>/${G[o.g].u}</div></div>
+  if (offs.length) h += `<div class="mut small" style="margin:10px 0 4px">Oferty w okolicy — zmieniają się co kilka godzin:</div>` + offs.map(o => `<div class="ctr"><div class="grow"><b>${esc(o.fn)}</b> <span class="mut small">· ${esc(LOC[o.lid].n)}</span>${S.clock - o.from < HOUR ? ' <span class="ctNew">nowa</span>' : ''}
+      <div class="small">${uq(o.per, o.g)} ${G[o.g].n} / dzień przez ${o.days} dni · <b>${mL(o.price, o.lid)}</b>/${G[o.g].u}</div><div class="mut small">oferta wygasa za ${durTxt(Math.max(0, o.until - S.clock))}</div></div>
       <button class="btn s p" data-a="ctAcc" data-id="${esc(o.id)}" ${on.length >= 5 ? 'disabled' : ''}>Przyjmij</button></div>`).join('');
   return h + `</div>`;
 }
@@ -2712,7 +2730,13 @@ function dpDrops(u, ship, g, pick) { // kto kupuje (firmy, gracze, kontrakty) + 
     const f = firmById(x.lid, x.id); if (!f) return null; const c = ctFor(f.id, g);
     return { ...x, n: f.n, n2: `${f.n} (${LOC[x.lid].n})`, ic: f.player ? '👤' : c ? '📄' : '🏪', pl: f.player ? 1 : 0, ct: !!c, pr: c ? c.price : f.player ? f.price : fPrice(S, f, g), rev: revEst(f, g, qm, x.lid), left: f.player ? f.left : null, d: kmLL(p[0], p[1], x.la, x.lo) };
   }).filter(Boolean);
-  return [...fs, ...dpStores(u, ship, g, pick)];
+  const ok = okLoc(u, ship);
+  for (const c of (S.ct || []).filter(c => c.st === 'on' && c.g === g && LOC[c.lid] && ok(LOC[c.lid]))) { // przyjęte kontrakty — zawsze na liście
+    if (fs.some(y => y.id === c.fid && y.lid === c.lid)) continue; const f = firmById(c.lid, c.fid); if (!f) continue;
+    const la = ship ? LOC[c.lid].la : f.la, lo = ship ? LOC[c.lid].lo : f.lo;
+    fs.push({ k: 'f', lid: c.lid, id: f.id, la, lo, g, n: f.n, n2: `${f.n} (${LOC[c.lid].n})`, ic: '📄', pl: 0, ct: true, pr: c.price, rev: revEst(f, g, qm, c.lid), left: null, d: kmLL(p[0], p[1], la, lo) });
+  }
+  return [...fs.filter(y => y.ct), ...fs.filter(y => !y.ct), ...dpStores(u, ship, g, pick)];
 }
 function dpGoods(pick) {
   if (!pick) return [];
@@ -2744,7 +2768,7 @@ function dpRow(x, i, on, right) {
   return `<button class="place ${on ? 'on' : ''}" data-a="dpSel" data-i="${i}" style="--i:${Math.min(i, 10)}"><span class="pi">${x.ic}</span>
     <span class="grow"><div class="pn">${esc(x.n)}</div><div class="ps">${x.sub}</div></span>${right ? `<span class="pr">${right}</span>` : ''}</button>`;
 }
-const pinC = { me: '#3FD0E0', pl: '#B07CFF', fix: '#FFFFFF' };
+const pinC = { me: '#3FD0E0', pl: '#B07CFF', fix: '#FFFFFF', ct: '#22C55E' };
 function priceCol(v) { return v > .66 ? '#4ADE8A' : v > .33 ? '#FFD25E' : '#FF6A5A'; }
 function vDispatch() {
   const d = ui.dp, names = DPST[d.m], key = d.m + d.st, anim = ui.dpAnim !== key && !RM; if (ui.dpAnim !== key) ui.dpTop = true; ui.dpAnim = key;
@@ -2754,11 +2778,14 @@ function vDispatch() {
   const fixPt = (sp, t) => sp && pts.push({ la: sp.la, lo: sp.lo, c: pinC.fix, t, i: -1, on: 1 });
   const S0 = d.m === 'send' ? 0 : 1; // krok wyboru „skąd”
   if (d.m === 'send' && d.st === 0) { // --- skąd: tylko Twoje miejsca ---
-    const src = ui.dpPts = dpSources(d.fixG ? d.g : null);
-    body += `<div class="dph">Skąd zabrać towar?</div><div class="dpsub">${d.fixG ? `Twoje składy, w których jest: ${G[d.g].n.toLowerCase()}.` : 'Twoje magazyny, zakłady i pojazdy z ładunkiem.'} Wybierz z listy albo dotknij punktu na mapie.</div>`;
+    const src = ui.dpPts = dpSources(d.fixG ? d.g : null), cts = (S.ct || []).filter(c => c.st === 'on' && LOC[c.lid]);
+    if (d.ct) { const c = cts.find(x => x.id === d.ct); if (c) { body += `<div class="ctPick on"><span class="pi">📄</span><span class="grow"><b>Dostawa na kontrakt</b><small>${esc(c.fn)} (${esc(LOC[c.lid].n)}) · ${G[c.g].n} · dziś brakuje ${uq(ctLeft(c), c.g)}</small></span><button class="lnk" data-a="dpNew" data-v="send">zmień</button></div>`; fixPt(d.fixD, stripN(d.fixD)); } }
+    else if (cts.length) body += `<div class="dph">Dostarcz na kontrakt</div>` + cts.map(c => { const fd = ctDrop(c); if (fd) pts.push({ la: fd.la, lo: fd.lo, c: pinC.ct, t: 'Kontrakt: ' + c.fn, i: -1, on: 0 });
+      return `<button class="ctPick" data-a="ctSend" data-id="${esc(c.id)}"><span class="pi">📄</span><span class="grow"><b>${esc(c.fn)}</b><small>${esc(LOC[c.lid].n)} · ${G[c.g].n} · dziś brakuje ${uq(ctLeft(c), c.g)} · ${mL(c.price, c.lid)}/${G[c.g].u}</small></span><span class="ctGo">Wybierz</span></button>`; }).join('');
+    body += `<div class="dph"${cts.length && !d.ct ? ' style="margin-top:14px"' : ''}>Skąd zabrać towar?</div><div class="dpsub">${d.fixG ? `Twoje składy, w których jest: ${G[d.g].n.toLowerCase()}.` : 'Twoje magazyny, zakłady i pojazdy z ładunkiem.'} Wybierz z listy albo dotknij punktu na mapie.</div>`;
     body += src.map((x, i) => { x.sub = `${esc(LOC[x.lid].n)} · ${gsTxt(x.gs)}`; pts.push({ la: x.la, lo: x.lo, c: pinC.me, t: x.n, i, on: d.pick && sameSp(d.pick, x) ? 1 : 0 });
       return dpRow(x, i, d.pick && sameSp(d.pick, x), `<b>${mL(x.val, x.lid)}</b><small>wartość</small>`); }).join('')
-      || `<div class="card"><b>Twoje składy są puste</b><div class="mut small" style="margin-top:4px">Poczekaj, aż zakłady coś wyprodukują, albo kup towar u firmy.</div><div class="btns"><button class="btn b" data-a="dpNew" data-v="buy">🛒 Zakupy</button></div></div>`;
+      || `<div class="card"><b>${d.fixG ? `Nie masz teraz: ${G[d.g].n.toLowerCase()}` : 'Twoje składy są puste'}</b><div class="mut small" style="margin-top:4px">Poczekaj, aż zakłady coś wyprodukują, albo kup towar u firmy.</div><div class="btns"><button class="btn b" data-a="dpNew" data-v="buy">🛒 Zakupy</button></div></div>`;
   } else if (d.m === 'send' && d.st === 1) { // --- towar ---
     const gs = dpGoods(d.pick);
     fixPt(d.pick, stripN(d.pick));
@@ -2791,14 +2818,15 @@ function vDispatch() {
       if (vs.length > 1) body += `<label class="f">Pojazd</label><div class="vpick">${vs.slice(0, 10).map(([v, sh]) => `<button class="${v === u ? 'on' : ''}" data-a="dpVeh" data-id="${v.id}" data-sh="${sh ? 1 : ''}"><b>${uIc(v, sh)} ${uName(v, sh)}</b><small>${qty(uCap(v, sh))} t · ${kmTxt(dKm(v, [pk.la, pk.lo]))} stąd</small></button>`).join('')}</div>`;
       else body += `<div class="mut small" style="margin:0 0 8px">${uIc(u, ship)} ${uName(u, ship)} · ładowność ${qty(uCap(u, ship))} t</div>`;
       const list = ui.dpPts = d.m === 'send' ? dpDrops(u, ship, d.g, pk) : dpStores(u, ship, d.g, pk);
-      if (d.fixD && !list.some(y => sameSp(y, d.fixD))) list.unshift({ ...d.fixD, n: stripN(d.fixD), ic: '👤', pl: 1, pr: d.fixD.pr, d: kmLL(pk.la, pk.lo, d.fixD.la, d.fixD.lo) });
+      if (d.fixD && !list.some(y => sameSp(y, d.fixD))) list.unshift({ ...d.fixD, n: stripN(d.fixD), ic: d.fixD.ct ? '📄' : '👤', pl: d.fixD.ct ? 0 : 1, pr: d.fixD.pr, d: kmLL(pk.la, pk.lo, d.fixD.la, d.fixD.lo) });
       const prs = list.filter(y => y.pr).map(y => y.pr), mn = Math.min(...prs), mx = Math.max(...prs);
       pts.push({ la: uHere(u)[0], lo: uHere(u)[1], c: '#FFB23E', t: uName(u, ship), i: -1, on: 1 });
       body += `<div class="lblrow" style="margin-top:4px"><label class="f">${d.m === 'send' ? `Kupujący i Twoje składy (${list.length})` : `Twoje składy (${list.length})`}</label></div>`;
       body += list.map((y, i) => {
         const isSt = y.k === 'st', v = !isSt && mx > mn ? (y.pr - mn) / (mx - mn) : .5;
-        y.sub = `${esc(LOC[y.lid].n)} · ${kmTxt(y.d || 0)}${isSt ? ` · wolne ${qty(y.free)} t${y.use ? ' · zużywa ten towar' : ''}` : y.ct ? ' · kontrakt' : y.left ? ` · chce ${uq(y.left, d.g)}` : ''}`;
-        pts.push({ la: y.la, lo: y.lo, c: isSt ? pinC.me : y.pl ? pinC.pl : priceCol(v), t: y.n, i, on: d.drop && sameSp(d.drop, y) ? 1 : 0 });
+        const cc = y.ct && ctFor(y.id, d.g);
+        y.sub = `${esc(LOC[y.lid].n)} · ${kmTxt(y.d || 0)}${isSt ? ` · wolne ${qty(y.free)} t${y.use ? ' · zużywa ten towar' : ''}` : cc ? ` · <span class="pos">kontrakt — dziś brakuje ${uq(ctLeft(cc), d.g)}</span>` : y.left ? ` · chce ${uq(y.left, d.g)}` : ''}`;
+        pts.push({ la: y.la, lo: y.lo, c: isSt ? pinC.me : y.ct ? pinC.ct : y.pl ? pinC.pl : priceCol(v), t: y.ct ? 'Kontrakt: ' + y.n : y.n, i, on: d.drop && sameSp(d.drop, y) ? 1 : 0 });
         return dpRow(y, i, d.drop && sameSp(d.drop, y), isSt ? `<small>Twój skład</small>` : `<b class="${v > .66 ? 'ok' : ''}">${mL(y.pr, y.lid)}</b><small>${y.rev ? '≈ ' + mL(y.rev, y.lid) : 'za ' + G[d.g].u}</small>`);
       }).join('') || `<div class="card mut">${d.m === 'send' ? 'W okolicy nikt tego nie kupuje i nie masz wolnego składu.' : 'Nie masz składu z wolnym miejscem na tym lądzie. Postaw magazyn na działce.'}</div>`;
     }
@@ -3523,7 +3551,11 @@ function act(a, d) {
     case 'ctAcc': {
       const lid = d.id.split('#')[0], o = offersOf(lid).find(x => x.id === d.id); if (!o) return;
       S.ct = S.ct || []; if (S.ct.filter(c => c.st === 'on').length >= 5 || S.ct.some(c => c.id === o.id)) return;
-      S.ct.push({ ...o, t0: S.clock, done: {}, st: 'on', ck: 0 }); toast(`Kontrakt: ${o.fn} — ${uq(o.per, o.g)} ${G[o.g].n} dziennie`); break;
+      S.ct.push({ ...o, t0: S.clock, done: {}, st: 'on', ck: 0 }); toast(`Kontrakt: ${o.fn} — ${uq(o.per, o.g)} ${G[o.g].n} dziennie · zielony punkt na mapie`); break;
+    }
+    case 'ctSend': { // dostawa na kontrakt: od razu cel i towar, wybierasz tylko skąd
+      const c = (S.ct || []).find(x => x.id === d.id && x.st === 'on'), fd = c && ctDrop(c); if (!fd) return;
+      ui.tab = 'logistyka'; ui.dp = { m: 'send', st: 0, dir: 1, g: c.g, fixG: true, fixD: fd, ct: c.id }; if (ui.snap === 'peek') setSnap('half'); break;
     }
     case 'ctDrop': {
       const c = (S.ct || []).find(x => x.id === d.id); if (!c) return;
