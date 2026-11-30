@@ -337,6 +337,8 @@ tr.me td{color:var(--me,var(--acc));font-weight:700}
 .hb .bar{margin:0;height:8px}.hb .bar i{background:var(--acc)}
 .hb b{text-align:right}
 .lock{z-index:60}
+.net{z-index:61}
+.au-mig{margin:0 0 14px;border-color:var(--acc);background:var(--acc-soft)}
 .lock-in h1{font-size:30px}
 .lock-notes{white-space:pre-wrap;margin:8px 0 14px;max-height:30vh;overflow:auto}
 .dlbar{height:12px;background:var(--line);border-radius:6px;overflow:hidden;margin:18px 0 8px}

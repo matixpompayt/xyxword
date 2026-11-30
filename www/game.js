@@ -3607,6 +3607,8 @@ function act(a, d) {
     case 'dlInstall': { const P = UPD(); if (P) P.install().catch(e => { ui.dl = { st: 'err', msg: e.message }; lockView(); }); return; }
     case 'dlBrowser': openUrl(ui.update.url); return;
     case 'reload': location.reload(); return;
+    case 'netRetry': netSet(); if (!S && USER) { SAVE_KEY = ''; onUser(USER); } return;
+    case 'netHere': NET.kick = false; netView(); if (USER) { SAVE_KEY = ''; onUser(USER); } return;
   }
   save(); render(true);
 }
@@ -3776,6 +3778,7 @@ function renderAuth() {
   el.innerHTML = `<div class="au-in">
     <div class="au-logo">${LOGO}</div><h1>XyxWord</h1>
     <p class="mut au-sub">${rst ? 'Wyślemy Ci link do ustawienia nowego hasła.' : reg ? 'Załóż konto — gra zapisuje się w chmurze, zagrasz na każdym telefonie.' : 'Zaloguj się, żeby wrócić do swojego imperium.'}</p>
+    ${!rst && guestSave() ? `<div class="card small au-mig"><b>Gra działa teraz tylko online.</b> Załóż konto albo zaloguj się na nowe — firma „${esc(guestSave().name || '')}” z tego urządzenia przejdzie na nie.</div>` : ''}
     ${FB ? `${rst ? '' : `<div class="au-tabs"><button class="${!reg ? 'on' : ''}" data-a="auMode" data-v="login">Logowanie</button><button class="${reg ? 'on' : ''}" data-a="auMode" data-v="register">Rejestracja</button><i class="${reg ? 'r' : ''}"></i></div>`}
     <form id="auForm" class="au-form" novalidate>
       <label class="f" for="auEmail">E-mail</label><input id="auEmail" data-au="email" type="email" inputmode="email" autocomplete="email" value="${esc(au.email)}" placeholder="ty@przyklad.pl">
@@ -3787,10 +3790,9 @@ function renderAuth() {
     </form>
     ${rst ? '' : `<button class="btn au-google" data-a="auGoogle" ${au.busy ? 'disabled' : ''}><svg viewBox="0 0 48 48" width="20" height="20"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>Zaloguj przez Google</button>`}
     <div class="au-links">${rst ? '<button class="lnk" data-a="auMode" data-v="login">← Wróć do logowania</button>' : reg ? '' : '<button class="lnk" data-a="auMode" data-v="reset">Nie pamiętasz hasła?</button>'}</div>`
-    : `<div class="card mut small">Konta online nie są jeszcze skonfigurowane (brak projektu Firebase). Możesz grać bez konta.</div>`}
-    <div class="au-or"><span>albo</span></div>
-    <button class="btn au-guest" data-a="auGuest">Graj bez konta</button>
-    <p class="mut small au-note">Bez konta gra zapisuje się tylko na tym telefonie.</p></div>`;
+    : `<div class="card warn small">Nie udało się połączyć z serwerem gry. Sprawdź internet i uruchom grę ponownie.</div><button class="btn p au-go" data-a="reload">Spróbuj ponownie</button>`}
+    ${VERSION === 'dev' ? '<div class="au-or"><span>dev</span></div><button class="btn au-guest" data-a="auGuest">Graj bez konta (tylko dev)</button>' : ''}
+    <p class="mut small au-note">XyxWord to gra online — potrzebujesz konta i internetu. Firma zapisuje się w chmurze, zagrasz na każdym urządzeniu.</p></div>`;
 }
 const LOGO = `<svg viewBox="0 0 64 64" width="76" height="76"><rect class="b1" x="6" y="30" width="12" height="28" rx="2" fill="#e0823f"/><rect class="b2" x="26" y="18" width="12" height="40" rx="2" fill="#4aa3ff"/><rect class="b3" x="46" y="6" width="12" height="52" rx="2" fill="#3fcf7f"/></svg>`;
 document.addEventListener('input', e => { const k = e.target.dataset.au; if (k) au[k] = e.target.value; });
@@ -3852,16 +3854,50 @@ async function onUser(user) {
   au.mode = 'wait'; renderAuth();
   SAVE_KEY = SAVE + '_' + user.uid;
   let local = load(), cloud = null;
-  try { const d = await DB.collection('users').doc(user.uid).get(); if (d.exists && d.data().save) cloud = parseSave(d.data().save); } catch (e) {}
+  try { const d = await DB.collection('users').doc(user.uid).get({ source: 'server' }); if (d.exists && d.data().save) cloud = parseSave(d.data().save); NET.fb = true; }
+  catch (e) { if (VERSION !== 'dev') { NET.fb = false; netView(); clearTimeout(NET.rt); NET.rt = setTimeout(() => { if (USER === user && !S) { SAVE_KEY = ''; onUser(user); } }, 6000); return; } } // bez serwera nie startujemy (zapis z chmury jest najważniejszy)
   let s = [local, cloud].filter(Boolean).sort((a, b) => (b.last || 0) - (a.last || 0))[0] || null;
-  if (!s && au.justReg) { // nowe konto: przenieś grę gościa, jeśli jest
-    const guest = load(SAVE);
-    if (guest && guest.setup) { s = guest; setTimeout(() => toast('Twoja dotychczasowa gra została przeniesiona na konto'), 600); }
+  if (!s) { // nowe konto: przenieś grę gościa z tego urządzenia, jeśli jest
+    const guest = guestSave();
+    if (guest) { s = guest; try { localStorage.removeItem(SAVE); localStorage.removeItem('xyx_guest'); } catch (e) {} setTimeout(() => toast('Twoja dotychczasowa gra została przeniesiona na konto'), 600); }
   }
   au.justReg = false; au.pass = au.pass2 = '';
   startGame(s || newState());
-  cloudSave(true);
+  cloudSave(true); sessClaim(user);
   toast(`Zalogowano: ${user.email}`);
+}
+const guestSave = () => { const g = load(SAVE); return g && g.setup ? g : null; };
+// ===== tylko online: bez internetu albo serwera gra stoi; jedno urządzenie naraz =====
+const NET = { on: navigator.onLine !== false, fb: true, slow: 0, rt: 0, sess: null, unsub: null, kick: false };
+const netGate = () => VERSION !== 'dev' || ui.netTest;
+const online = () => NET.on && NET.fb;
+function netView() {
+  const el = $('net'); if (!el) return;
+  const off = netGate() && USER && !online(), kick = NET.kick;
+  el.hidden = !(off || kick);
+  if (el.hidden) return;
+  el.innerHTML = kick ? `<div class="au-in lock-in"><div class="au-logo">${LOGO}</div><h1>Grasz na innym urządzeniu</h1>
+      <p class="mut au-sub">Na to konto zalogowano się gdzie indziej. Firma może działać tylko na jednym urządzeniu naraz — tam gra jest zapisywana.</p>
+      <button class="btn p au-go" data-a="netHere">Graj tutaj</button><button class="btn au-guest" data-a="logout" style="margin-top:10px">Wyloguj</button></div>`
+    : `<div class="au-in lock-in"><div class="au-logo">${LOGO}</div><h1>Brak połączenia</h1>
+      <p class="mut au-sub">XyxWord działa tylko online. ${S ? 'Gra jest wstrzymana i ruszy sama, gdy wróci internet — to, co się w tym czasie wydarzy, zostanie nadrobione.' : 'Łączę z serwerem gry…'}</p>
+      <div class="spin" style="margin:18px auto"></div><button class="btn au-go" data-a="netRetry">Spróbuj teraz</button></div>`;
+}
+function netSet(on) { // zmiana stanu połączenia
+  const was = online(); NET.on = navigator.onLine !== false; if (on !== undefined) NET.fb = on;
+  if (online() && !was && S && S.setup) { advance(S, gNow()); save(); render(true); }
+  netView();
+}
+window.addEventListener('online', () => netSet());
+window.addEventListener('offline', () => netSet());
+function sessClaim(user) { // to urządzenie gra; inne logowanie na to konto je wyrzuci
+  if (!DB || !user || isAdmin()) return;
+  NET.kick = false; NET.sess = Math.random().toString(36).slice(2) + Date.now().toString(36); if (NET.unsub) NET.unsub();
+  const ref = DB.collection('sess').doc(user.uid);
+  ref.set({ id: NET.sess, ts: Date.now(), plat: IS_WEB() ? 'web' : 'android' }).then(() => {
+    NET.unsub = ref.onSnapshot(d => { if (!d.exists || d.metadata.hasPendingWrites || !S) return; const x = d.data();
+      if (x.id && x.id !== NET.sess) { NET.kick = true; clearTimeout(cloudT); try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) {} S = null; $('modal').hidden = true; netView(); } }, () => {});
+  }).catch(() => {});
 }
 function startGame(s) {
   if (!s.setup) Object.assign(wz, { step: 0, ceo: '', name: '', hl: '', cc: '', rg: null, lvl: 'ctry', q: '' });
@@ -3882,6 +3918,7 @@ function startGame(s) {
   save(); renderAuth(); render(true); renderWiz();
 }
 function logout() {
+  if (NET.unsub) { NET.unsub(); NET.unsub = null; } if (NET.kick) { NET.kick = false; S = null; } netView();
   if (ADM.on) { ADM.on = false; if (ADM.unsub) ADM.unsub(); ADM.unsub = null; $('adm').hidden = true; ui.place = false; }
   if (USER) { save(); cloudSave(true); }
   S = null; SAVE_KEY = SAVE; $('modal').hidden = true; $('wiz').hidden = true;
@@ -3908,7 +3945,9 @@ function adminDel(id) {
 // ===== HANDEL MIĘDZY GRACZAMI: zlecenia skupu (escrow) i dostawy =====
 function listenTime() { // tempo czasu gry dla wszystkich (ustawia admin)
   if (!DB || ui.timeUnsub) return;
-  ui.timeUnsub = DB.collection('cfg').doc('time').onSnapshot(d => {
+  ui.timeUnsub = DB.collection('cfg').doc('time').onSnapshot({ includeMetadataChanges: true }, d => {
+    if (d.metadata.fromCache) { if (!NET.slow) NET.slow = setTimeout(() => { NET.slow = 0; netSet(false); }, 12000); } else { clearTimeout(NET.slow); NET.slow = 0; if (!NET.fb) netSet(true); }
+    const js = JSON.stringify(d.exists ? d.data() : null); if (js === ui.tcLast) return; ui.tcLast = js; // zmiana tylko stanu połączenia — nic nowego
     const c = d.exists ? { ...TC0, ...d.data() } : TC0, old = TCFG;
     TCFG = c; try { localStorage.setItem('xyx_tcfg', JSON.stringify(c)); } catch (e) {}
     const ch = old.m !== c.m || old.k !== c.k || old.ep !== c.ep;
@@ -4219,7 +4258,7 @@ document.addEventListener('change', e => { if (e.target.dataset.in === 'admSort'
 initPts();
 let acc = 0, prev = performance.now(), n = 0;
 function loop() { // co sekundę: symulacja do teraz, animacja pojazdów; render co 5 s
-  if (!S || !S.setup || ui.locked) return;
+  if (!S || !S.setup || ui.locked || (netGate() && !online())) return;
   const h0 = S.hour; advance(S, gNow()); n++;
   animVeh();
   if (n % 15 === 0) processPend();
@@ -4232,10 +4271,9 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { save(); cloudSave(true); }
   else if (S.setup) { advance(S, gNow()); save(); render(true); }
 });
-if (VERSION === 'dev') window.__xyx = { get S() { return S; }, get ui() { return ui; }, planTimes, estRoute, loadMin, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = null; listenBz(); listenAuc(); }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
+if (VERSION === 'dev') window.__xyx = { get S() { return S; }, get ui() { return ui; }, NET, sessClaim, netSet, onUser, planTimes, estRoute, loadMin, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = null; listenBz(); listenAuc(); }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
 registerCustom(null);
 if (FB) { au.mode = 'wait'; renderAuth(); firebase.auth().onAuthStateChanged(onUser); listenPlaces(); listenBld(); listenOrders(); listenOffers(); listenTime(); listenAuc(); listenBz(); }
-else if (localStorage.getItem('xyx_guest') === '1') startGame(load(SAVE) || newState());
 else renderAuth();
 setInterval(loop, 1000);
 setInterval(() => { if (S && S.setup && TCFG.m !== 'local' && TCFG.k >= 5) animVeh(); }, 250); // przy szybkim czasie pojazdy płynniej
