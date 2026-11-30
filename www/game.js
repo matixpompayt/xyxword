@@ -799,7 +799,7 @@ function worth(s = S) {
   return w;
 }
 const spdM = s => 1 + .2 * s.perk.ship;
-const DRV_K = .5;   // v0.44: przejazd pojazdów 2× krótszy (jazda i korki; załadunek bez zmian)
+const DRV_K = .5;   // przejazd pojazdów 2× krótszy: jazda i korki (v0.44), załadunek i rozładunek (v0.45)
 function shipHours(s, a, b) { return Math.max(6, Math.round(km(a, b) * 1.3 / (150 * spdM(s)))); }
 function shipFee(a, b, tn) { return Math.round(km(a, b) * tn * .004) + 20000; } // fracht ~0,004 $/t·km + opłaty portowe
 function vehHours(s, k, a, b) { return Math.ceil(km(a, b) * 1.25 * DRV_K / (VEH[k].spd * spdM(s))) + 1; }
@@ -812,7 +812,7 @@ const uCap = (u, ship) => ship ? SHIP_CAP : Math.round(VEH[u.k].cap * vUp(u).cap
 const uName = (u, ship) => ship ? `Statek #${u.id}` : `${VEH[u.k].n} #${u.id}`;
 const DIESEL = cc => [1.75, 1.35, 1.05][tierOf(cc)] * (.9 + (hashS('d' + cc) % 21) / 100); // $/l
 const WAGE = cc => [28, 12, 5][tierOf(cc)];                                                   // kierowca $/h
-const loadMin = (u, ship, tn) => tn <= 0 ? 0 : ship ? 240 + tn / 2000 * 60 : 10 + tn * (u.k === 'van' ? 4 : 2); // minuty załadunku/rozładunku
+const loadMin = (u, ship, tn) => tn <= 0 ? 0 : ship ? 240 + tn / 2000 * 60 : (10 + tn * (u.k === 'van' ? 4 : 2)) * DRV_K; // minuty załadunku/rozładunku (auta: v0.45 o połowę)
 function peakMin(lid, t) { // korki: 7–9 i 15–18 w miastach od 50 tys.
   const h = new Date(t).getHours(), p = popOf(lid);
   return p < 5e4 || !((h >= 7 && h < 9) || (h >= 15 && h < 18)) ? 0 : Math.min(35, 5 + 20 * Math.sqrt(p / 1e6));
