@@ -818,7 +818,7 @@ function ctCheck(s) { // rozliczenie dni kontraktów
       if (miss > 1e-6) { const pen = miss * c.price * .25; payC(s, curOf(c.lid), pen); fin(s, 'kary', -pen); addNews(s, `Kontrakt ${c.fn}: brak ${uq(miss, c.g)} ${G[c.g].n} — kara ${mL(pen, c.lid)}`); }
       c.ck = d + 1;
     }
-    if ((c.ck || 0) >= c.days) { c.st = 'end'; addNews(s, `Kontrakt zakończony: ${c.fn} (${G[c.g].n})`); }
+    if ((c.ck || 0) >= c.days) { c.st = 'end'; addNews(s, `Kontrakt zakończony: ${c.fn} (${G[c.g].n})`); ctFree(s, c); }
   }
   s.ct = (s.ct || []).filter(c => c.st === 'on' || s.clock - c.t0 < (c.days + 2) * DAY);
 }
@@ -955,7 +955,7 @@ function goDrop(s, u, ship, ldT) { // jazda z ładunkiem do celu
 }
 function doPick(s, u, ship) { // odbiór w punkcie: swój skład / zakup u firmy; oferta gracza — rozliczana przez serwer
   const pk = u.pk, g = u.wg, want = u.want; let got = 0;
-  if (pk.k === 'st') { const L = s.L[pk.lid]; got = !L ? 0 : u.r && u.r.full && invOf(L, g) < want - 1e-6 ? 0 : fl(takeL(L, g, want, pk.id)); } // trasa „pełny ładunek”: nie bierze mniej
+  if (pk.k === 'st') { const L = s.L[pk.lid], full = u.r && u.r.full && !(u.r.mag && pk.lid === u.r.mag.lid && pk.id === u.r.mag.id); got = !L ? 0 : full && invOf(L, g) < want - 1e-6 ? 0 : fl(takeL(L, g, want, pk.id)); } // trasa „pełny ładunek”: nie bierze mniej
   else if (pk.k === 'f') { const f = firmById(pk.lid, pk.id); got = f ? buyFrom(s, f, g, want) : 0; if (got) addNews(s, `${uName(u, ship)}: kupiono ${uq(got, g)} ${G[g].n} — ${f.n}`); }
   else if (pk.k === 'of') { (s.pend = s.pend || []).push({ t: 'of', vid: u.id, ship, oid: pk.id, g, q: want, lid: pk.lid }); u.wait = 'rozliczenie z graczem…'; u.pend = 1; return 'async'; }
   if (got > 0) { u.g = g; u.q = got; }
@@ -980,7 +980,7 @@ function autoDr(s, u, ship) { // przed jazdą z ładunkiem na trasie „auto”:
   if (d) { u.dr = d; if (!rtGet(rkey(a, spPos(d)))) fetchRoute(a, spPos(d), ship); }
 }
 function afterPick(s, u, ship) { // po odbiorze: dalej do celu
-  autoDr(s, u, ship);
+  if (u.r) rtDrop(s, u, ship); else autoDr(s, u, ship);
   if (u.q > 0 && u.dr) { if (!goDrop(s, u, ship, 0)) u.wait = 'brak pieniędzy na kurs'; }
   else if (u.r) { u.wait = u.r.full ? 'czeka na pełny ładunek' : 'stoi — brak towaru w składzie'; routeNext(s, u, ship); }
   else addNews(s, `${uName(u, ship)}: nie udało się odebrać towaru w ${LOC[u.at].n}`);
@@ -1008,22 +1008,65 @@ function arrive(s, u, ship) {
   } else if (!u.r) addNews(s, `${nm} dotarł do: ${LOC[lid].n}`);
   if (u.r) routeNext(s, u, ship);
 }
+// ----- trasy na kontrakt: norma dzienna, co po normie, koniec kontraktu -----
+const CT_AFTER = [['best', 'Najlepszy odbiorca', 'wozi tam, gdzie najlepiej płacą; od nowej doby wraca do kontraktu'], ['wait', 'Czekaj na nową dobę', 'stoi w składzie, towar zbiera się na jutro'], ['mag', 'Do magazynu', 'nadwyżka do Twojego magazynu blisko kontraktu, jutro stamtąd na kontrakt']];
+const sameFirm = (sp, c) => sp && sp.k === 'f' && sp.id === c.fid && sp.lid === c.lid;
+function ctRt(s, u) { // aktywny kontrakt, na który jeździ trasa
+  const r = u.r; if (!r || r.auto || !r.dr) return null;
+  const c = (s.ct || []).find(c => c.st === 'on' && c.g === r.g && sameFirm(r.dr, c));
+  if (c && r.ctId !== c.id) r.ctId = c.id;
+  return c || null;
+}
+function ctRemain(s, c, u) { // ile jeszcze dziś, bez tego, co już wiozą (albo jadą odebrać) inne pojazdy
+  let x = ctLeft(c);
+  for (const v of [...s.veh, ...s.ships]) { if (v === u || v.st === 'idle') continue;
+    if (v.q > 0 && v.g === c.g && sameFirm(v.dr, c)) x -= v.q; else if (v.job === 'pick' && v.wg === c.g && sameFirm(v.dr, c)) x -= v.want || 0; }
+  return Math.max(0, x);
+}
+const ctNextDay = (s, c) => c.t0 + (cDay(s, c) + 1) * DAY;
+function ctMag(s, u, ship, c, g) { // Twój magazyn z miejscem najbliżej kontraktu
+  const ok = okLoc(u, ship), f = firmById(c.lid, c.fid), p = f ? [f.la, f.lo] : [LOC[c.lid].la, LOC[c.lid].lo]; let best = null, bd = Infinity;
+  for (const lid in s.L) { if (!ok(LOC[lid])) continue;
+    for (const st of stores(s.L[lid])) { if (st.k !== 'm' || stFreeOf(st) < G[g].w * .05) continue;
+      const [la, lo] = ship ? [LOC[lid].la, LOC[lid].lo] : stPos(lid, st), d = kmLL(p[0], p[1], la, lo); if (d < bd) { bd = d; best = { k: 'st', lid, id: st.id, la, lo, g, n: `${st.n} (${LOC[lid].n})` }; } } }
+  return best && bd < 150 ? best : null;
+}
+function ctFree(s, c) { // kontrakt się skończył — trasy jadą dalej do najlepszego odbiorcy
+  for (const v of [...s.veh, ...s.ships]) { const r = v.r; if (!r || r.auto || r.g !== c.g || !sameFirm(r.dr, c)) continue;
+    r.auto = true; delete r.ctId; delete r.mag; addNews(s, `📄 Kontrakt ${c.fn} zakończony — ${uName(v, !v.k)} jeździ teraz do najlepszego odbiorcy`); }
+}
+function rtDrop(s, u, ship) { // przed jazdą z ładunkiem: kontrakt, a po normie wg ustawienia
+  const r = u.r; if (!r) return;
+  if (r.auto) return autoDr(s, u, ship);
+  const c = ctRt(s, u); u.dr = r.dr; if (!c || !(u.q > 0) || ctRemain(s, c, u) > 1e-6) return;
+  const a = u.pos || [LOC[u.at].la, LOC[u.at].lo];
+  if (r.after === 'mag') { const m = ctMag(s, u, ship, c, u.g), need = c.per * Math.max(1, c.days - cDay(s, c) - 1); // zapas najwyżej na pozostałe doby kontraktu
+    if (m && !(m.lid === u.at && near(a, spPos(m))) && invOf(s.L[m.lid], u.g) < need) { u.dr = m; r.mag = m; return; } }
+  const d = bestDrop(s, u, ship, u.g, u.q, a, u.at); if (d) { u.dr = d; if (!rtGet(rkey(a, spPos(d)))) fetchRoute(a, spPos(d), ship); }
+}
 function routeNext(s, u, ship) { // trasa w kółko: odbiór → dostawa → odbiór …
   const r = u.r; if (!r || !r.pk || !G[r.g]) { delete u.r; return; }
   if (u.st !== 'idle' || (u.pend)) return;
-  const want = fl(Math.min(r.want || Infinity, uCap(u, ship) / G[r.g].w));
+  let want = fl(Math.min(r.want || Infinity, uCap(u, ship) / G[r.g].w)), pk = r.pk, full = r.full;
   u.dr = r.dr;
-  if (u.q > 0 && u.g) { autoDr(s, u, ship); if (!goDrop(s, u, ship, 0)) u.wait = 'brak pieniędzy na kurs'; return; }
-  if (r.pk.k === 'st' && u.at === r.pk.lid && (ship || near(u.pos, spPos(r.pk)))) { // stoi przy swoim składzie
-    const L = s.L[r.pk.lid], have = invOf(L, r.g), q = fl(Math.min(want, have)); // cały towar w tej miejscowości (skład wybrany + składy zakładów — przy „Pod zbyt” towar zostaje w zakładzie)
+  if (u.q > 0 && u.g) { rtDrop(s, u, ship); if (!goDrop(s, u, ship, 0)) u.wait = 'brak pieniędzy na kurs'; return; }
+  const c = ctRt(s, u);
+  if (c) { // trasa na kontrakt: wozi dokładnie normę; po normie wg ustawienia
+    const rem = ctRemain(s, c, u);
+    if (rem > 1e-6) { want = fl(Math.min(want, rem)); const m = r.after === 'mag' && r.mag; if (m && s.L[m.lid] && invOf(s.L[m.lid], r.g) * G[r.g].w >= .01) { pk = m; full = false; } } // najpierw zapas z magazynu przy kontrakcie
+    else if (r.after === 'wait' || (r.after === 'mag' && (() => { const m = ctMag(s, u, ship, c, r.g); return m && m.lid === r.pk.lid; })())) { // magazyn przy odbiorze — towar i tak zbiera się na miejscu
+      u.wait = `✓ norma kontraktu wykonana — ${r.after === 'mag' ? 'towar zbiera się w składzie na jutro' : 'czeka na nową dobę'} (za ${durTxt(ctNextDay(s, c) - s.clock)})`; return; }
+  }
+  if (pk.k === 'st' && u.at === pk.lid && (ship || near(u.pos, spPos(pk)))) { // stoi przy swoim składzie
+    const L = s.L[pk.lid], have = invOf(L, r.g), q = fl(Math.min(want, have)); // cały towar w tej miejscowości (skład wybrany + składy zakładów — przy „Pod zbyt” towar zostaje w zakładzie)
     // pełny ładunek: czeka, aż w składach będzie cała ustawiona ilość; inaczej bierze tyle, ile jest (pusto — stoi)
-    if (r.full ? have < want - 1e-6 : q * G[r.g].w < .01) { const w = G[r.g].w, room = stoRoom(L, r.g);
-      u.wait = r.full ? (want * w > room + 1e-6 ? `czeka na pełny ładunek — w składach zmieści się tylko ${qty(room)} t z ${qty(want * w)} t` : `czeka na pełny ładunek: ${qty(have * w)} z ${qty(want * w)} t`) : 'stoi — brak towaru w składzie'; return; }
-    u.g = r.g; u.q = fl(takeL(L, r.g, q, r.pk.id)); autoDr(s, u, ship);
-    if (!goDrop(s, u, ship, u.q * G[r.g].w)) { putL(L, r.g, u.q, r.pk.id); u.g = null; u.q = 0; u.wait = 'brak pieniędzy na kurs'; }
+    if (full ? have < want - 1e-6 : q * G[r.g].w < .01) { const w = G[r.g].w, room = stoRoom(L, r.g);
+      u.wait = full ? (want * w > room + 1e-6 ? `czeka na pełny ładunek — w składach zmieści się tylko ${qty(room)} t z ${qty(want * w)} t` : `czeka na pełny ładunek: ${qty(have * w)} z ${qty(want * w)} t`) : 'stoi — brak towaru w składzie'; return; }
+    u.g = r.g; u.q = fl(takeL(L, r.g, q, pk.id)); rtDrop(s, u, ship);
+    if (!goDrop(s, u, ship, u.q * G[r.g].w)) { putL(L, r.g, u.q, pk.id); u.g = null; u.q = 0; u.wait = 'brak pieniędzy na kurs'; }
     return;
   }
-  if (!goPick(s, u, ship, r.pk, r.dr, r.g, want)) u.wait = 'brak pieniędzy na kurs';
+  if (!goPick(s, u, ship, pk, r.dr, r.g, want)) u.wait = 'brak pieniędzy na kurs';
 }
 function uPos(u, t = gNow()) { // pozycja pojazdu na mapie [la, lo]
   if (u.st === 'idle' || !u.a) return u.pos || [LOC[u.at].la, LOC[u.at].lo];
@@ -3000,9 +3043,13 @@ function vCard(u, ship, i) {
   }
   let rt = '';
   if (u.r) { const r = u.r, w = G[r.g].w, cap = uCap(u, ship), wt = Math.min(cap, (r.want || Infinity) * w), ed = ui.rtEd === k + u.id, stp = cap > 50 ? 1 : cap > 5 ? .5 : .1;
-    rt = `<div class="route">🔁 ${esc(stripN(r.pk))} → ${r.auto ? `najlepszy odbiorca${u.dr && u.dr.k === 'f' ? ` (teraz: ${esc(stripN(u.dr))})` : ''}` : esc(stripN(r.dr))} · ${G[r.g].n} · ${qty(wt)} t${r.full ? ' · pełny ładunek' : ''}
+    const c = ctRt(S, u), cw = c && G[c.g].w, cd = c ? c.per - ctLeft(c) : 0;
+    const ctl = c ? `<div class="ctNorm ${ctLeft(c) <= 1e-6 ? 'ok' : ''}"><span>📄 Kontrakt ${esc(c.fn)}: <b>${qty(cd * cw)}/${qty(c.per * cw)} t</b> dziś${ctLeft(c) <= 1e-6 ? ` · ✓ norma wykonana — ${CT_AFTER.find(x => x[0] === (r.after || 'best'))[1].toLowerCase()}` : ''}</span><i style="width:${Math.min(100, cd / c.per * 100)}%"></i></div>` : '';
+    rt = `<div class="route">🔁 ${esc(stripN(r.pk))} → ${r.auto ? `najlepszy odbiorca${u.dr && u.dr.k === 'f' ? ` (teraz: ${esc(stripN(u.dr))})` : ''}` : esc(stripN(r.dr))}${c && u.dr && !sameFirm(u.dr, c) && u.q > 0 ? ` <span class="mut">(teraz: ${esc(stripN(u.dr))})</span>` : ''} · ${G[r.g].n} · ${qty(wt)} t${r.full ? ' · pełny ładunek' : ''}${ctl}
       <span class="rtb"><button class="btn s ${ed ? 'on' : ''}" data-a="rtEd" data-k="${k}" data-id="${u.id}">${ed ? 'Gotowe' : 'Ładunek'}</button><button class="btn s" data-a="rtStop" data-k="${k}" data-id="${u.id}">Zakończ trasę</button></span>
       ${ed ? `<div class="rted"><div class="qty"><input type="range" min="${stp}" max="${cap}" step="${stp}" value="${Math.round(wt / stp) * stp}" data-in="rtW" data-k="${k}" data-id="${u.id}" style="--p:${wt / cap * 100}%"><span class="qv" id="rtWv${k}${u.id}">${qty(wt)} t</span></div>
+        ${c ? `<label class="f" style="margin-top:8px">Po wykonaniu dziennej normy</label><div class="seg3">${CT_AFTER.map(([k2, n]) => `<button class="${(r.after || 'best') === k2 ? 'on' : ''}" data-a="rtAfter" data-k="${k}" data-id="${u.id}" data-v="${k2}">${n}</button>`).join('')}</div>
+          <div class="mut small" style="margin:4px 0 6px">${CT_AFTER.find(x => x[0] === (r.after || 'best'))[2]}.${(r.after === 'mag') && !ctMag(S, u, ship, c, r.g) ? ' <span class="neg">Nie masz magazynu z miejscem do 150 km od kontraktu — pojedzie do najlepszego odbiorcy.</span>' : ''}</div>` : ''}
         ${r.pk.k === 'st' ? `<label class="chk"><input type="checkbox" data-in="rtFull" data-k="${k}" data-id="${u.id}" ${r.full ? 'checked' : ''}> Tylko pełny ładunek</label><div class="mut small" style="margin:2px 0 0 32px">${r.full ? 'Bierze dokładnie tyle, ile ustawisz, i czeka, aż tyle będzie w składzie.' : 'Bierze tyle, ile jest; gdy skład pusty — stoi i czeka.'}${r.full && wt > stoRoom(S.L[r.pk.lid], r.g) + 1e-6 ? ` <span class="neg">Składy zmieszczą tylko ${qty(stoRoom(S.L[r.pk.lid], r.g))} t.</span>` : ''}</div>` : ''}</div>` : ''}</div>`; }
   const acts = !mv && !u.pend && !u.r ? `<div class="vacts">${u.q ? `<button class="btn s p" data-a="dpVehLoad" data-id="${u.id}" data-sh="${ship ? 1 : ''}">Zawieź ładunek</button>`
     : `<button class="btn s p" data-a="dpNew" data-v="send" data-id="${u.id}" data-sh="${ship ? 1 : ''}">Wyślij</button><button class="btn s b" data-a="dpNew" data-v="buy" data-id="${u.id}" data-sh="${ship ? 1 : ''}">Zakupy</button>`}${ship ? '' : `<button class="btn s" data-a="vUpS" data-id="${u.id}">⚙ Ulepsz / sprzedaj</button>`}</div>`
@@ -3632,6 +3679,8 @@ function act(a, d) {
     case 'shipSel': ui.shipAt = d.v; break;
     case 'theme': setTheme(d.v); save(); settings(); render(true); return;
     case 'rtEd': ui.rtEd = ui.rtEd === d.k + d.id ? null : d.k + d.id; break;
+    case 'rtAfter': { const ship = d.k === 'sf', u = (ship ? S.ships : S.veh).find(x => x.id == d.id); if (!u || !u.r) return; u.r.after = d.v; if (d.v !== 'mag') delete u.r.mag;
+      if (u.st === 'idle' && !u.pend) { u.wait = ''; routeNext(S, u, ship); } break; }
     case 'rtStop': { const u = (d.k === 'sf' ? S.ships : S.veh).find(x => x.id == d.id); if (u) { delete u.r; u.wait = ''; toast('Trasa zakończona — pojazd dokończy bieżący kurs'); } break; }
     case 'vFocus': { const u = (d.k === 'sf' ? S.ships : S.veh).find(x => x.id == d.id); if (!u) return; ui.flyV = uPos(u); ui.tab = 'logistyka'; if (ui.snap === 'full') setSnap('half'); break; }
     case 'ctAcc': {
@@ -3645,7 +3694,7 @@ function act(a, d) {
     }
     case 'ctDrop': {
       const c = (S.ct || []).find(x => x.id === d.id); if (!c) return;
-      const pen = Math.max(0, c.days - (c.ck || 0)) * c.per * c.price * .1; payC(S, curOf(c.lid), pen); fin(S, 'kary', -pen); c.st = 'end'; toast(`Kontrakt zerwany — kara ${mL(pen, c.lid)}`); break;
+      const pen = Math.max(0, c.days - (c.ck || 0)) * c.per * c.price * .1; payC(S, curOf(c.lid), pen); fin(S, 'kary', -pen); c.st = 'end'; ctFree(S, c); toast(`Kontrakt zerwany — kara ${mL(pen, c.lid)}`); break;
     }
     case 'bPw': { const b = S.L[d.l].bld.find(x => x.id == d.id); if (!b) return; b.pw = +d.v; toast(`${B[b.t].n}: moc ${Math.round(b.pw * 100)}%`); break; }
     case 'bAuto': { const b = S.L[d.l].bld.find(x => x.id == d.id); if (!b) return; b.auto = b.auto === false; toast(b.auto ? `${B[b.t].n}: produkcja pod zbyt — zwalnia, gdy towar nie schodzi` : `${B[b.t].n}: pełna produkcja, nadwyżka idzie do magazynu`); break; }
@@ -4360,7 +4409,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { save(); cloudSave(true); }
   else if (S.setup) { advance(S, gNow()); save(); render(true); }
 });
-if (VERSION === 'dev') window.__xyx = { get S() { return S; }, get ui() { return ui; }, sellNPC, notifPlan, mkOthers, mkFlush, MK, MKP, asleep, firmById, NET, sessClaim, netSet, onUser, planTimes, estRoute, loadMin, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = null; listenBz(); listenAuc(); }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
+if (VERSION === 'dev') window.__xyx = { get S() { return S; }, get ui() { return ui; }, sellNPC, ensureL, ctMag, notifPlan, mkOthers, mkFlush, MK, MKP, asleep, firmById, NET, sessClaim, netSet, onUser, planTimes, estRoute, loadMin, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = null; listenBz(); listenAuc(); }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
 registerCustom(null);
 if (FB) { au.mode = 'wait'; renderAuth(); firebase.auth().onAuthStateChanged(onUser); listenPlaces(); listenBld(); listenOrders(); listenOffers(); listenTime(); listenAuc(); listenBz(); }
 else renderAuth();

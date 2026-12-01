@@ -689,3 +689,8 @@ details.vgrp summary small{font-size:12.5px;color:var(--mut)}
 .ctPick small{display:block;font-size:12.5px;color:var(--mut);margin-top:2px}
 .ctPick .ctGo{font-weight:800;font-size:13px;color:#22C55E}
 .ctPick.on{background:rgba(34,197,94,.16)}
+
+.ctNorm{flex-basis:100%;position:relative;margin-top:6px;border-radius:8px;background:var(--surf2);overflow:hidden;font-size:12.5px}
+.ctNorm span{position:relative;z-index:1;display:block;padding:5px 9px}
+.ctNorm i{position:absolute;left:0;top:0;bottom:0;background:rgba(34,197,94,.25)}
+.ctNorm.ok{background:rgba(34,197,94,.14)}.ctNorm.ok b{color:#22C55E}
