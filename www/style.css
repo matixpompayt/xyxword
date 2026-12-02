@@ -799,3 +799,5 @@ details.vgrp summary small{font-size:12.5px;color:var(--mut)}
 .cvS select,.cvS input,.jbS select,.jbS input{width:100%}
 .jobC{margin:0 0 8px}
 .bzEmpty span.mut{display:block;margin:4px 0 8px}
+.drvL .ot{color:var(--yel);font-weight:700}
+.yel{color:var(--yel)}
