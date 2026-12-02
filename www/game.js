@@ -1995,7 +1995,10 @@ function jobP(a) { // szansa na zgłoszenie w godzinie
 }
 function jobsHourly(s) {
   for (const a of s.jobs || []) { if (a.st !== 'on') continue;
-    if (s.clock >= a.until || a.got >= a.n) { a.st = 'end'; addNews(s, `📋 Ogłoszenie „${jobTitle(a)}” zakończone — zatrudniono ${a.got}/${a.n}`); continue; }
+    if ((a.until != null && s.clock >= a.until) || a.got >= a.n) { a.st = 'end'; a.until = Math.min(a.until ?? s.clock, s.clock); addNews(s, `📋 Ogłoszenie „${jobTitle(a)}” zakończone — zatrudniono ${a.got}/${a.n}`); continue; }
+    if (a.until == null && s.clock >= a.paid) { const c = curOfCC(a.cc); // na stałe: opłata co dobę
+      if (!canC(s, c, JOB_FEE)) { a.st = 'end'; a.until = s.clock; addNews(s, `📋 Ogłoszenie „${jobTitle(a)}” zdjęte — brak ${c} na opłatę`); continue; }
+      payC(s, c, JOB_FEE); fin(s, 'plac', -JOB_FEE); a.paid += DAY; }
     if ((a.apps = a.apps || []).length >= 10) continue;
     const { p, maxY } = jobP(a); if (Math.random() >= p) continue;
     const R = arr => arr[Math.floor(Math.random() * arr.length)], sn = SURN[a.cc] || SURN._, fn = FN[a.cc] || FN._, y = Math.min(25, (a.minY || 0) + Math.random() * Math.max(.5, maxY - (a.minY || 0)));
@@ -2004,13 +2007,13 @@ function jobsHourly(s) {
     c.ask = Math.max(minW(a.cc), drvExp(c) * (.95 + Math.random() * .1));
     a.apps.push(c); addNews(s, `📨 Zgłoszenie do pracy: ${c.n} (${drvLvl(c)}, kat. ${katTxt(c)}) — „${jobTitle(a)}”`);
   }
-  s.jobs = (s.jobs || []).filter(a => a.st === 'on' || s.clock - a.until < 3 * DAY);
+  s.jobs = (s.jobs || []).filter(a => a.st === 'on' || s.clock - (a.until ?? s.clock) < 3 * DAY);
 }
 function jobAcc(aid, cid) {
   const a = (S.jobs || []).find(x => x.id == aid), c = a && (a.apps || []).find(x => x.id === cid); if (!c) return;
   const u = a.auto ? S.veh.filter(v => !drvsOf(S, v).length && katOk(c, v)).sort((p, q) => KAT[VKAT[q.k] || 'B'] - KAT[VKAT[p.k] || 'B'] || km(p.home, a.lid) - km(q.home, a.lid))[0] || null : null;
   const nd = drvHire(S, u, c, { w: a.w, sh: a.sh }); a.apps = a.apps.filter(x => x !== c); a.got = (a.got || 0) + 1; hiredNews(nd, u);
-  if (a.got >= a.n) { a.st = 'end'; a.apps = []; addNews(S, `📋 Ogłoszenie „${jobTitle(a)}” zamknięte — komplet: ${a.got}/${a.n}`); }
+  if (a.got >= a.n) { a.st = 'end'; a.apps = []; a.until = Math.min(a.until ?? S.clock, S.clock); addNews(S, `📋 Ogłoszenie „${jobTitle(a)}” zamknięte — komplet: ${a.got}/${a.n}`); }
 }
 // ----- wspólne kawałki UI kierowców -----
 function drvCardHtml(d) { // płaca, zmiana, morale, zwolnienie
@@ -2129,8 +2132,8 @@ function prRow(c) {
     <div class="ktP"><b>${mL(c.ask, c.lid)}<span class="ktU">/h</span></b>${c.src === 'pl' ? `<small>${c.why === 'quit' ? 'odszedł sam' : 'zwolniony'}</small>` : c.src === 'app' ? '<small class="pos">zgłoszenie</small>' : ''}</div></div>`;
 }
 function jobCard(a) {
-  const left = Math.max(0, a.until - S.clock), apps = (a.apps || []).length;
-  return `<div class="card jobC"><div class="row"><b class="grow">📋 ${esc(jobTitle(a))}</b><span class="${a.st === 'on' ? 'pos' : 'mut'} small">${a.st === 'on' ? `jeszcze ${durTxt(left)}` : 'zakończone'}</span></div>
+  const apps = (a.apps || []).length, perm = a.until == null && a.st === 'on';
+  return `<div class="card jobC"><div class="row"><b class="grow">📋 ${esc(jobTitle(a))}</b><span class="${a.st === 'on' ? 'pos' : 'mut'} small">${perm ? `na stałe · ${mL(JOB_FEE, a.lid)}/dobę` : a.st === 'on' ? `jeszcze ${durTxt(Math.max(0, a.until - S.clock))}` : 'zakończone'}</span></div>
     <div class="mut small" style="margin-top:4px">${mL(a.w, a.lid)}/h · zmiana ${shTxt(a.sh)} (${shLen(a.sh)} h)${a.minY ? ` · min. ${a.minY} ${pl(a.minY, 'rok', 'lata', 'lat')} doświadczenia` : ''} · ${a.auto ? 'do aut bez kierowcy' : 'do rezerwy'}</div>
     <div class="row" style="margin-top:8px;gap:6px"><span class="grow small">Zatrudniono <b>${a.got || 0}/${a.n}</b> · zgłoszeń czeka: <b>${apps}</b></span>${a.st === 'on' && apps ? '<button class="btn s p" data-a="prC" data-v="app">Zgłoszenia</button>' : ''}${a.st === 'on' ? `<button class="btn s" data-a="jobEnd" data-id="${a.id}">${ui.bzArm === 'j' + a.id ? 'Na pewno?' : 'Zakończ'}</button>` : ''}</div></div>`;
 }
@@ -2193,7 +2196,7 @@ function jobNewSheet() {
   if (!own.includes(J.lid)) J.lid = own[0];
   J.kat = J.kat || 'B'; J.minY = J.minY ?? 0; J.h0 = J.h0 ?? 6; J.len = J.len ?? 8; J.n = J.n ?? 1; J.days = J.days ?? 3; J.auto = J.auto ?? 1;
   const cc = LOC[J.lid].cc, cur = curOfCC(cc), mw = minW(cc); if (J.w == null) J.w = (mw * 1.1 * rate(cur)).toFixed(2);
-  const w = (+String(J.w).replace(',', '.') || 0) / rate(cur), a = { cc, lid: J.lid, kat: J.kat, minY: J.minY, w, sh: [J.h0, (J.h0 + J.len) % 24] }, P = jobP(a), fee = JOB_FEE * J.days;
+  const w = (+String(J.w).replace(',', '.') || 0) / rate(cur), a = { cc, lid: J.lid, kat: J.kat, minY: J.minY, w, sh: [J.h0, (J.h0 + J.len) % 24] }, P = jobP(a), fee = JOB_FEE * (J.days || 1);
   keepScroll(m, 'jbS');
   m.innerHTML = `<div class="sheet bzDet jbS ktNew"><div class="row"><b class="grow" style="font-size:19px">Ogłoszenie o pracę</b><button class="btn s" data-a="close">Zamknij</button></div>
     <div class="mut small" style="margin:4px 0 8px">Kierowcy sami będą się zgłaszać — przyjmujesz albo odrzucasz w zakładce Zgłoszenia. Im lepsza płaca i krótsza zmiana, tym więcej i bardziej doświadczonych chętnych.</div>
@@ -2205,17 +2208,17 @@ function jobNewSheet() {
     <div class="row" style="gap:10px"><div class="grow"><label class="f">Zmiana od</label><select data-in="jbH0">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === J.h0 ? 'selected' : ''}>${hhmm(h)}</option>`).join('')}</select></div>
       <div class="grow"><label class="f">Długość</label><select data-in="jbLen">${[4, 6, 8, 10, 12].map(n => `<option value="${n}" ${n === J.len ? 'selected' : ''}>${n} h</option>`).join('')}</select></div></div>
     <div class="row" style="gap:10px"><div class="grow"><label class="f">Ilu kierowców</label><select data-in="jbN">${[1, 2, 3, 4, 5, 8, 10].map(n => `<option value="${n}" ${n === J.n ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
-      <div class="grow"><label class="f">Na ile dni</label><select data-in="jbD">${[1, 2, 3, 5, 7].map(n => `<option value="${n}" ${n === J.days ? 'selected' : ''}>${n} ${pl(n, 'dzień', 'dni', 'dni')}</option>`).join('')}</select></div></div>
+      <div class="grow"><label class="f">Na ile dni</label><select data-in="jbD">${[1, 2, 3, 5, 7, 14, 30, 0].map(n => `<option value="${n}" ${n === J.days ? 'selected' : ''}>${n ? `${n} ${pl(n, 'dzień', 'dni', 'dni')}` : 'na stałe'}</option>`).join('')}</select></div></div>
     <label class="f">Zatrudnieni trafią</label><div class="seg3 q2"><button class="${J.auto ? 'on' : ''}" data-a="jbAuto" data-v="1">do aut bez kierowcy</button><button class="${J.auto ? '' : 'on'}" data-a="jbAuto" data-v="0">do rezerwy</button></div>
-    <div class="bzInfoBox">${w < mw - 1e-9 ? `<span class="neg">Płaca poniżej minimalnej krajowej (${mL(mw, J.lid)}/h).</span>` : `Szacunkowo ok. <b>${Math.max(1, Math.round(P.p * 24))} ${pl(Math.max(1, Math.round(P.p * 24)), 'zgłoszenie', 'zgłoszenia', 'zgłoszeń')}</b> na dobę, doświadczenie do ok. ${Math.max(J.minY, Math.round(P.maxY))} lat${J.minY > P.maxY ? ' — <span class="neg">za ten wymóg płacisz za mało, chętnych będzie bardzo mało</span>' : ''}.`} Opłata za ogłoszenie: <b>${mL(fee, J.lid)}</b>.</div>
+    <div class="bzInfoBox">${w < mw - 1e-9 ? `<span class="neg">Płaca poniżej minimalnej krajowej (${mL(mw, J.lid)}/h).</span>` : `Szacunkowo ok. <b>${Math.max(1, Math.round(P.p * 24))} ${pl(Math.max(1, Math.round(P.p * 24)), 'zgłoszenie', 'zgłoszenia', 'zgłoszeń')}</b> na dobę, doświadczenie do ok. ${Math.max(J.minY, Math.round(P.maxY))} lat${J.minY > P.maxY ? ' — <span class="neg">za ten wymóg płacisz za mało, chętnych będzie bardzo mało</span>' : ''}.`} ${J.days ? `Opłata za ogłoszenie: <b>${mL(fee, J.lid)}</b>.` : `Opłata: <b>${mL(JOB_FEE, J.lid)} za każdą dobę</b>, pobierana codziennie, aż zakończysz ogłoszenie albo zatrudnisz komplet.`}</div>
     <div class="btns"><button class="btn p" style="flex:1;min-height:50px" data-a="jobPost" ${w < mw - 1e-9 || !canL(J.lid, fee) ? 'disabled' : ''}>${canL(J.lid, fee) ? 'Opublikuj ogłoszenie' : `Za mało ${cur}`}</button></div></div>`;
 }
 function jobPost() {
-  const J = ui.jb; if (!J || !LOC[J.lid]) return; const cc = LOC[J.lid].cc, cur = curOfCC(cc), w = (+String(J.w).replace(',', '.') || 0) / rate(cur), fee = JOB_FEE * J.days;
+  const J = ui.jb; if (!J || !LOC[J.lid]) return; const cc = LOC[J.lid].cc, cur = curOfCC(cc), w = (+String(J.w).replace(',', '.') || 0) / rate(cur), fee = JOB_FEE * (J.days || 1);
   if (w < minW(cc) - 1e-9) { toast('Płaca poniżej minimalnej krajowej'); return; } if (!canL(J.lid, fee)) { toast(`Za mało ${cur}`); return; }
   payC(S, cur, fee); fin(S, 'plac', -fee);
-  const a = { id: S.nid++, cc, lid: J.lid, kat: J.kat, minY: J.minY, w, sh: [J.h0, (J.h0 + J.len) % 24], n: J.n, auto: !!J.auto, t0: S.clock, until: S.clock + J.days * DAY, apps: [], got: 0, st: 'on' };
-  (S.jobs = S.jobs || []).push(a); addNews(S, `📋 Opublikowano ogłoszenie „${jobTitle(a)}” — ${mL(w, a.lid)}/h, ${J.days} ${pl(J.days, 'dzień', 'dni', 'dni')}`);
+  const a = { id: S.nid++, cc, lid: J.lid, kat: J.kat, minY: J.minY, w, sh: [J.h0, (J.h0 + J.len) % 24], n: J.n, auto: !!J.auto, t0: S.clock, until: J.days ? S.clock + J.days * DAY : null, paid: S.clock + DAY, apps: [], got: 0, st: 'on' };
+  (S.jobs = S.jobs || []).push(a); addNews(S, `📋 Opublikowano ogłoszenie „${jobTitle(a)}” — ${mL(w, a.lid)}/h, ${J.days ? `${J.days} ${pl(J.days, 'dzień', 'dni', 'dni')}` : 'na stałe'}`);
   $('modal').hidden = true; ui.jb = null; ui.tab = 'bazar'; ui.bzSite = 'pr'; ui.prC = 'ads'; toast('Ogłoszenie opublikowane'); save(); render(true);
 }
 // ================== SYMULACJA 1 GODZINY ==================
@@ -4311,7 +4314,7 @@ function act(a, d) {
     case 'jbKat': ui.jb.kat = d.v; jobNewSheet(); return;
     case 'jbWset': ui.jb.w = d.v; jobNewSheet(); return;
     case 'jbAuto': ui.jb.auto = +d.v; jobNewSheet(); return;
-    case 'jobEnd': { const a = (S.jobs || []).find(x => x.id == d.id); if (!a) return; if (ui.bzArm !== 'j' + a.id) { ui.bzArm = 'j' + a.id; break; } ui.bzArm = null; a.st = 'end'; a.until = Math.min(a.until, S.clock); a.apps = []; toast('Ogłoszenie zakończone'); break; }
+    case 'jobEnd': { const a = (S.jobs || []).find(x => x.id == d.id); if (!a) return; if (ui.bzArm !== 'j' + a.id) { ui.bzArm = 'j' + a.id; break; } ui.bzArm = null; a.st = 'end'; a.until = Math.min(a.until ?? S.clock, S.clock); a.apps = []; toast('Ogłoszenie zakończone'); break; }
     case 'jobAcc': jobAcc(d.id, d.v); $('modal').hidden = true; break;
     case 'jobRej': { const a = (S.jobs || []).find(x => x.id == d.id); if (a) a.apps = (a.apps || []).filter(c => c.id !== d.v); $('modal').hidden = true; toast('Zgłoszenie odrzucone'); break; }
     case 'grpF': ui.grpF = d.v || null; grpSheet(ui.grpEd); return;
