@@ -1620,8 +1620,9 @@ function grpSet(s, u, r) { // docelowa trasa pojazdu: od razu, gdy stoi pusty; i
 }
 function grpTick(s) { // co godzinę i po każdej zmianie grupy
   const h = clockH(s);
+  const seen = new Set();
   for (const gr of s.vg || []) {
-    gr.vs = gr.vs.filter(id => s.veh.some(v => v.id === id));
+    gr.vs = gr.vs.filter(id => s.veh.some(v => v.id === id) && !seen.has(id)); gr.vs.forEach(id => seen.add(id)); // jeden pojazd — jedna grupa
     const i = slotAt(gr, h);
     for (const id of gr.vs) { const u = s.veh.find(v => v.id === id); grpSet(s, u, i >= 0 ? grpRoute(gr, i, u) : null); }
   }
@@ -1656,7 +1657,8 @@ function grpSheet(id) { // edycja grupy: nazwa, pojazdy, harmonogram
     <div class="chips">${[null, ...homes].map(hm => `<button class="${hm === fh ? 'on' : ''}" data-a="grpF" data-v="${hm || ''}">${hm ? `🅿️ ${esc(LOC[hm] ? LOC[hm].n : '?')} <small>${S.veh.filter(u => u.home === hm).length}</small>` : 'Wszystkie'}</button>`).join('')}</div>
     ${fh ? `<div class="btns" style="margin:4px 0 8px"><button class="btn s" data-a="grpAll" data-id="${gr.id}" data-v="${fh}">Zaznacz wszystkie z ${esc(LOC[fh].n)}</button><button class="btn s" data-a="grpNone" data-id="${gr.id}" data-v="${fh}">Odznacz</button></div>` : ''}
     <div class="grpV">${list.map(u => { const on = gr.vs.includes(u.id), og = !on && grpOf(u);
-      return `<button class="${on ? 'on' : ''}" data-a="grpTog" data-id="${gr.id}" data-v="${u.id}"><span class="ck">${on ? '✓' : ''}</span><span class="grow"><b>${uIc(u, false)} ${uName(u, false)}</b><small>${qty(uCap(u, false))} t · garaż ${esc(LOC[u.home] ? LOC[u.home].n : '?')}${og ? ` · teraz w grupie „${esc(og.n)}”` : u.r ? ' · ma własną trasę' : ''}</small></span></button>`; }).join('') || '<div class="mut small">Brak pojazdów.</div>'}</div>
+      return `<button class="${on ? 'on' : ''}${og ? ' lock' : ''}" data-a="grpTog" data-id="${gr.id}" data-v="${u.id}" ${og ? 'disabled' : ''}><span class="ck">${on ? '✓' : og ? '🔒' : ''}</span><span class="grow"><b>${uIc(u, false)} ${uName(u, false)}</b><small>${qty(uCap(u, false))} t · garaż ${esc(LOC[u.home] ? LOC[u.home].n : '?')}${og ? ` · w grupie „${esc(og.n)}” — najpierw wyjmij go tam` : u.r ? ' · ma własną trasę (zostanie zastąpiona)' : ''}</small></span></button>`; }).join('') || '<div class="mut small">Brak pojazdów.</div>'}</div>
+    <div class="mut small" style="margin-top:6px">Pojazd może być tylko w jednej grupie.</div>
     <label class="f" style="margin-top:14px">Harmonogram</label>
     <div class="mut small" style="margin:-2px 0 8px">Każde okno ma swoją trasę. Poza oknami pojazdy wracają do garażu. Zmiana trasy następuje po skończeniu bieżącego kursu.</div>
     ${gr.sch.map((x, i) => `<div class="grpW ${i === cur ? 'now' : ''}"><div class="row"><span class="grow"><b>${i === cur ? '▶ ' : ''}Okno ${i + 1}</b></span>
@@ -3719,10 +3721,12 @@ function act(a, d) {
     case 'grpEd': ui.grpDelArm = null; grpSheet(d.id); return;
     case 'grpF': ui.grpF = d.v || null; grpSheet(ui.grpEd); return;
     case 'grpTog': case 'grpAll': case 'grpNone': { const gr = (S.vg || []).find(x => x.id == d.id); if (!gr) return;
-      const ids = d.a === 'grpTog' ? [+d.v] : S.veh.filter(u => u.home === d.v).map(u => u.id);
-      for (const vid of ids) { const u = S.veh.find(v => v.id === vid); if (!u) continue; const on = gr.vs.includes(vid), add = d.a === 'grpAll' || (d.a === 'grpTog' && !on);
-        if (add && !on) { grpDrop(S, u); if (u.r) { delete u.r; u.wait = ''; } gr.vs.push(vid); }
+      const ids = d.a === 'grpTog' ? [+d.v] : S.veh.filter(u => u.home === d.v).map(u => u.id); let skip = 0;
+      for (const vid of ids) { const u = S.veh.find(v => v.id === vid); if (!u) continue; const on = gr.vs.includes(vid), add = d.a === 'grpAll' || (d.a === 'grpTog' && !on), og = grpOf(u);
+        if (add && !on && og && og !== gr) { skip++; continue; } // jeden pojazd — jedna grupa
+        if (add && !on) { delete u.rNext; if (u.r) { delete u.r; u.wait = ''; } gr.vs.push(vid); }
         else if (!add && on) { gr.vs = gr.vs.filter(x => x !== vid); delete u.rNext; if (u.r && u.r.grp === gr.id) delete u.r; } }
+      if (skip) toast(`Pominięto ${skip} ${pl(skip, 'pojazd', 'pojazdy', 'pojazdów')} z innych grup — pojazd może być tylko w jednej grupie`);
       grpTick(S); save(); grpSheet(gr.id); render(true); return; }
     case 'grpRt': { const gr = (S.vg || []).find(x => x.id == d.id); if (!gr) return; if (!gr.vs.length) { toast('Najpierw dodaj pojazdy do grupy'); return; }
       $('modal').hidden = true; ui.tab = 'logistyka'; ui.dp = { m: d.v === 'buy' ? 'buy' : 'send', st: 0, dir: 1, rt: true, grp: { id: gr.id, i: +d.i } }; if (ui.snap === 'peek') setSnap('half'); break; }
@@ -4539,7 +4543,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { save(); cloudSave(true); }
   else if (S.setup) { advance(S, gNow()); save(); render(true); }
 });
-if (VERSION === 'dev') window.__xyx = { get S() { return S; }, get ui() { return ui; }, sellNPC, ensureL, ctMag, notifPlan, mkOthers, mkFlush, MK, MKP, asleep, firmById, NET, sessClaim, netSet, onUser, planTimes, estRoute, loadMin, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = null; listenBz(); listenAuc(); }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
+if (VERSION === 'dev') window.__xyx = { get S() { return S; }, get ui() { return ui; }, grpTick, sellNPC, ensureL, ctMag, notifPlan, mkOthers, mkFlush, MK, MKP, asleep, firmById, NET, sessClaim, netSet, onUser, planTimes, estRoute, loadMin, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = null; listenBz(); listenAuc(); }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
 registerCustom(null);
 if (FB) { au.mode = 'wait'; renderAuth(); firebase.auth().onAuthStateChanged(onUser); listenPlaces(); listenBld(); listenOrders(); listenOffers(); listenTime(); listenAuc(); listenBz(); }
 else renderAuth();
