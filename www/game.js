@@ -1354,6 +1354,7 @@ function brUrl() {
   const s = brCur(); if (s === 'home') return 'xyx://start'; if (s === 'err') return ui.brErr;
   const o = brSite(s), c = ui[o.k] || 'all', cat = o.cats.find(x => x[0] === c), q = ui[o.q];
   if (!(S.brAcc || {})[s]) return o.host + '/rejestracja';
+  if (!lgOn(s)) return o.host + '/logowanie';
   return o.host + (c !== 'all' && cat ? '/' + slug(cat[1]) : '') + (q ? '?q=' + String(q).trim().replace(/\s+/g, '+') : '');
 }
 const brState = () => { const s = brCur(); return { s, c: BR_K.includes(s) ? ui[brSite(s).k] || 'all' : null, err: ui.brErr || null }; };
@@ -1419,7 +1420,9 @@ function brSkel(s) { // szkielet strony w trakcie wczytywania
 function brHomePage() { // xyx://start
   const nBz = BZ.length + AUC.length + aiUsed().length, nKt = ktAi().length + KT.filter(x => x.st === 'open').length, nPr = drvPool(S).length + PR.length;
   const apps = (S.jobs || []).filter(a => a.st === 'on').reduce((a, j) => a + (j.apps || []).length, 0), cts = (S.ct || []).filter(c => c.st === 'on').length;
-  const tile = (k, d, n, x) => `<button class="brTile" data-a="brTab" data-v="${k}"><span class="brTi">${brSite(k).ic}</span><span class="grow"><b>${brSite(k).host}</b><small>${d}</small><small class="pos">${n}${x ? ` · ${x}` : ''}</small></span></button>`;
+  const tile = (k, d, n, x) => { const a = (S.brAcc || {})[k], on = a && lgOn(k);
+    return `<div class="brTile"><button class="brTileM" data-a="brTab" data-v="${k}"><span class="brTi">${brSite(k).ic}</span><span class="grow"><b>${brSite(k).host}</b><small>${d}</small><small class="pos">${n}${x ? ` · ${x}` : ''}</small></span></button>
+      <div class="brAccL"><span>${!a ? '👤 bez konta' : on ? `🟢 zalogowano: ${esc(a.mail || '')}` : '⚪ wylogowano'}</span>${on ? `<button class="lnk" data-a="lgOut" data-v="${k}">Wyloguj</button>` : ''}</div></div>`; };
   return `<div class="brHome"><div class="brHL">xyx<span>://start</span></div><div class="mut small" style="margin:-4px 0 14px">Strony w sieci XyxWord. Wpisz adres albo szukaj w pasku u góry.</div>
     ${tile('bz', 'Pojazdy, działki, komis i licytacje komornicze', `${nBz.toLocaleString('pl-PL')} ${pl(nBz, 'ogłoszenie', 'ogłoszenia', 'ogłoszeń')}`, '')}
     ${tile('kt', 'Kontrakty od firm i od graczy', `${nKt.toLocaleString('pl-PL')} ${pl(nKt, 'kontrakt', 'kontrakty', 'kontraktów')}`, cts ? `Twoich przyjętych: ${cts}` : '')}
@@ -1467,9 +1470,48 @@ function accGo(k) {
   if (RM) { done(); return; }
   ui.accRun = { k, mail: mail.trim(), t0: Date.now() }; clearTimeout(ui.accT); ui.accT = setTimeout(done, ACC_MS);
 }
+// ----- logowanie na stronę: e-mail i hasło wpisują się same, gracz klika „Zaloguj” -----
+const lgOn = k => !!((ui.brIn || {})[k] || ((S.brAcc || {})[k] || {}).rem);
+const LG = { st: 450, ce: 55, gap: 300, cp: 85, pn: 12 };
+function lgState(k) {
+  const r = ui.lgRun && ui.lgRun.k === k ? ui.lgRun : (ui.lgRun = { k, t0: Date.now() });
+  const mail = ((S.brAcc || {})[k] || {}).mail || accMail(), el = RM ? 1e9 : Date.now() - r.t0;
+  const e1 = LG.st + mail.length * LG.ce, p0 = e1 + LG.gap, p1 = p0 + LG.pn * LG.cp;
+  const ne = el < LG.st ? 0 : Math.min(mail.length, Math.floor((el - LG.st) / LG.ce) + 1), np = el < p0 ? 0 : Math.min(LG.pn, Math.floor((el - p0) / LG.cp) + 1);
+  return { mail, ne, np, f: el < LG.st ? '' : el < e1 ? 'm' : el < p1 ? 'p' : '', ready: el >= p1 };
+}
+function lgTick() { // wpisywanie bez przerysowania strony
+  if (ui.lgI) return;
+  ui.lgI = setInterval(() => {
+    const r = ui.lgRun, m = $('lgM'), p = $('lgP'), b = $('lgBtn');
+    if (!r || !m || !p || !b || ui.tab !== 'bazar') { clearInterval(ui.lgI); ui.lgI = null; return; }
+    const x = lgState(r.k);
+    m.querySelector('.tx').textContent = x.mail.slice(0, x.ne); p.querySelector('.tx').textContent = '•'.repeat(x.np);
+    m.classList.toggle('on', x.f === 'm'); p.classList.toggle('on', x.f === 'p');
+    if (x.ready) { if (!(ui.lgGo && ui.lgGo.k === r.k)) { b.disabled = false; b.classList.add('ready'); } clearInterval(ui.lgI); ui.lgI = null; }
+  }, 30);
+}
+function lgPage(k) {
+  const o = brSite(k), x = lgState(k), go = ui.lgGo && ui.lgGo.k === k;
+  if (!x.ready) setTimeout(lgTick, 0);
+  return `<div class="acc"><div class="accLogo">${o.host.split('.')[0]}<span>.xyx</span></div><div class="accCard lg">
+    <h2>Zaloguj się</h2><p class="mut">Witaj ponownie w ${o.host}</p>
+    <label class="f">E-mail</label><div class="lgF ${x.f === 'm' ? 'on' : ''}" id="lgM"><span class="tx">${esc(x.mail.slice(0, x.ne))}</span><i class="caret"></i></div>
+    <label class="f">Hasło</label><div class="lgF pw ${x.f === 'p' ? 'on' : ''}" id="lgP"><span class="tx">${'•'.repeat(x.np)}</span><i class="caret"></i></div>
+    <div class="lgRow"><label class="accTos"><input type="checkbox" id="lgRem" ${ui.lgRem ? 'checked' : ''}><span>Zapamiętaj mnie</span></label><span class="mut small">Nie pamiętasz hasła?</span></div>
+    <button class="btn p accGo lgBtn ${x.ready && !go ? 'ready' : ''}" id="lgBtn" data-a="lgGo" data-v="${k}" ${x.ready && !go ? '' : 'disabled'}>${go ? '<b class="brSpin"></b>Logowanie…' : 'Zaloguj'}</button>
+    <div class="mut small" style="text-align:center;margin-top:10px">Zalogujesz się raz na każde uruchomienie gry — chyba że zaznaczysz „Zapamiętaj mnie”.</div></div></div>`;
+}
+function lgGo(k) {
+  if (ui.lgGo || !lgState(k).ready) return;
+  const rem = !!($('lgRem') || {}).checked; ui.lgRem = rem; ui.lgGo = { k, t0: Date.now() };
+  clearTimeout(ui.lgT);
+  ui.lgT = setTimeout(() => { (ui.brIn = ui.brIn || {})[k] = 1; if (rem && S.brAcc && S.brAcc[k]) S.brAcc[k].rem = 1; ui.lgGo = null; ui.lgRun = null; toast(`Zalogowano na ${brSite(k).host}`); brLoad(550); save(); if (ui.tab === 'bazar') render(true); }, RM ? 0 : 950);
+}
+function lgOut(k) { if (ui.brIn) delete ui.brIn[k]; if (S.brAcc && S.brAcc[k]) delete S.brAcc[k].rem; ui.lgRun = null; toast(`Wylogowano z ${brSite(k).host}`); }
 function vBazar() {
   const cur = brCur(), fresh = !ui.brL && ui.brDone && Date.now() - ui.brDone < 500;
-  const page = ui.brL ? brSkel(cur) : BR_K.includes(cur) && !(S.brAcc || {})[cur] ? accPage(cur) : cur === 'home' ? brHomePage() : cur === 'err' ? brErrPage() : cur === 'kt' ? vKontraktySite() : cur === 'pr' ? vPracaSite() : vBazar0();
+  const page = ui.brL ? brSkel(cur) : BR_K.includes(cur) && !(S.brAcc || {})[cur] ? accPage(cur) : BR_K.includes(cur) && !lgOn(cur) ? lgPage(cur) : cur === 'home' ? brHomePage() : cur === 'err' ? brErrPage() : cur === 'kt' ? vKontraktySite() : cur === 'pr' ? vPracaSite() : vBazar0();
   return `<div class="bz brw">${brChrome()}<div class="brPage ${fresh ? 'in' : ''}">${page}</div></div>`;
 }
 function brBack() { if (!(ui.bhi > 0)) return false; ui.bhi--; $('modal').hidden = true; brApply(ui.bh[ui.bhi]); brLoad(320); $('view').scrollTop = 0; return true; }
@@ -2618,6 +2660,7 @@ document.addEventListener('input', e => {
   if (t.dataset.in === 'lpA') { const l = (S.loans || []).find(x => x.id == t.dataset.id); if (l) { const v = +t.value; ui.lpv = v; t.style.setProperty('--p', (+t.max ? v / +t.max * 100 : 0) + '%');
     const a = $('lpV'), b = $('lpInfo'), g = document.querySelector(`[data-a=lpGo][data-id="${l.id}"]`); if (a) a.textContent = mL(v, l.lid); if (b) b.textContent = lpInfo(l, v); if (g) g.disabled = v < 1; } }
   if (t.id === 'accMail') ui.accMailV = t.value;
+  if (t.id === 'lgRem') ui.lgRem = t.checked;
   if (t.dataset.pq !== undefined) { ui.prQ = t.value; { const ub = document.querySelector('[data-url]'); if (ub && document.activeElement !== ub) ub.value = brUrl(); } const r = $('prRes'), n = $('prCnt'); if (r) { const it = prList(); r.innerHTML = it.slice(0, 40).map(prRow).join('') || '<div class="bzEmpty"><b>Nikt nie pasuje</b></div>'; if (n) n.textContent = prCntTxt(it.length); } }
   if (t.dataset.kq !== undefined) { ui.ktQ = t.value; { const ub = document.querySelector('[data-url]'); if (ub && document.activeElement !== ub) ub.value = brUrl(); } const r = $('ktRes'), n = $('ktCnt'); if (r) { const it = ktList(); r.innerHTML = it.slice(0, 40).map(ktRow).join('') || '<div class="bzEmpty"><b>Nic nie pasuje</b></div>'; if (n) n.textContent = ktCntTxt(it.length); } }
   if (t.dataset.bq !== undefined) { ui.bzQ = t.value; { const ub = document.querySelector('[data-url]'); if (ub && document.activeElement !== ub) ub.value = brUrl(); } const r = $('bzRes'), n = $('bzCnt'); if (r) { const it = bzList(); r.innerHTML = bzGrid(it); if (n) n.textContent = bzCntTxt(it.length); } }
@@ -4530,6 +4573,8 @@ function act(a, d) {
     case 'bzSite': case 'brTab': { const k = BR_K.includes(d.v) ? d.v : 'bz'; if (brCur() === k) { $('view').scrollTop = 0; break; } brNav({ s: k, c: ui[brSite(k).k] || 'all', err: null }, 600); break; }
     case 'brBack': brBack(); break;
     case 'accGo': accGo(d.v); break;
+    case 'lgGo': lgGo(d.v); break;
+    case 'lgOut': lgOut(d.v); break;
     case 'brFwd': if (ui.bh && ui.bhi < ui.bh.length - 1) { ui.bhi++; brApply(ui.bh[ui.bhi]); brLoad(320); $('view').scrollTop = 0; } break;
     case 'brReload': ui.poolK = null; ui.ktAiK = null; brLoad(650); break;
     case 'brStop': clearTimeout(ui.brT); ui.brL = null; ui.brDone = Date.now(); break;
