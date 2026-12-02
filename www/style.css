@@ -740,8 +740,9 @@ details.vgrp summary small{font-size:12.5px;color:var(--mut)}
 .seg3.q4{grid-template-columns:repeat(4,1fr)}
 
 /* kontrakty.xyx */
-.bzSw{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--surf2);border:1px solid var(--line);border-radius:13px;padding:3px;margin:0 0 12px}
-.bzSw button{border:0;background:none;min-height:38px;border-radius:10px;font-weight:800;font-size:14px;color:var(--mut)}
+.bzSw{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:var(--surf2);border:1px solid var(--line);border-radius:13px;padding:3px;margin:0 0 12px}
+.bzSw button{border:0;background:none;min-height:40px;border-radius:10px;font-weight:800;font-size:13.5px;color:var(--mut);white-space:nowrap;padding:0 4px}
+.bzSw button small{font-weight:600;opacity:.7}
 .bzSw button.on{background:var(--surf);color:var(--ink);box-shadow:0 1px 4px rgba(0,0,0,.2)}
 .ktL{display:flex;flex-direction:column;gap:8px}
 .ktC{display:flex;align-items:center;gap:10px;background:var(--surf);border:1px solid var(--line);border-radius:14px;padding:10px 12px;cursor:pointer}
@@ -758,3 +759,43 @@ details.vgrp summary small{font-size:12.5px;color:var(--mut)}
 .ktHero small{display:block;color:var(--mut);font-size:13px}
 .ktNew select,.ktNew input{width:100%}
 .ktU{font:600 12px Barlow,sans-serif;color:var(--mut)}
+
+/* kierowcy: Transport › Kierowcy, praca.xyx */
+.seg3.q2{grid-template-columns:1fr 1fr}
+.fstat div.bad b{color:var(--bad)}
+.kat{display:inline-block;font:800 11px/1 Barlow,sans-serif;padding:3px 6px;border-radius:6px;background:var(--surf2);color:var(--ink);border:1px solid var(--line);vertical-align:1px}
+.kat.k1{background:var(--sec-soft);border-color:var(--sec)}
+.kat.k2{background:rgba(255,178,62,.16);border-color:rgba(255,178,62,.45)}
+.drvV{background:var(--surf);border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin:0 0 8px}
+.drvV.none{border-color:var(--bad)}
+.drvV .vi{font-size:24px;margin-right:10px}
+.drvV b{font-size:15px}
+.drvV small{display:block;font-size:12px;color:var(--mut)}
+.drvSl{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
+.drvSl .sl{min-height:48px;border-radius:11px;border:1px solid var(--line);background:var(--surf2);color:var(--ink);text-align:left;padding:6px 9px;display:flex;flex-direction:column;justify-content:center}
+.drvSl .sl b{font-size:13.5px}
+.drvSl .sl small{font-size:11.5px;margin:0}
+.drvSl .sl.d0{border-left:4px solid var(--ok)}
+.drvSl .sl.d1{border-left:4px solid var(--sec)}
+.drvSl .sl.add{border-style:dashed;color:var(--acc);font-weight:800;font-size:13px;align-items:center}
+.h24{display:grid;grid-template-columns:repeat(24,1fr);gap:2px;margin-top:8px}
+.h24 i{height:8px;border-radius:2px;background:var(--surf2)}
+.h24 i.d0{background:var(--ok)}
+.h24 i.d1{background:var(--sec)}
+.h24 i.now{box-shadow:0 0 0 1.5px var(--ink)}
+.h24l{display:flex;justify-content:space-between;font-size:10px;color:var(--mut);margin-top:2px}
+.drvRow{display:flex;align-items:center;gap:10px;padding:8px 10px;margin:0 0 6px;background:var(--surf);border:1px solid var(--line);border-radius:12px}
+.drvRow .av,.prC .av,.cvHero .av{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-weight:800;background:var(--sec-soft);color:var(--ink);flex:none}
+.drvRow small{display:block;font-size:12px;color:var(--mut)}
+.drvRow .grow{cursor:pointer}
+.drvRow.card{margin:0 0 6px}
+.prC .av{width:44px;height:44px;font-size:18px}
+.prC .av.pl,.cvHero .av.pl{background:rgba(176,124,255,.25)}
+.prC small .kat{margin-left:2px}
+.cvHero{display:flex;align-items:center;gap:12px;background:var(--surf2);border-radius:14px;padding:14px;margin:10px 0}
+.cvHero .av{width:56px;height:56px;font-size:24px}
+.cvHero b{font:800 22px BarlowC,Barlow,sans-serif}
+.cvHero small{display:block;color:var(--mut);font-size:13px}
+.cvS select,.cvS input,.jbS select,.jbS input{width:100%}
+.jobC{margin:0 0 8px}
+.bzEmpty span.mut{display:block;margin:4px 0 8px}

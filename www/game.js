@@ -1237,6 +1237,7 @@ function bzRefresh() {
   const m = $('modal'); if (ui.bzOpen && m && !m.hidden && m.querySelector('.bzDet')) bzOpen(ui.bzOpen.id, ui.bzOpen.s);
   if (ui.tab !== 'bazar') return;
   const ae = document.activeElement;
+  if (ae && ae.dataset && (ae.dataset.pq !== undefined || ae.dataset.kq !== undefined)) return; // nie przerywaj pisania
   if (ae && ae.dataset && ae.dataset.bq !== undefined) { const r = $('bzRes'), n = $('bzCnt'); if (r) { const it = bzList(); r.innerHTML = bzGrid(it); if (n) n.textContent = bzCntTxt(it.length); } }
   else render(false);
 }
@@ -1344,8 +1345,10 @@ function bzCard(x) {
 }
 const bzGrid = it => it.length ? it.slice(0, 60).map(bzCard).join('') : `<div class="bzEmpty"><b>${ui.bzQ ? 'Nic nie pasuje do wyszukiwania' : (ui.bzC || 'all') === 'moje' ? 'Nie masz wystawionych ogłoszeń' : 'Brak ogłoszeń w tej kategorii'}</b><span>${(ui.bzC || 'all') === 'moje' ? 'Wystaw pojazd albo działkę — kupi ją inny gracz.' : 'Zajrzyj później albo dodaj własne ogłoszenie.'}</span>${['kom', 'ai'].includes(ui.bzC) || !USER || !DB ? '' : '<button class="btn p s" data-a="bzNew">Dodaj ogłoszenie</button>'}</div>`;
 function vBazar() {
-  const sw = `<div class="bzSw"><button class="${ui.bzSite !== 'kt' ? 'on' : ''}" data-a="bzSite" data-v="bz">🏷️ bazar.xyx</button><button class="${ui.bzSite === 'kt' ? 'on' : ''}" data-a="bzSite" data-v="kt">📄 kontrakty.xyx</button></div>`;
-  if (ui.bzSite === 'kt') return `<div class="bz">${sw}${vKontraktySite()}</div>`;
+  const site = ['kt', 'pr'].includes(ui.bzSite) ? ui.bzSite : 'bz';
+  const sw = `<div class="bzSw">${[['bz', '🏷️', 'bazar'], ['kt', '📄', 'kontrakty'], ['pr', '👷', 'praca']].map(([k, i, n]) => `<button class="${site === k ? 'on' : ''}" data-a="bzSite" data-v="${k}">${i} ${n}<small>.xyx</small></button>`).join('')}</div>`;
+  if (site === 'kt') return `<div class="bz">${sw}${vKontraktySite()}</div>`;
+  if (site === 'pr') return `<div class="bz">${sw}${vPracaSite()}</div>`;
   return vBazar0().replace('<div class="bz">', `<div class="bz">${sw}`);
 }
 function vBazar0() {
@@ -1881,14 +1884,14 @@ function drvF(s, u) { // wpływ kierowcy na czas i paliwo: doświadczenie pomaga
 }
 const mIc = m => m >= 70 ? '😊' : m >= 50 ? '🙂' : m >= 30 ? '😐' : '😠';
 function drvWait(s, u) {
-  const ds = drvsOf(s, u); if (!ds.length) return 'brak kierowcy — zatrudnij go (👤 Kierowcy)';
+  const ds = drvsOf(s, u); if (!ds.length) return 'brak kierowcy — przypisz go (Transport › Kierowcy)';
   const h = clockH(s); let best = 24;
   for (const d of ds) { const a = (d.sh[0] - h + 24) % 24; if (a < best) best = a; }
   return `czeka na zmianę kierowcy (za ${durTxt(best * HOUR)})`;
 }
 function drvHourly(s) { // co godzinę: płace za zmianę, doświadczenie, morale
   const h = clockH(s); let pay = {};
-  s.drv = (s.drv || []).filter(d => { if (s.veh.some(v => v.id === d.vid)) return true; addNews(s, `👤 ${d.n} zwolniony — jego pojazdu nie ma już w firmie`); return false; });
+  for (const d of s.drv || []) if (d.vid != null && !s.veh.some(v => v.id === d.vid)) { d.vid = null; addNews(s, `👤 ${d.n} przechodzi do rezerwy — jego pojazdu nie ma już w firmie`); }
   for (const d of s.drv || []) {
     const u = s.veh.find(v => v.id === d.vid);
     if (onSh(d, h)) { const c = curOfCC(d.cc); pay[c] = (pay[c] || 0) + d.w; if (u && u.st !== 'idle') d.x = (d.x || 0) + 1; }
@@ -1898,54 +1901,322 @@ function drvHourly(s) { // co godzinę: płace za zmianę, doświadczenie, moral
 }
 function drvDaily(s) { // co dobę: kto ma dość — odchodzi
   for (const d of [...(s.drv || [])]) { if (d.m >= 30) continue;
-    if (Math.random() < (30 - d.m) / 60) { s.drv = s.drv.filter(x => x !== d); const u = s.veh.find(v => v.id === d.vid);
+    if (Math.random() < (30 - d.m) / 60) { drvRelease(s, d, 'quit'); s.drv = s.drv.filter(x => x !== d); const u = s.veh.find(v => v.id === d.vid);
       addNews(s, `😠 Kierowca ${d.n} odszedł z pracy (morale ${Math.round(d.m)}%)${u ? ` — ${uName(u, false)} ${drvsOf(s, u).length ? 'ma jeszcze drugiego kierowcę' : 'stoi bez kierowcy'}` : ''}`); } }
 }
-function drvCands(s, cc) { // kandydaci do pracy w kraju (nowi co 12 h gry)
-  const sl = Math.floor(gNow() / (12 * HOUR)), out = [], sn = SURN[cc] || SURN._, fn = FN[cc] || FN._;
-  for (let i = 0; i < 6; i++) { const id = `c${cc}${sl}-${i}`; if ((s.hired || {})[id]) continue;
-    const r = n => hashS(id + n) % 10000 / 10000, x = Math.round(Math.pow(r(1), 1.6) * 22 * YR_H), d = { id, n: `${fn[Math.floor(r(2) * fn.length)]} ${sn[Math.floor(r(3) * sn.length)]}`, cc, x, m: 70 };
-    d.ask = Math.max(minW(cc), drvExp(d) * (.95 + r(4) * .2)); out.push(d); }
-  return out;
+const KAT = { B: 0, C: 1, CE: 2 }, VKAT = { van: 'B', truck: 'C', tir: 'CE' }, KATN = k => k === 'CE' ? 'C+E' : k;
+const katOf = d => d.kat || 'CE'; // kierowcy sprzed v0.58 — wszystkie kategorie
+const katOk = (d, u) => !u || KAT[katOf(d)] >= KAT[VKAT[u.k] || 'B'];
+const katTxt = d => ['B', 'C', 'C+E'].slice(0, KAT[katOf(d)] + 1).join(', ');
+const katB = d => `<span class="kat k${KAT[katOf(d)]}">${KATN(katOf(d))}</span>`;
+const hName = (f, s) => /a$/.test(f) && /(ski|cki|dzki)$/.test(s) ? `${f} ${s.slice(0, -1)}a` : `${f} ${s}`; // Anna Kowalska
+const shortN = n => { const p = String(n).split(' '); return p.length > 1 ? `${p[0]} ${p[1].slice(0, 1)}.` : n; };
+const shTxt = sh => `${hhmm(sh[0])}–${sh[1] ? hhmm(sh[1]) : '24:00'}`;
+const yrTxt = d => `${drvYrs(d).toFixed(1).replace('.', ',')} roku`;
+const drvFree = s => (s.drv || []).filter(d => d.vid == null);
+const drvLid = d => { const u = S.veh.find(v => v.id === d.vid); return u && LOC[u.home] ? u.home : d.lid && LOC[d.lid] ? d.lid : S.hl; };
+const askIn = (c, cc) => cc === c.cc ? c.ask : Math.max(minW(cc), drvExp({ ...c, cc }) * (c.ask / Math.max(1e-9, drvExp(c)))); // oczekiwania w innym kraju
+const PREVF = { PL: ['Trans', 'Logistyka', 'Spedycja', 'Transport'], DE: ['Spedition', 'Logistik', 'Transporte'], AT: ['Spedition', 'Logistik'], CH: ['Logistik', 'Transporte'], _: ['Logistics', 'Cargo', 'Transport'] };
+function drvPool(s) { // kandydaci AI w krajach, w których działasz — 18 na kraj, nowi co 12 h gry
+  const sl = Math.floor(gNow() / (12 * HOUR)), own = Object.keys(s.L).length ? Object.keys(s.L) : [s.hl], key = sl + '|' + own.join(',');
+  if (ui.poolK !== key) {
+    const byCC = {}, out = [];
+    for (const id of own) for (const t of [id, ...vehDests(id).slice(0, 30)]) { const L = LOC[t]; if (L && L.cc) (byCC[L.cc] = byCC[L.cc] || new Set()).add(t); }
+    for (const cc in byCC) {
+      const towns = [...byCC[cc]].sort(), sn = SURN[cc] || SURN._, fn = FN[cc] || FN._, pv = PREVF[cc] || PREVF._;
+      for (let i = 0; i < 18; i++) {
+        const id = `c${cc}${sl}-${i}`, r = n => hashS(id + n) % 10000 / 10000;
+        const x = Math.round(Math.pow(r(1), 1.6) * 22 * YR_H), y = x / YR_H, kr = r(5) * .7 + Math.min(1, y / 12) * .5;
+        const d = { id, src: 'ai', n: hName(fn[Math.floor(r(2) * fn.length)], sn[Math.floor(r(3) * sn.length)]), cc, x, m: 70, lid: towns[Math.floor(r(6) * towns.length)],
+          age: Math.round(20 + y + r(7) * 14), kat: kr > .75 ? 'CE' : kr > .4 ? 'C' : 'B', prev: y < .5 ? '' : `${sn[Math.floor(r(8) * sn.length)]} ${pv[Math.floor(r(9) * pv.length)]}`, t: sl * 12 * HOUR };
+        d.ask = Math.max(minW(cc), drvExp(d) * (.95 + r(4) * .2)); out.push(d);
+      }
+    }
+    ui.poolK = key; ui.poolV = out;
+  }
+  return ui.poolV.filter(c => !(s.hired || {})[c.id]);
 }
-function drvHire(s, u, c) {
-  const d = { id: s.nid++, n: c.n, cc: c.cc, x: c.x, w: Math.max(minW(c.cc), c.ask), m: 72, vid: u.id, t0: s.clock, sh: drvsOf(s, u).length ? [14, 22] : [6, 14] };
-  (s.drv = s.drv || []).push(d); (s.hired = s.hired || {})[c.id] = Math.floor(gNow() / (12 * HOUR));
-  for (const k in s.hired) if (s.hired[k] < Math.floor(gNow() / (12 * HOUR)) - 2) delete s.hired[k];
+const drvCands = (s, cc) => drvPool(s).filter(c => c.cc === cc).slice(0, 6);
+function drvHire(s, u, c, o = {}) { // u — pojazd albo null (rezerwa); o: { w, sh }
+  const cc = u && LOC[u.home] ? LOC[u.home].cc : c.cc, ask = askIn(c, cc), w = Math.max(minW(cc), o.w ?? ask);
+  const d = { id: s.nid++, n: c.n, cc, x: c.x || 0, kat: c.kat || 'CE', age: c.age || 30, lid: c.lid, w, m: w >= ask * .99 ? 72 : 62, vid: u ? u.id : null, t0: s.clock,
+    sh: o.sh ? [...o.sh] : u && drvsOf(s, u).length ? [14, 22] : [6, 14] };
+  (s.drv = s.drv || []).push(d);
+  if (/^c/.test(c.id)) { const sl = Math.floor(gNow() / (12 * HOUR)); (s.hired = s.hired || {})[c.id] = sl; for (const k in s.hired) if (s.hired[k] < sl - 2) delete s.hired[k]; }
   return d;
 }
-function drvSheet(vid) { // kierowcy pojazdu: płace, zmiany, morale; zatrudnianie
+function hiredNews(d, u) {
+  addNews(S, `👤 Zatrudniono: ${d.n} (kat. ${katTxt(d)}) — ${u ? uName(u, false) : 'rezerwa'}, ${mL(d.w, drvLid(d))}/h, zmiana ${shTxt(d.sh)}`);
+  toast(`Zatrudniono: ${d.n}${u ? ` → ${uName(u, false)}` : ' (rezerwa)'}`);
+}
+function drvAssign(s, d, u) { // przypisanie do pojazdu (u = null → rezerwa); zwraca błąd albo ''
+  if (u) {
+    if (!katOk(d, u)) return `${d.n} nie ma prawa jazdy kat. ${KATN(VKAT[u.k])}`;
+    if (d.vid !== u.id && drvsOf(s, u).length >= DRV_MAX) return `${uName(u, false)} ma już ${DRV_MAX} kierowców`;
+  }
+  d.vid = u ? u.id : null;
+  if (u && LOC[u.home] && LOC[u.home].cc !== d.cc) { const q = d.w / Math.max(1e-9, drvExp(d)); d.cc = LOC[u.home].cc; d.w = Math.max(minW(d.cc), drvExp(d) * q); } // praca w innym kraju — płaca wg tamtejszych stawek
+  if (u && u.st === 'idle' && u.r) routeNext(s, u, false);
+  return '';
+}
+function drvAutoAssign(s) { // rezerwa → pojazdy bez kierowcy (najpierw najbliżej)
+  let n = 0;
+  for (const u of [...s.veh].sort((a, b) => KAT[VKAT[b.k] || 'B'] - KAT[VKAT[a.k] || 'B'])) { if (drvsOf(s, u).length) continue; // najpierw TIR-y, żeby kat. C+E nie poszła do dostawczaków
+    const d = drvFree(s).filter(d => katOk(d, u)).sort((a, b) => (KAT[katOf(a)] - KAT[katOf(b)]) || km(drvLid(a), u.home) - km(drvLid(b), u.home))[0];
+    if (d && !drvAssign(s, d, u)) n++; }
+  return n;
+}
+function drvRelease(s, d, why) { // zwolniony / odszedł → rynek pracy (praca.xyx) dla innych graczy
+  if (!DB || !USER) return;
+  DB.collection('kierowcy').add({ uid: USER.uid, firm: clean(s.name), n: d.n, cc: d.cc, x: Math.round(d.x || 0), kat: katOf(d), age: d.age || 30, lid: drvLid(d),
+    ask: Math.round(drvExp(d) * (why === 'quit' ? 1.12 : 1.03) * 1e4) / 1e4, why, ts: Date.now(), tg: s.clock }).catch(() => {});
+}
+// ----- kierowcy innych graczy (Firestore kierowcy/{id}): kto zwolniony albo odszedł, ten szuka pracy -----
+let PR = [];
+const PR_TTL = 7 * 864e5;
+function listenPr() { if (!DB || ui.prUnsub) return; ui.prUnsub = 1; ui.prUnsub = DB.collection('kierowcy').onSnapshot(sn => { const now = Date.now(); PR = sn.docs.map(d => ({ id: d.id, ...d.data() }));
+  if (USER) for (const x of PR) if (x.uid === USER.uid && now - (x.ts || 0) > PR_TTL) DB.collection('kierowcy').doc(x.id).delete().catch(() => {});
+  PR = PR.filter(x => now - (x.ts || 0) <= PR_TTL && x.n && LOC[x.lid] && x.cc); bzRefresh(); }, () => {}); }
+const prCand = x => ({ id: 'p:' + x.id, doc: x.id, src: 'pl', n: x.n, cc: x.cc, x: x.x || 0, m: 70, kat: x.kat || 'B', age: x.age || 30, lid: x.lid, ask: Math.max(minW(x.cc), x.ask || 0), prev: x.firm || '?', why: x.why, t: x.tg || 0 });
+function prHire(c, u, o) {
+  if (!DB || !USER) return; const ref = DB.collection('kierowcy').doc(c.doc);
+  DB.runTransaction(tx => tx.get(ref).then(d => { if (!d.exists) return null; tx.delete(ref); return d.data(); }))
+    .then(v => { if (!v) { toast('Ktoś już zatrudnił tę osobę'); $('modal').hidden = true; return; } const nd = drvHire(S, u, prCand({ id: c.doc, ...v }), o); hiredNews(nd, u); $('modal').hidden = true; save(); render(true); })
+    .catch(() => toast('Nie udało się zatrudnić (sprawdź reguły Firestore)'));
+}
+// ----- ogłoszenia o pracę (S.jobs): kandydaci zgłaszają się sami, tym chętniej, im lepsza płaca -----
+const JOB_FEE = 25; // $ za dobę ogłoszenia
+const jobTitle = a => `Kierowca kat. ${KATN(a.kat)} — ${LOC[a.lid] ? LOC[a.lid].n : '?'}`;
+function jobP(a) { // szansa na zgłoszenie w godzinie
+  const q = a.w / minW(a.cc), len = shLen(a.sh), maxY = Math.max(0, (q * 1.08 - 1) / .04);
+  let p = clamp(.12 + (q - 1) * .9, .04, .85) * (len > 8 ? Math.max(.25, 1 - (len - 8) * .15) : 1) * [1, .8, .6][KAT[a.kat]];
+  if ((a.minY || 0) > maxY) p *= .15;
+  return { p, maxY };
+}
+function jobsHourly(s) {
+  for (const a of s.jobs || []) { if (a.st !== 'on') continue;
+    if (s.clock >= a.until || a.got >= a.n) { a.st = 'end'; addNews(s, `📋 Ogłoszenie „${jobTitle(a)}” zakończone — zatrudniono ${a.got}/${a.n}`); continue; }
+    if ((a.apps = a.apps || []).length >= 10) continue;
+    const { p, maxY } = jobP(a); if (Math.random() >= p) continue;
+    const R = arr => arr[Math.floor(Math.random() * arr.length)], sn = SURN[a.cc] || SURN._, fn = FN[a.cc] || FN._, y = Math.min(25, (a.minY || 0) + Math.random() * Math.max(.5, maxY - (a.minY || 0)));
+    const c = { id: 'a' + s.nid++, src: 'app', job: a.id, n: hName(R(fn), R(sn)), cc: a.cc, x: Math.round(y * YR_H), m: 70, lid: a.lid, age: Math.round(20 + y + Math.random() * 14),
+      kat: a.kat !== 'CE' && Math.random() < y / 15 ? (a.kat === 'B' ? 'C' : 'CE') : a.kat, prev: y < .5 ? '' : `${R(sn)} ${R(PREVF[a.cc] || PREVF._)}`, t: s.clock };
+    c.ask = Math.max(minW(a.cc), drvExp(c) * (.95 + Math.random() * .1));
+    a.apps.push(c); addNews(s, `📨 Zgłoszenie do pracy: ${c.n} (${drvLvl(c)}, kat. ${katTxt(c)}) — „${jobTitle(a)}”`);
+  }
+  s.jobs = (s.jobs || []).filter(a => a.st === 'on' || s.clock - a.until < 3 * DAY);
+}
+function jobAcc(aid, cid) {
+  const a = (S.jobs || []).find(x => x.id == aid), c = a && (a.apps || []).find(x => x.id === cid); if (!c) return;
+  const u = a.auto ? S.veh.filter(v => !drvsOf(S, v).length && katOk(c, v)).sort((p, q) => KAT[VKAT[q.k] || 'B'] - KAT[VKAT[p.k] || 'B'] || km(p.home, a.lid) - km(q.home, a.lid))[0] || null : null;
+  const nd = drvHire(S, u, c, { w: a.w, sh: a.sh }); a.apps = a.apps.filter(x => x !== c); a.got = (a.got || 0) + 1; hiredNews(nd, u);
+  if (a.got >= a.n) { a.st = 'end'; a.apps = []; addNews(S, `📋 Ogłoszenie „${jobTitle(a)}” zamknięte — komplet: ${a.got}/${a.n}`); }
+}
+// ----- wspólne kawałki UI kierowców -----
+function drvCardHtml(d) { // płaca, zmiana, morale, zwolnienie
+  const lid = drvLid(d), cur = curOfCC(d.cc), mw = minW(d.cc), ex = drvExp(d), len = shLen(d.sh), why = drvWhy(d), t = drvTarget(d);
+  return `<div class="drvC"><div class="row"><span class="av">${esc(d.n.slice(0, 1))}</span><span class="grow"><b>${esc(d.n)}</b><small>${drvLvl(d)} · ${yrTxt(d)} doświadczenia · ${katB(d)}</small></span><span class="mor ${d.m < 30 ? 'bad' : d.m < 50 ? 'mid' : ''}">${mIc(d.m)} ${Math.round(d.m)}%</span></div>
+    <div class="mbar"><i style="width:${d.m}%"></i><b style="left:${t}%" title="dąży do"></b></div>
+    <div class="mut small">${why.length ? why.join(' · ') : 'zadowolony'}${Math.abs(t - d.m) > 3 ? ` — morale ${t > d.m ? 'rośnie' : 'spada'} do ${Math.round(t)}%` : ''}${d.m < 30 ? ' · <span class="neg">może odejść!</span>' : ''}</div>
+    <label class="f">Płaca (${cur}/h)</label>
+    <div class="row" style="gap:8px"><input type="number" inputmode="decimal" step="0.1" min="${(mw * rate(cur)).toFixed(2)}" value="${(d.w * rate(cur)).toFixed(2)}" data-in="drvW" data-id="${d.id}" style="flex:1"><span class="mut small">oczekuje ${mL(ex, lid)}</span></div>
+    <div class="chips">${[['minimalna', mw], ['oczekiwana', ex], ['+10%', ex * 1.1]].map(([n, v]) => `<button data-a="drvWset" data-id="${d.id}" data-v="${v}">${n} · ${mL(v, lid)}</button>`).join('')}</div>
+    <label class="f">Zmiana</label>
+    <div class="row" style="gap:6px"><select data-in="drvH0" data-id="${d.id}">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === d.sh[0] ? 'selected' : ''}>${hhmm(h)}</option>`).join('')}</select><span class="mut">–</span>
+      <select data-in="drvH1" data-id="${d.id}">${Array.from({ length: 24 }, (_, h) => h + 1).map(h => `<option value="${h % 24}" ${h % 24 === d.sh[1] ? 'selected' : ''}>${h === 24 ? '24:00' : hhmm(h)}</option>`).join('')}</select>
+      <span class="grow mut small" style="text-align:right">${len} h${len > 8 ? ' <span class="neg">· ponad 8 h — morale spada</span>' : ''}</span></div>
+    <div class="row" style="margin-top:8px;gap:6px"><span class="grow mut small">Koszt: ${mL(d.w * len, lid)} na dobę</span>${d.vid != null ? `<button class="btn s" data-a="drvSet" data-id="${d.id}" data-v="">Do rezerwy</button>` : ''}<button class="btn s" data-a="drvFire" data-id="${d.id}">${ui.drvFire === d.id ? 'Na pewno zwolnić?' : 'Zwolnij'}</button></div></div>`;
+}
+function keepScroll(m, cls) { const sh0 = !m.hidden && m.querySelector('.' + cls), y0 = sh0 ? sh0.scrollTop : 0; m.hidden = false; requestAnimationFrame(() => { const sh = m.querySelector('.' + cls); if (sh && sh0) sh.scrollTop = y0; }); }
+function drvReopen() { const o = ui.drvSh || {}; if (o.k === 'd') { if ((S.drv || []).some(d => d.id === o.id)) drvOne(o.id); else $('modal').hidden = true; } else if (o.k === 'p') drvPick(o.id); else if (o.k === 'pv') drvOne(o.id); else drvSheet(o.id); }
+function drvSheet(vid) { // kierowcy pojazdu: płace, zmiany, morale; przypisanie z rezerwy, zatrudnianie
   const u = S.veh.find(v => v.id == vid), m = $('modal'); if (!u) { m.hidden = true; return; }
-  ui.drvV = u.id; const ds = drvsOf(S, u), cc = LOC[u.home] ? LOC[u.home].cc : 'PL', lid = u.home, mw = minW(cc), mr = MINW[cc];
-  const sh0 = !m.hidden && m.querySelector('.drvS'), y0 = sh0 ? sh0.scrollTop : 0; m.hidden = false; requestAnimationFrame(() => { const sh = m.querySelector('.drvS'); if (sh && sh0) sh.scrollTop = y0; });
+  ui.drvSh = { k: 'v', id: u.id }; const ds = drvsOf(S, u), cc = LOC[u.home] ? LOC[u.home].cc : 'PL', lid = u.home, mw = minW(cc), mr = MINW[cc];
+  keepScroll(m, 'drvS');
   const cover = ds.length ? (() => { let n = 0; for (let h = 0; h < 24; h++) if (ds.some(d => onSh(d, h + .5))) n++; return n; })() : 0;
+  const res = drvFree(S).filter(d => katOk(d, u)), cands = drvPool(S).filter(c => katOk(c, u)).sort((a, b) => (a.cc !== cc) - (b.cc !== cc) || km(a.lid, lid) - km(b.lid, lid)).slice(0, 6);
   m.innerHTML = `<div class="sheet bzDet drvS"><div class="row"><b class="grow" style="font-size:19px">👤 Kierowcy — ${uName(u, false)}</b><button class="btn s" data-a="close">Zamknij</button></div>
-    <div class="mut small" style="margin:4px 0 10px">Pojazd jeździ tylko, gdy któryś kierowca ma zmianę${ds.length ? ` — teraz ${cover} h na dobę` : ''}. Najwyżej ${DRV_MAX} kierowców. Minimalna stawka (${flag(cc)} ${esc(cName(cc))}): <b>${mL(mw, lid)}/h</b>${mr && mr[2] ? ' (brak ustawowej — wg układów zbiorowych)' : ''}.</div>
-    ${ds.map(d => { const ex = drvExp(d), len = shLen(d.sh), why = drvWhy(d), t = drvTarget(d);
-      return `<div class="drvC"><div class="row"><span class="av">${esc(d.n.slice(0, 1))}</span><span class="grow"><b>${esc(d.n)}</b><small>${drvLvl(d)} · ${drvYrs(d).toFixed(1).replace('.', ',')} roku doświadczenia</small></span><span class="mor ${d.m < 30 ? 'bad' : d.m < 50 ? 'mid' : ''}">${mIc(d.m)} ${Math.round(d.m)}%</span></div>
-        <div class="mbar"><i style="width:${d.m}%"></i><b style="left:${t}%" title="dąży do"></b></div>
-        <div class="mut small">${why.length ? why.join(' · ') : 'zadowolony'}${Math.abs(t - d.m) > 3 ? ` — morale ${t > d.m ? 'rośnie' : 'spada'} do ${Math.round(t)}%` : ''}${d.m < 30 ? ' · <span class="neg">może odejść!</span>' : ''}</div>
-        <label class="f">Płaca (${curOfCC(d.cc)}/h)</label>
-        <div class="row" style="gap:8px"><input type="number" inputmode="decimal" step="0.1" min="${(mw * rate(curOfCC(d.cc))).toFixed(2)}" value="${(d.w * rate(curOfCC(d.cc))).toFixed(2)}" data-in="drvW" data-id="${d.id}" style="flex:1"><span class="mut small">oczekuje ${mL(ex, lid)}</span></div>
-        <div class="chips">${[['min', 'minimalna', mw], ['exp', 'oczekiwana', ex], ['p10', '+10%', ex * 1.1]].map(([k, n, v]) => `<button data-a="drvWset" data-id="${d.id}" data-v="${v}">${n} · ${mL(v, lid)}</button>`).join('')}</div>
-        <label class="f">Zmiana</label>
-        <div class="row" style="gap:6px"><select data-in="drvH0" data-id="${d.id}">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === d.sh[0] ? 'selected' : ''}>${hhmm(h)}</option>`).join('')}</select><span class="mut">–</span>
-          <select data-in="drvH1" data-id="${d.id}">${Array.from({ length: 24 }, (_, h) => h + 1).map(h => `<option value="${h % 24}" ${h % 24 === d.sh[1] ? 'selected' : ''}>${h === 24 ? '24:00' : hhmm(h)}</option>`).join('')}</select>
-          <span class="grow mut small" style="text-align:right">${len} h${len > 8 ? ' <span class="neg">· ponad 8 h — morale spada</span>' : ''}</span></div>
-        <div class="row" style="margin-top:8px"><span class="grow mut small">Koszt: ${mL(d.w * len, lid)} na dobę</span><button class="btn s" data-a="drvFire" data-id="${d.id}">${ui.drvFire === d.id ? 'Na pewno zwolnić?' : 'Zwolnij'}</button></div></div>`; }).join('')}
+    <div class="mut small" style="margin:4px 0 10px">Pojazd jeździ tylko, gdy któryś kierowca ma zmianę${ds.length ? ` — teraz ${cover} h na dobę` : ''}. Najwyżej ${DRV_MAX} kierowców, wymagane prawo jazdy kat. <b>${KATN(VKAT[u.k])}</b>. Minimalna stawka (${flag(cc)} ${esc(cName(cc))}): <b>${mL(mw, lid)}/h</b>${mr && mr[2] ? ' (brak ustawowej — wg układów zbiorowych)' : ''}.</div>
+    ${ds.map(drvCardHtml).join('')}
+    ${ds.length < DRV_MAX && res.length ? `<label class="f" style="margin-top:12px">Przypisz z rezerwy</label>
+      <div class="drvK">${res.map(d => `<button data-a="drvSet" data-id="${d.id}" data-v="${u.id}"><span class="av">${esc(d.n.slice(0, 1))}</span><span class="grow"><b>${esc(d.n)}</b><small>${drvLvl(d)} · kat. ${katTxt(d)} · zmiana ${shTxt(d.sh)} · ${mIc(d.m)} ${Math.round(d.m)}%</small></span><span class="hire">Przypisz</span></button>`).join('')}</div>` : ''}
     ${ds.length < DRV_MAX ? `<label class="f" style="margin-top:12px">Zatrudnij kierowcę${ds.length ? ' na drugą zmianę' : ''}</label>
-      <div class="drvK">${drvCands(S, cc).map(c => `<button data-a="drvHire" data-id="${u.id}" data-v="${c.id}"><span class="av">${esc(c.n.slice(0, 1))}</span><span class="grow"><b>${esc(c.n)}</b><small>${drvLvl(c)} · ${drvYrs(c).toFixed(1).replace('.', ',')} roku · oczekuje ${mL(c.ask, lid)}/h</small></span><span class="hire">Zatrudnij</span></button>`).join('')}</div>
-      <div class="mut small" style="margin-top:4px">Nowi kandydaci co 12 h gry. Bardziej doświadczeni oszczędzają paliwo i jeżdżą szybciej, ale chcą więcej.</div>` : ''}
+      <div class="drvK">${cands.map(c => `<button data-a="drvHire" data-id="${u.id}" data-v="${c.id}"><span class="av">${esc(c.n.slice(0, 1))}</span><span class="grow"><b>${esc(c.n)}</b><small>${drvLvl(c)} · ${yrTxt(c)} · kat. ${katTxt(c)} · ${esc(LOC[c.lid] ? LOC[c.lid].n : '')} · oczekuje ${mL(askIn(c, cc), lid)}/h</small></span><span class="hire">Zatrudnij</span></button>`).join('') || '<div class="mut small">Brak kandydatów z tą kategorią — dodaj ogłoszenie na praca.xyx.</div>'}</div>
+      <button class="btn" style="width:100%;margin-top:8px" data-a="toPraca">🔎 Więcej kandydatów i ogłoszenia — praca.xyx</button>` : ''}
   </div>`;
 }
-function vKadry() { // Firma → Kadry: wszyscy kierowcy
+function drvOne(id) { // jeden kierowca: pojazd, płaca, zmiana
+  const d = (S.drv || []).find(x => x.id == id), m = $('modal'); if (!d) { m.hidden = true; return; }
+  ui.drvSh = { k: 'd', id: d.id }; keepScroll(m, 'drvS');
+  const opts = S.veh.filter(u => u.id === d.vid || (katOk(d, u) && drvsOf(S, u).length < DRV_MAX)).sort((a, b) => km(a.home, drvLid(d)) - km(b.home, drvLid(d)));
+  m.innerHTML = `<div class="sheet bzDet drvS"><div class="row"><b class="grow" style="font-size:19px">👤 ${esc(d.n)}</b><button class="btn s" data-a="close">Zamknij</button></div>
+    <div class="mut small" style="margin:4px 0 10px">${d.age ? `${d.age} ${pl(d.age, 'rok', 'lata', 'lat')} · ` : ''}prawo jazdy kat. ${katTxt(d)}${d.lid && LOC[d.lid] ? ` · mieszka: ${esc(LOC[d.lid].n)}` : ''}</div>
+    <label class="f">Pojazd</label><select data-in="drvV" data-id="${d.id}"><option value="">🪑 Rezerwa (bez pojazdu — płaca za zmianę leci dalej)</option>${opts.map(u => `<option value="${u.id}" ${u.id === d.vid ? 'selected' : ''}>${uIc(u, false)} ${uName(u, false)} (${esc(LOC[u.home] ? LOC[u.home].n : '?')}) · ${drvsOf(S, u).length}/${DRV_MAX}</option>`).join('')}</select>
+    ${S.veh.some(u => !katOk(d, u)) ? `<div class="mut small" style="margin-top:4px">Bez kat. ${KAT[katOf(d)] < 1 ? 'C nie poprowadzi ciężarówek ani TIR-ów' : 'C+E nie poprowadzi TIR-ów'}.</div>` : ''}
+    <div style="margin-top:12px">${drvCardHtml(d)}</div></div>`;
+}
+function drvPick(vid) { // wybór kierowcy do pojazdu
+  const u = S.veh.find(v => v.id == vid), m = $('modal'); if (!u) { m.hidden = true; return; }
+  ui.drvSh = { k: 'p', id: u.id }; keepScroll(m, 'drvS');
+  const all = (S.drv || []).filter(d => d.vid !== u.id), ok = all.filter(d => katOk(d, u)), full = drvsOf(S, u).length >= DRV_MAX;
+  const row = d => { const v = S.veh.find(x => x.id === d.vid);
+    return `<button data-a="drvSet" data-id="${d.id}" data-v="${u.id}" ${full ? 'disabled' : ''}><span class="av">${esc(d.n.slice(0, 1))}</span><span class="grow"><b>${esc(d.n)}</b><small>${drvLvl(d)} · kat. ${katTxt(d)} · ${shTxt(d.sh)} · ${mIc(d.m)} ${Math.round(d.m)}%${v ? ` · teraz: ${uName(v, false)}` : ''}</small></span><span class="hire">${v ? 'Przenieś' : 'Przypisz'}</span></button>`; };
+  const res = ok.filter(d => d.vid == null), oth = ok.filter(d => d.vid != null).sort((a, b) => km(drvLid(a), u.home) - km(drvLid(b), u.home)), no = all.filter(d => !katOk(d, u));
+  m.innerHTML = `<div class="sheet bzDet drvS"><div class="row"><b class="grow" style="font-size:19px">Kierowca do: ${uIc(u, false)} ${uName(u, false)}</b><button class="btn s" data-a="close">Zamknij</button></div>
+    <div class="mut small" style="margin:4px 0 10px">Wymagane prawo jazdy kat. <b>${KATN(VKAT[u.k])}</b> · ${drvsOf(S, u).length}/${DRV_MAX} kierowców${full ? ' — najpierw odepnij jednego' : ''}.</div>
+    ${res.length ? `<label class="f">Rezerwa</label><div class="drvK">${res.map(row).join('')}</div>` : ''}
+    ${oth.length ? `<label class="f" style="margin-top:10px">Z innych pojazdów</label><div class="drvK">${oth.map(row).join('')}</div>` : ''}
+    ${!res.length && !oth.length ? '<div class="bzEmpty"><b>Nie masz wolnych kierowców z tą kategorią</b></div>' : ''}
+    ${no.length ? `<div class="mut small" style="margin-top:8px">Bez wymaganej kategorii: ${no.map(d => esc(d.n)).join(', ')}</div>` : ''}
+    <div class="btns" style="margin-top:12px"><button class="btn p" style="flex:1" data-a="drvEd" data-id="${u.id}">Zatrudnij nowego</button><button class="btn" style="flex:1" data-a="toPraca">praca.xyx</button></div></div>`;
+}
+function drvVRow(u) { // pojazd: 2 miejsca na kierowców + pasek 24 h
+  const ds = drvsOf(S, u), on = drvOn(S, u), hn = Math.floor(clockH(S)) % 24;
+  let cov = 0; const cells = Array.from({ length: 24 }, (_, h) => { const i = ds.findIndex(d => onSh(d, h + .5)); if (i >= 0) cov++; return `<i class="${i < 0 ? '' : 'd' + i}${h === hn ? ' now' : ''}"></i>`; }).join('');
+  return `<div class="drvV ${ds.length ? '' : 'none'}"><div class="row"><span class="vi">${uIc(u, false)}</span><span class="grow"><b>${uName(u, false)}</b><small>kat. ${KATN(VKAT[u.k])} · ${ds.length ? `jeździ ${cov} h na dobę${on ? '' : ' · teraz poza zmianą'}` : '<span class="neg">stoi — brak kierowcy</span>'}</small></span></div>
+    <div class="drvSl">${[0, 1].map(i => { const d = ds[i]; return d ? `<button class="sl d${i}" data-a="drvOne" data-id="${d.id}"><b>${esc(shortN(d.n))}</b><small>${shTxt(d.sh)} · ${mIc(d.m)} ${Math.round(d.m)}%</small></button>` : `<button class="sl add" data-a="drvPick" data-id="${u.id}">+ ${i ? 'Druga zmiana' : 'Przypisz kierowcę'}</button>`; }).join('')}</div>
+    <div class="h24">${cells}</div><div class="h24l"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div></div>`;
+}
+function vDrivers() { // Transport → Kierowcy
+  const ds = S.drv || [], free = drvFree(S), noD = S.veh.filter(u => !drvsOf(S, u).length), cost = ds.reduce((a, d) => a + d.w * shLen(d.sh), 0), am = ds.length ? ds.reduce((a, d) => a + d.m, 0) / ds.length : 0;
+  let h = `<div class="fstat"><div><b>${ds.length}</b><span>kierowców</span></div><div><b>${free.length}</b><span>w rezerwie</span></div><div class="${noD.length ? 'bad' : ''}"><b>${noD.length}</b><span>bez kierowcy</span></div></div>`;
+  h += `<div class="fab"><button class="btn p" data-a="toPraca">🔎 praca.xyx</button>${free.length && noD.some(u => free.some(d => katOk(d, u))) ? '<button class="btn b" data-a="drvAuto">⚡ Przydziel rezerwę</button>' : `<button class="btn b" data-a="jobNew">📋 Ogłoszenie o pracę</button>`}</div>`;
+  h += `<div class="mut small" style="margin:0 2px 10px">Płace ${mH(cost)} na dobę${ds.length ? ` · średnie morale ${mIc(am)} ${Math.round(am)}%` : ''}. Pojazd jedzie tylko w godzinach zmiany przypisanego kierowcy (zielone i niebieskie pola na pasku). Kierowcy w rezerwie też dostają płacę za zmianę.</div>`;
+  const jobsOn = (S.jobs || []).filter(a => a.st === 'on'), apps = jobsOn.reduce((a, j) => a + (j.apps || []).length, 0);
+  if (apps) h += `<div class="card hint row"><span class="grow small">📨 Masz ${apps} ${pl(apps, 'zgłoszenie', 'zgłoszenia', 'zgłoszeń')} do pracy.</span><button class="btn s p" data-a="toPraca" data-v="app">Zobacz</button></div>`;
+  if (free.length) h += `<details class="vgrp" data-k="drvRes" ${dOpen('drvRes', true) ? 'open' : ''}><summary><span class="gi">🪑</span><span class="grow"><b>Rezerwa</b><small>${free.length} ${pl(free.length, 'kierowca', 'kierowców', 'kierowców')} bez pojazdu</small></span></summary>
+    ${free.map(d => `<div class="drvRow"><span class="av">${esc(d.n.slice(0, 1))}</span><span class="grow" data-a="drvOne" data-id="${d.id}" role="button"><b>${esc(d.n)}</b><small>${drvLvl(d)} · ${katB(d)} · ${shTxt(d.sh)} · ${mIc(d.m)} ${Math.round(d.m)}%</small></span><button class="btn s p" data-a="drvPickV" data-id="${d.id}">Przypisz</button></div>`).join('')}</details>`;
+  if (!S.veh.length) return h + `<div class="card"><b>Nie masz jeszcze pojazdów</b><div class="mut small" style="margin-top:4px">Kup pojazd w zakładce Pojazdy, potem przypisz mu kierowcę.</div></div>`;
+  const homes = [...new Set(S.veh.map(u => u.home))].sort((a, b) => (LOC[a] ? LOC[a].n : '').localeCompare(LOC[b] ? LOC[b].n : '', 'pl'));
+  for (const hm of homes) { const vs = S.veh.filter(u => u.home === hm), nn = vs.filter(u => !drvsOf(S, u).length).length;
+    h += `<details class="vgrp" data-k="dg${hm}" ${dOpen('dg' + hm, true) ? 'open' : ''}><summary><span class="gi">🅿️</span><span class="grow"><b>Garaż ${esc(LOC[hm] ? LOC[hm].n : '?')}</b><small>${vs.length} ${pl(vs.length, 'pojazd', 'pojazdy', 'pojazdów')}${nn ? ` · <span class="neg">${nn} bez kierowcy</span>` : ''}</small></span></summary>${vs.map(drvVRow).join('')}</details>`; }
+  return h;
+}
+function drvPickV(id) { // wybór pojazdu dla kierowcy
+  const d = (S.drv || []).find(x => x.id == id), m = $('modal'); if (!d) { m.hidden = true; return; }
+  ui.drvSh = { k: 'pv', id: d.id }; keepScroll(m, 'drvS');
+  const vs = S.veh.filter(u => katOk(d, u) && drvsOf(S, u).length < DRV_MAX && u.id !== d.vid).sort((a, b) => drvsOf(S, a).length - drvsOf(S, b).length || km(a.home, drvLid(d)) - km(b.home, drvLid(d)));
+  m.innerHTML = `<div class="sheet bzDet drvS"><div class="row"><b class="grow" style="font-size:19px">Pojazd dla: ${esc(d.n)}</b><button class="btn s" data-a="close">Zamknij</button></div>
+    <div class="mut small" style="margin:4px 0 10px">Prawo jazdy kat. ${katTxt(d)} · zmiana ${shTxt(d.sh)}.</div>
+    <div class="drvK">${vs.map(u => { const o = drvsOf(S, u); return `<button data-a="drvSet" data-id="${d.id}" data-v="${u.id}"><span class="av">${uIc(u, false)}</span><span class="grow"><b>${uName(u, false)}</b><small>${esc(LOC[u.home] ? LOC[u.home].n : '?')} · ${o.length ? `jest już: ${o.map(x => `${esc(shortN(x.n))} ${shTxt(x.sh)}`).join(', ')}` : '<span class="neg">bez kierowcy</span>'}</small></span><span class="hire">Przypisz</span></button>`; }).join('') || '<div class="bzEmpty"><b>Brak wolnych miejsc w pojazdach z tą kategorią</b></div>'}</div></div>`;
+}
+function vKadry() { // Firma → Kadry: podsumowanie (przypisywanie: Transport → Kierowcy)
   const ds = S.drv || [], noD = S.veh.filter(u => !drvsOf(S, u).length), cost = ds.reduce((a, d) => a + d.w * shLen(d.sh), 0), am = ds.length ? ds.reduce((a, d) => a + d.m, 0) / ds.length : 0;
   let h = `<div class="fstat"><div><b>${ds.length}</b><span>kierowców</span></div><div><b>${mH(cost)}</b><span>płace na dobę</span></div><div><b>${ds.length ? `${mIc(am)} ${Math.round(am)}%` : '—'}</b><span>średnie morale</span></div></div>`;
-  if (noD.length) h += `<div class="warn">${noD.length} ${pl(noD.length, 'pojazd stoi', 'pojazdy stoją', 'pojazdów stoi')} bez kierowcy: ${noD.slice(0, 4).map(u => `<button class="lnk" data-a="drvEd" data-id="${u.id}">${uName(u, false)}</button>`).join(', ')}${noD.length > 4 ? '…' : ''}</div>`;
+  h += `<div class="fab"><button class="btn p" data-a="toDrv">👥 Przypisz kierowców</button><button class="btn b" data-a="toPraca">🔎 praca.xyx</button></div>`;
+  if (noD.length) h += `<div class="warn">${noD.length} ${pl(noD.length, 'pojazd stoi', 'pojazdy stoją', 'pojazdów stoi')} bez kierowcy: ${noD.slice(0, 4).map(u => `<button class="lnk" data-a="drvPick" data-id="${u.id}">${uName(u, false)}</button>`).join(', ')}${noD.length > 4 ? '…' : ''}</div>`;
   h += `<div class="mut small" style="margin:8px 0">Płacisz za każdą godzinę zmiany. Morale spada, gdy płaca jest poniżej oczekiwań (rosną z doświadczeniem) albo zmiana trwa ponad 8 h. Przy niskim morale kierowca jedzie wolniej, pali więcej, a poniżej 30% może odejść.</div>`;
-  h += S.veh.filter(u => drvsOf(S, u).length).map(u => `<div class="card drvR"><div class="row"><b class="grow">${uIc(u, false)} ${uName(u, false)}</b><button class="btn s" data-a="drvEd" data-id="${u.id}">Ustaw</button></div>
-    ${drvsOf(S, u).map(d => `<div class="row small" style="margin-top:4px"><span class="grow">${esc(d.n)} · ${hhmm(d.sh[0])}–${d.sh[1] ? hhmm(d.sh[1]) : '24:00'} (${shLen(d.sh)} h)</span><span>${mL(d.w, u.home)}/h</span><span class="mor ${d.m < 30 ? 'bad' : d.m < 50 ? 'mid' : ''}" style="margin-left:8px">${mIc(d.m)} ${Math.round(d.m)}%</span></div>`).join('')}</div>`).join('');
+  h += ds.map(d => { const u = S.veh.find(v => v.id === d.vid); return `<div class="drvRow card"><span class="av">${esc(d.n.slice(0, 1))}</span><span class="grow" data-a="drvOne" data-id="${d.id}" role="button"><b>${esc(d.n)}</b><small>${u ? `${uIc(u, false)} ${uName(u, false)}` : '🪑 rezerwa'} · ${shTxt(d.sh)} · ${mL(d.w, drvLid(d))}/h</small></span><span class="mor ${d.m < 30 ? 'bad' : d.m < 50 ? 'mid' : ''}">${mIc(d.m)} ${Math.round(d.m)}%</span></div>`; }).join('');
   return h;
+}
+// ----- strona praca.xyx -----
+const PRCAT = [['all', 'Kandydaci', '👤'], ['pl', 'Z innych firm', '🏢'], ['ce', 'Kat. C+E', '🚛'], ['exp', 'Doświadczeni', '⭐'], ['ads', 'Moje ogłoszenia', '📋'], ['app', 'Zgłoszenia', '📨']];
+const prHqs = () => Object.keys(S.L).length ? Object.keys(S.L) : [S.hl];
+const prDist = lid => Math.min(...prHqs().map(h => km(h, lid)));
+function prList() {
+  const cat = ui.prC || 'all', q = (ui.prQ || '').trim().toLowerCase(), me = USER && USER.uid;
+  let it = cat === 'app' ? (S.jobs || []).filter(a => a.st === 'on').flatMap(a => (a.apps || []).map(c => ({ ...c, src: 'app', job: a.id }))) : [...drvPool(S), ...PR.filter(x => x.uid !== me).map(prCand)];
+  if (cat === 'pl') it = it.filter(c => c.src === 'pl'); else if (cat === 'ce') it = it.filter(c => c.kat === 'CE'); else if (cat === 'exp') it = it.filter(c => drvYrs(c) >= 6);
+  if (q) it = it.filter(c => [c.n, LOC[c.lid] && LOC[c.lid].n, drvLvl(c), c.prev, 'kat ' + katTxt(c)].some(t => t && String(t).toLowerCase().includes(q)));
+  for (const c of it) c.km = LOC[c.lid] ? prDist(c.lid) : 0;
+  const so = ui.prS || 'exp';
+  return it.sort(so === 'cheap' ? (a, b) => a.ask - b.ask : so === 'near' ? (a, b) => a.km - b.km : so === 'new' ? (a, b) => (b.t || 0) - (a.t || 0) : (a, b) => b.x - a.x);
+}
+function prRow(c) {
+  return `<div class="ktC prC" data-a="prOpen" data-id="${esc(c.id)}" data-s="${c.src}" role="button" tabindex="0"><span class="av ${c.src === 'pl' ? 'pl' : ''}">${esc(c.n.slice(0, 1))}</span>
+    <div class="grow"><b>${esc(c.n)}, ${c.age} ${pl(c.age, 'rok', 'lata', 'lat')}</b><small>${drvLvl(c)} · ${yrTxt(c)} · ${katB(c)}</small>
+      <small>${c.src === 'pl' ? '🏢 ' : ''}${esc(LOC[c.lid] ? LOC[c.lid].n : '?')} ${flag(c.cc)} · ${c.km < 1 ? 'u Ciebie' : kmTxt(c.km)}${c.prev ? ` · ${c.src === 'pl' ? 'z firmy ' : ''}${esc(c.prev)}` : ' · pierwsza praca'}</small></div>
+    <div class="ktP"><b>${mL(c.ask, c.lid)}<span class="ktU">/h</span></b>${c.src === 'pl' ? `<small>${c.why === 'quit' ? 'odszedł sam' : 'zwolniony'}</small>` : c.src === 'app' ? '<small class="pos">zgłoszenie</small>' : ''}</div></div>`;
+}
+function jobCard(a) {
+  const left = Math.max(0, a.until - S.clock), apps = (a.apps || []).length;
+  return `<div class="card jobC"><div class="row"><b class="grow">📋 ${esc(jobTitle(a))}</b><span class="${a.st === 'on' ? 'pos' : 'mut'} small">${a.st === 'on' ? `jeszcze ${durTxt(left)}` : 'zakończone'}</span></div>
+    <div class="mut small" style="margin-top:4px">${mL(a.w, a.lid)}/h · zmiana ${shTxt(a.sh)} (${shLen(a.sh)} h)${a.minY ? ` · min. ${a.minY} ${pl(a.minY, 'rok', 'lata', 'lat')} doświadczenia` : ''} · ${a.auto ? 'do aut bez kierowcy' : 'do rezerwy'}</div>
+    <div class="row" style="margin-top:8px;gap:6px"><span class="grow small">Zatrudniono <b>${a.got || 0}/${a.n}</b> · zgłoszeń czeka: <b>${apps}</b></span>${a.st === 'on' && apps ? '<button class="btn s p" data-a="prC" data-v="app">Zgłoszenia</button>' : ''}${a.st === 'on' ? `<button class="btn s" data-a="jobEnd" data-id="${a.id}">${ui.bzArm === 'j' + a.id ? 'Na pewno?' : 'Zakończ'}</button>` : ''}</div></div>`;
+}
+const prCntTxt = n => `${n.toLocaleString('pl-PL')} ${pl(n, 'osoba', 'osoby', 'osób')}`;
+function vPracaSite() {
+  if (DB && !ui.prUnsub) listenPr();
+  const cat = ui.prC || 'all', jobsOn = (S.jobs || []).filter(a => a.st === 'on'), napp = jobsOn.reduce((a, j) => a + (j.apps || []).length, 0);
+  let h = `<div class="bzTop"><div class="bzLogo">praca<span>.xyx</span></div><button class="bzAdd" data-a="jobNew">+ Dodaj ogłoszenie</button></div>`;
+  h += `<label class="bzSearch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3a7 7 0 0 1 5.6 11.2l5.1 5.1-1.4 1.4-5.1-5.1A7 7 0 1 1 10 3Zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z"/></svg><input data-pq placeholder="Szukaj: imię, miasto, kat. C+E, firma" value="${esc(ui.prQ || '')}" enterkeyhint="search"></label>
+    <div class="bzCats">${PRCAT.map(([id, n, i]) => `<button class="${id === cat ? 'on' : ''}" data-a="prC" data-v="${id}"><i>${i}</i><span>${n}${id === 'app' && napp ? ` (${napp})` : ''}</span></button>`).join('')}</div>`;
+  if (cat === 'ads') {
+    const js = (S.jobs || []).slice().sort((a, b) => (a.st !== 'on') - (b.st !== 'on') || b.t0 - a.t0);
+    return h + `<div class="bzBar"><b>${js.length} ${pl(js.length, 'ogłoszenie', 'ogłoszenia', 'ogłoszeń')}</b></div>` + (js.map(jobCard).join('') || `<div class="bzEmpty"><b>Nie masz ogłoszeń o pracę</b><span class="mut small">Ogłoszenie przyciąga kandydatów — im lepsza płaca i krótsza zmiana, tym więcej zgłoszeń.</span><button class="btn p s" data-a="jobNew">Dodaj ogłoszenie</button></div>`);
+  }
+  const it = prList();
+  h += `<div class="bzBar"><b id="prCnt">${prCntTxt(it.length)}</b>${cat === 'app' ? '' : `<select data-in="prS" aria-label="Sortuj">${[['exp', 'Najbardziej doświadczeni'], ['cheap', 'Najtańsi'], ['near', 'Najbliżej'], ['new', 'Najnowsi']].map(([k, n]) => `<option value="${k}" ${k === (ui.prS || 'exp') ? 'selected' : ''}>${n}</option>`).join('')}</select>`}</div>`;
+  if (cat === 'pl') h += `<div class="bzNote ai">Kierowcy zwolnieni przez innych graczy albo tacy, którzy od nich odeszli — z całym doświadczeniem. Ogłoszenie wisi 7 dni.</div>`;
+  if (cat === 'app' && !it.length) return h + `<div class="bzEmpty"><b>Brak zgłoszeń</b><span class="mut small">${jobsOn.length ? 'Kandydaci zgłaszają się z czasem — wyższa płaca przyspiesza.' : 'Dodaj ogłoszenie o pracę, a kandydaci zaczną się zgłaszać.'}</span>${jobsOn.length ? '' : '<button class="btn p s" data-a="jobNew">Dodaj ogłoszenie</button>'}</div>`;
+  h += `<div id="prRes" class="ktL">${it.slice(0, (ui.prMore || 1) * 40).map(prRow).join('') || '<div class="bzEmpty"><b>Nikt nie pasuje</b></div>'}</div>`;
+  if (it.length > (ui.prMore || 1) * 40) h += `<button class="btn" style="width:100%;margin-top:8px" data-a="prMore">Pokaż więcej (${it.length - (ui.prMore || 1) * 40})</button>`;
+  return h;
+}
+function cvFind(id, s) {
+  if (s === 'pl') { const x = PR.find(p => 'p:' + p.id === id); return x && prCand(x); }
+  if (s === 'app') { for (const a of S.jobs || []) { const c = (a.apps || []).find(c => c.id === id); if (c) return { ...c, src: 'app', job: a.id }; } return null; }
+  return drvPool(S).find(c => c.id === id) || null;
+}
+function cvOpen(id, s) { // CV kandydata + zatrudnienie
+  const c = cvFind(id, s), m = $('modal'); if (!c || !LOC[c.lid]) { m.hidden = true; toast('Ta osoba już nie szuka pracy'); return; }
+  const N = ui.cv && ui.cv.id === id ? ui.cv : (ui.cv = { id, s, vid: '', h0: 6, len: 8, w: null });
+  keepScroll(m, 'cvS');
+  const vs = S.veh.filter(u => katOk(c, u) && drvsOf(S, u).length < DRV_MAX).sort((a, b) => !drvsOf(S, a).length === !drvsOf(S, b).length ? km(a.home, c.lid) - km(b.home, c.lid) : drvsOf(S, a).length - drvsOf(S, b).length);
+  if (N.vid && !vs.some(u => u.id == N.vid)) N.vid = '';
+  const u = N.vid ? S.veh.find(v => v.id == N.vid) : null, cc = u && LOC[u.home] ? LOC[u.home].cc : c.cc, cur = curOfCC(cc), lid = u ? u.home : c.lid, ask = askIn(c, cc), mw = minW(cc);
+  const w = N.w != null ? (+String(N.w).replace(',', '.') || 0) / rate(cur) : ask, sh = [N.h0, (N.h0 + N.len) % 24], y = drvYrs(c), prem = Math.round((ask / mw - 1) * 100);
+  const dk = prDist(c.lid), job = s === 'app' ? (S.jobs || []).find(a => a.id === c.job) : null, refuse = w < ask * .9, low = w < mw - 1e-9;
+  const can = ['Dostawczy', 'Ciężarówka', 'TIR'].slice(0, KAT[katOf(c)] + 1).join(', ');
+  m.innerHTML = `<div class="sheet bzDet cvS"><div class="row bzCrumb"><span class="grow">praca › ${s === 'pl' ? 'z innej firmy' : s === 'app' ? 'zgłoszenie' : 'kandydat'}</span><button class="btn s" data-a="close">Zamknij</button></div>
+    <div class="cvHero"><span class="av ${s === 'pl' ? 'pl' : ''}">${esc(c.n.slice(0, 1))}</span><div><b>${esc(c.n)}</b><small>${c.age} ${pl(c.age, 'rok', 'lata', 'lat')} · ${esc(LOC[c.lid].n)} ${flag(c.cc)} · ${dk >= 1 ? kmTxt(dk) + ' od Ciebie' : 'u Ciebie'}</small></div></div>
+    <div class="bzPrice">${mL(ask, lid)}<small style="font-size:16px;color:var(--mut)"> /h oczekuje</small></div>
+    <div class="bzCheck ${prem <= 10 ? 'good' : prem > 40 ? 'high' : 'ok'}"><b>${prem > 0 ? `+${prem}% ponad minimalną` : 'Za minimalną krajową'}</b><span>Minimalna (${flag(cc)} ${esc(cName(cc))}): ${mL(mw, lid)}/h</span></div>
+    <h3>CV</h3><div class="bzParams">${[['Doświadczenie', `${drvLvl(c)} · ${yrTxt(c)}`], ['Prawo jazdy', `kat. ${katTxt(c)}`], ['Poprowadzi', can], ['Ostatnio', c.prev ? esc(c.src === 'pl' ? `${c.prev} (gracz)` : c.prev) : 'pierwsza praca'],
+      ['Jazda', y >= .5 ? `${(.4 * y).toFixed(1).replace('.', ',')}% szybciej` : 'bez zmian'], ['Paliwo', y >= .5 ? `${(.6 * y).toFixed(1).replace('.', ',')}% mniej` : 'bez zmian']].map(([a, b]) => `<span><i>${a}</i>${b}</span>`).join('')}</div>
+    ${c.src === 'pl' ? `<div class="bzDesc">${c.why === 'quit' ? 'Odszedł z firmy' : 'Zwolniony z firmy'} <b>${esc(c.prev)}</b>. Wchodzi z całym doświadczeniem.</div>` : ''}
+    ${job ? `<h3>Zgłoszenie</h3><div class="bzDesc">Na ogłoszenie „${esc(jobTitle(job))}”: ${mL(job.w, job.lid)}/h, zmiana ${shTxt(job.sh)}${job.w < ask * .99 ? ' — <span class="neg">trochę poniżej jego oczekiwań, morale będzie niższe</span>' : ''}.</div>
+      <div class="btns bzAct"><button class="btn p bzBuy" data-a="jobAcc" data-id="${job.id}" data-v="${esc(c.id)}">Zatrudnij na warunkach ogłoszenia</button><button class="btn" data-a="jobRej" data-id="${job.id}" data-v="${esc(c.id)}">Odrzuć</button></div>` : `
+    <h3>Zatrudnij</h3>
+    <label class="f">Pojazd</label><select data-in="cvV"><option value="">🪑 Rezerwa — przypiszesz później</option>${vs.map(v => `<option value="${v.id}" ${v.id == N.vid ? 'selected' : ''}>${uIc(v, false)} ${uName(v, false)} (${esc(LOC[v.home] ? LOC[v.home].n : '?')}) · ${drvsOf(S, v).length ? 'druga zmiana' : 'bez kierowcy'}</option>`).join('')}</select>
+    <div class="row" style="gap:10px"><div class="grow"><label class="f">Zmiana od</label><select data-in="cvH0">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === N.h0 ? 'selected' : ''}>${hhmm(h)}</option>`).join('')}</select></div>
+      <div class="grow"><label class="f">Długość</label><select data-in="cvLen">${[4, 6, 8, 10, 12].map(n => `<option value="${n}" ${n === N.len ? 'selected' : ''}>${n} h${n > 8 ? ' (morale ↓)' : ''}</option>`).join('')}</select></div></div>
+    <div class="mut small" style="margin-top:4px">Zmiana ${shTxt(sh)}</div>
+    <label class="f">Płaca (${cur}/h)</label><input type="number" inputmode="decimal" step="0.1" min="${(mw * rate(cur)).toFixed(2)}" data-in="cvW" value="${(w * rate(cur)).toFixed(2)}">
+    <div class="chips">${[['minimalna', mw], ['oczekuje', ask], ['+10%', ask * 1.1]].map(([n, v]) => `<button data-a="cvWset" data-v="${(v * rate(cur)).toFixed(2)}">${n} · ${mL(v, lid)}</button>`).join('')}</div>
+    <div class="bzInfoBox">${low ? `<span class="neg">Nie można płacić mniej niż minimalna krajowa (${mL(mw, lid)}/h).</span>` : refuse ? `<span class="neg">Odmówi — chce co najmniej ${mL(ask * .9, lid)}/h.</span>` : w < ask * .99 ? 'Przyjmie, ale płaca poniżej oczekiwań obniży morale.' : 'Przyjmie ofertę.'} Koszt: <b>${mL(w * N.len, lid)}</b> na dobę.</div>
+    <div class="btns"><button class="btn p" style="flex:1;min-height:50px" data-a="cvHire" ${refuse || low ? 'disabled' : ''}>Zatrudnij${u ? ` → ${uName(u, false)}` : ' do rezerwy'}</button></div>`}
+  </div>`;
+}
+function jobNewSheet() {
+  const J = ui.jb || (ui.jb = {}), m = $('modal'), own = Object.keys(S.L).length ? Object.keys(S.L) : [S.hl];
+  if (!own.includes(J.lid)) J.lid = own[0];
+  J.kat = J.kat || 'B'; J.minY = J.minY ?? 0; J.h0 = J.h0 ?? 6; J.len = J.len ?? 8; J.n = J.n ?? 1; J.days = J.days ?? 3; J.auto = J.auto ?? 1;
+  const cc = LOC[J.lid].cc, cur = curOfCC(cc), mw = minW(cc); if (J.w == null) J.w = (mw * 1.1 * rate(cur)).toFixed(2);
+  const w = (+String(J.w).replace(',', '.') || 0) / rate(cur), a = { cc, lid: J.lid, kat: J.kat, minY: J.minY, w, sh: [J.h0, (J.h0 + J.len) % 24] }, P = jobP(a), fee = JOB_FEE * J.days;
+  keepScroll(m, 'jbS');
+  m.innerHTML = `<div class="sheet bzDet jbS ktNew"><div class="row"><b class="grow" style="font-size:19px">Ogłoszenie o pracę</b><button class="btn s" data-a="close">Zamknij</button></div>
+    <div class="mut small" style="margin:4px 0 8px">Kierowcy sami będą się zgłaszać — przyjmujesz albo odrzucasz w zakładce Zgłoszenia. Im lepsza płaca i krótsza zmiana, tym więcej i bardziej doświadczonych chętnych.</div>
+    <label class="f">Gdzie</label><select data-in="jbL">${own.map(l => `<option value="${l}" ${l === J.lid ? 'selected' : ''}>${esc(LOC[l].n)} ${flag(LOC[l].cc)}</option>`).join('')}</select>
+    <label class="f">Prawo jazdy</label><div class="seg3">${['B', 'C', 'CE'].map(k => `<button class="${k === J.kat ? 'on' : ''}" data-a="jbKat" data-v="${k}">kat. ${KATN(k)}</button>`).join('')}</div>
+    <label class="f">Doświadczenie</label><select data-in="jbY">${[[0, 'bez wymagań'], [1, 'min. 1 rok'], [3, 'min. 3 lata'], [6, 'min. 6 lat'], [12, 'min. 12 lat']].map(([v, n]) => `<option value="${v}" ${v === J.minY ? 'selected' : ''}>${n}</option>`).join('')}</select>
+    <label class="f">Płaca (${cur}/h)</label><input type="number" inputmode="decimal" step="0.1" min="${(mw * rate(cur)).toFixed(2)}" data-in="jbW" value="${esc(J.w)}">
+    <div class="chips">${[['minimalna', 1], ['+10%', 1.1], ['+25%', 1.25], ['+50%', 1.5]].map(([n, k]) => `<button data-a="jbWset" data-v="${(mw * k * rate(cur)).toFixed(2)}">${n} · ${mL(mw * k, J.lid)}</button>`).join('')}</div>
+    <div class="row" style="gap:10px"><div class="grow"><label class="f">Zmiana od</label><select data-in="jbH0">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === J.h0 ? 'selected' : ''}>${hhmm(h)}</option>`).join('')}</select></div>
+      <div class="grow"><label class="f">Długość</label><select data-in="jbLen">${[4, 6, 8, 10, 12].map(n => `<option value="${n}" ${n === J.len ? 'selected' : ''}>${n} h</option>`).join('')}</select></div></div>
+    <div class="row" style="gap:10px"><div class="grow"><label class="f">Ilu kierowców</label><select data-in="jbN">${[1, 2, 3, 4, 5, 8, 10].map(n => `<option value="${n}" ${n === J.n ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+      <div class="grow"><label class="f">Na ile dni</label><select data-in="jbD">${[1, 2, 3, 5, 7].map(n => `<option value="${n}" ${n === J.days ? 'selected' : ''}>${n} ${pl(n, 'dzień', 'dni', 'dni')}</option>`).join('')}</select></div></div>
+    <label class="f">Zatrudnieni trafią</label><div class="seg3 q2"><button class="${J.auto ? 'on' : ''}" data-a="jbAuto" data-v="1">do aut bez kierowcy</button><button class="${J.auto ? '' : 'on'}" data-a="jbAuto" data-v="0">do rezerwy</button></div>
+    <div class="bzInfoBox">${w < mw - 1e-9 ? `<span class="neg">Płaca poniżej minimalnej krajowej (${mL(mw, J.lid)}/h).</span>` : `Szacunkowo ok. <b>${Math.max(1, Math.round(P.p * 24))} ${pl(Math.max(1, Math.round(P.p * 24)), 'zgłoszenie', 'zgłoszenia', 'zgłoszeń')}</b> na dobę, doświadczenie do ok. ${Math.max(J.minY, Math.round(P.maxY))} lat${J.minY > P.maxY ? ' — <span class="neg">za ten wymóg płacisz za mało, chętnych będzie bardzo mało</span>' : ''}.`} Opłata za ogłoszenie: <b>${mL(fee, J.lid)}</b>.</div>
+    <div class="btns"><button class="btn p" style="flex:1;min-height:50px" data-a="jobPost" ${w < mw - 1e-9 || !canL(J.lid, fee) ? 'disabled' : ''}>${canL(J.lid, fee) ? 'Opublikuj ogłoszenie' : `Za mało ${cur}`}</button></div></div>`;
+}
+function jobPost() {
+  const J = ui.jb; if (!J || !LOC[J.lid]) return; const cc = LOC[J.lid].cc, cur = curOfCC(cc), w = (+String(J.w).replace(',', '.') || 0) / rate(cur), fee = JOB_FEE * J.days;
+  if (w < minW(cc) - 1e-9) { toast('Płaca poniżej minimalnej krajowej'); return; } if (!canL(J.lid, fee)) { toast(`Za mało ${cur}`); return; }
+  payC(S, cur, fee); fin(S, 'plac', -fee);
+  const a = { id: S.nid++, cc, lid: J.lid, kat: J.kat, minY: J.minY, w, sh: [J.h0, (J.h0 + J.len) % 24], n: J.n, auto: !!J.auto, t0: S.clock, until: S.clock + J.days * DAY, apps: [], got: 0, st: 'on' };
+  (S.jobs = S.jobs || []).push(a); addNews(S, `📋 Opublikowano ogłoszenie „${jobTitle(a)}” — ${mL(w, a.lid)}/h, ${J.days} ${pl(J.days, 'dzień', 'dni', 'dni')}`);
+  $('modal').hidden = true; ui.jb = null; ui.tab = 'bazar'; ui.bzSite = 'pr'; ui.prC = 'ads'; toast('Ogłoszenie opublikowane'); save(); render(true);
 }
 // ================== SYMULACJA 1 GODZINY ==================
 function prod(s, dt) { // produkcja i koszty za dt godzin
@@ -2000,7 +2271,7 @@ const svcCost = u => Math.round(SVC[u.k] * (1 + .1 * (vLv(u) - 1)));
 function hourly(s) { // raz na godzinę: rynki, kursy, AI, wydarzenia, kontrakty, sezon
   s.hour++;
   s.upk = (s.upkA || 0) + (s.upkD || 0) / 24; s.upkA = 0;
-  drvHourly(s);
+  drvHourly(s); jobsHourly(s);
   if (s.hour % 24 === 0) { daily(s); loanDaily(s); drvDaily(s); }
   if ((s.vg || []).length) grpTick(s);
   grantTick(s);
@@ -2195,6 +2466,7 @@ document.addEventListener('input', e => {
   if (t.dataset.in === 'rtW') { const v = +t.value, e = $('rtWv' + t.dataset.k + t.dataset.id); if (e) e.textContent = qty(v) + ' t'; t.style.setProperty('--p', v / +t.max * 100 + '%'); }
   if (t.dataset.in === 'lpA') { const l = (S.loans || []).find(x => x.id == t.dataset.id); if (l) { const v = +t.value; ui.lpv = v; t.style.setProperty('--p', (+t.max ? v / +t.max * 100 : 0) + '%');
     const a = $('lpV'), b = $('lpInfo'), g = document.querySelector(`[data-a=lpGo][data-id="${l.id}"]`); if (a) a.textContent = mL(v, l.lid); if (b) b.textContent = lpInfo(l, v); if (g) g.disabled = v < 1; } }
+  if (t.dataset.pq !== undefined) { ui.prQ = t.value; const r = $('prRes'), n = $('prCnt'); if (r) { const it = prList(); r.innerHTML = it.slice(0, 40).map(prRow).join('') || '<div class="bzEmpty"><b>Nikt nie pasuje</b></div>'; if (n) n.textContent = prCntTxt(it.length); } }
   if (t.dataset.kq !== undefined) { ui.ktQ = t.value; const r = $('ktRes'), n = $('ktCnt'); if (r) { const it = ktList(); r.innerHTML = it.slice(0, 40).map(ktRow).join('') || '<div class="bzEmpty"><b>Nic nie pasuje</b></div>'; if (n) n.textContent = ktCntTxt(it.length); } }
   if (t.dataset.bq !== undefined) { ui.bzQ = t.value; const r = $('bzRes'), n = $('bzCnt'); if (r) { const it = bzList(); r.innerHTML = bzGrid(it); if (n) n.textContent = bzCntTxt(it.length); } }
   if (t.dataset.bzn && ui.bzN) ui.bzN[t.dataset.bzn] = t.value;
@@ -3433,7 +3705,7 @@ function vCard(u, ship, i) {
           <div class="mut small" style="margin:4px 0 6px">${CT_AFTER.find(x => x[0] === (r.after || 'best'))[2]}.${(r.after === 'mag') && !ctMag(S, u, ship, c, r.g) ? ' <span class="neg">Nie masz magazynu z miejscem do 150 km od kontraktu — pojedzie do najlepszego odbiorcy.</span>' : ''}</div>` : ''}
         ${r.pk.k === 'st' ? `<label class="chk"><input type="checkbox" data-in="rtFull" data-k="${k}" data-id="${u.id}" ${r.full ? 'checked' : ''}> Tylko pełny ładunek</label><div class="mut small" style="margin:2px 0 0 32px">${r.full ? 'Bierze dokładnie tyle, ile ustawisz, i czeka, aż tyle będzie w składzie.' : 'Bierze tyle, ile jest; gdy skład pusty — stoi i czeka.'}${r.full && wt > stoRoom(S.L[r.pk.lid], r.g) + 1e-6 ? ` <span class="neg">Składy zmieszczą tylko ${qty(stoRoom(S.L[r.pk.lid], r.g))} t.</span>` : ''}</div>` : ''}</div>` : ''}</div>`; }
   if (!ship) { const ds = drvsOf(S, u), on = drvOn(S, u);
-    rt = `<div class="drvL ${ds.length ? '' : 'none'}">${ds.length ? ds.map(d => `<span class="${on === d ? 'on' : ''}">👤 ${esc(d.n.split(' ')[0])} ${hhmm(d.sh[0])}–${d.sh[1] ? hhmm(d.sh[1]) : '24:00'} · ${mIc(d.m)} ${Math.round(d.m)}%</span>`).join('') : '<span>⚠️ Brak kierowcy — pojazd nie pojedzie</span>'}${ds.length && !on ? '<span class="off">poza zmianą</span>' : ''}<button class="btn s" data-a="drvEd" data-id="${u.id}">👤 ${ds.length ? 'Kierowcy' : 'Zatrudnij'}</button></div>` + rt; }
+    rt = `<div class="drvL ${ds.length ? '' : 'none'}">${ds.length ? ds.map(d => `<span class="${on === d ? 'on' : ''}">👤 ${esc(d.n.split(' ')[0])} ${hhmm(d.sh[0])}–${d.sh[1] ? hhmm(d.sh[1]) : '24:00'} · ${mIc(d.m)} ${Math.round(d.m)}%</span>`).join('') : '<span>⚠️ Brak kierowcy — pojazd nie pojedzie</span>'}${ds.length && !on ? '<span class="off">poza zmianą</span>' : ''}${ds.length ? `<button class="btn s" data-a="drvEd" data-id="${u.id}">👤 Kierowcy</button>` : drvFree(S).some(d => katOk(d, u)) ? `<button class="btn s p" data-a="drvPick" data-id="${u.id}">👤 Przypisz</button>` : `<button class="btn s" data-a="drvEd" data-id="${u.id}">👤 Zatrudnij</button>`}</div>` + rt; }
   const acts = !mv && !u.pend && !u.r ? `<div class="vacts">${u.q ? `<button class="btn s p" data-a="dpVehLoad" data-id="${u.id}" data-sh="${ship ? 1 : ''}">Zawieź ładunek</button>`
     : `<button class="btn s p" data-a="dpNew" data-v="send" data-id="${u.id}" data-sh="${ship ? 1 : ''}">Wyślij</button><button class="btn s b" data-a="dpNew" data-v="buy" data-id="${u.id}" data-sh="${ship ? 1 : ''}">Zakupy</button>`}${ship ? '' : `<button class="btn s" data-a="vUpS" data-id="${u.id}">⚙ Ulepsz / sprzedaj</button>`}</div>`
     : ship ? '' : `<div class="vacts"><button class="btn s" data-a="vUpS" data-id="${u.id}">⚙ Ulepsz / sprzedaj</button></div>`;
@@ -3458,8 +3730,11 @@ document.addEventListener('toggle', e => { const t = e.target; if (t.dataset && 
 function vLogistyka() {
   if (ui.dp) return vDispatch();
   ui.dpAnim = null;
+  const noDn = S.veh.filter(u => !drvsOf(S, u).length).length, nApp = (S.jobs || []).filter(a => a.st === 'on').reduce((a, j) => a + (j.apps || []).length, 0);
+  const lseg = `<div class="seg3 q2"><button class="${ui.lsub !== 'drv' ? 'on' : ''}" data-a="lsub" data-v="veh">🚚 Pojazdy</button><button class="${ui.lsub === 'drv' ? 'on' : ''}" data-a="lsub" data-v="drv">👥 Kierowcy${noDn ? ` ⚠️ ${noDn}` : nApp ? ` 📨 ${nApp}` : ''}</button></div>`;
+  if (ui.lsub === 'drv') return lseg + vDrivers();
   const all = allU(), mv = all.filter(([u]) => u.st !== 'idle').length, nr = all.filter(([u]) => u.r).length;
-  let h = `<div class="fstat"><div class="live"><b>${mv}</b><span>w trasie</span></div><div><b>${all.length - mv}</b><span>wolne</span></div><div><b>${nr}</b><span>trasy w kółko</span></div></div>`;
+  let h = lseg + `<div class="fstat"><div class="live"><b>${mv}</b><span>w trasie</span></div><div><b>${all.length - mv}</b><span>wolne</span></div><div><b>${nr}</b><span>trasy w kółko</span></div></div>`;
   h += `<div class="fab"><button class="btn p" data-a="dpNew" data-v="send">🚚 Wyślij towar</button><button class="btn b" data-a="dpNew" data-v="buy">🛒 Zakupy</button></div>`;
   if (S.veh.length) h += vGroups();
   if (!all.length) h += `<div class="card"><b>Nie masz jeszcze pojazdów</b><div class="mut small" style="margin-top:4px">Pojazdy wożą towar do firm, kupują surowce i jeżdżą po prawdziwych drogach. Kup pierwszy dostawczak w garażu poniżej.</div></div>`;
@@ -3630,7 +3905,7 @@ function headOf() {
   if (t === 'magazyn') return { t: 'Rynek', s: 'Kantor, składy, kontrakty, ceny', a: '<button class="btn s b" data-a="dpNew" data-v="buy">🛒 Zakupy</button>' };
   if (t === 'logistyka') { const all = allU(), mv = all.filter(([u]) => u.st !== 'idle').length; return { t: 'Transport', s: all.length ? `${mv} w trasie, ${all.length - mv} wolnych` : 'Pojazdy i statki' }; }
   if (t === 'gielda') return { t: 'Giełda', s: 'Handel z innymi graczami' };
-  if (t === 'bazar') return { t: 'Ogłoszenia', s: ui.bzSite === 'kt' ? 'Kontrakty firm i graczy' : 'Pojazdy, działki i licytacje komornicze' };
+  if (t === 'bazar') return { t: 'Ogłoszenia', s: ui.bzSite === 'kt' ? 'Kontrakty firm i graczy' : ui.bzSite === 'pr' ? 'Kierowcy szukający pracy i Twoje ogłoszenia' : 'Pojazdy, działki i licytacje komornicze' };
   return { t: 'Ranking', s: `Sezon ${S.season}` };
 }
 function renderHead() {
@@ -4008,12 +4283,37 @@ function act(a, d) {
     case 'grpNew': { const vg = S.vg || (S.vg = []), id = S.nid++; vg.push({ id, n: `Grupa ${vg.length + 1}`, vs: [], sch: [{ h0: 0, h1: 0, r: null }] }); ui.grpF = null; save(); grpSheet(id); render(true); return; }
     case 'grpEd': ui.grpDelArm = null; grpSheet(d.id); return;
     case 'drvEd': ui.drvFire = null; drvSheet(d.id); return;
-    case 'drvHire': { const u = S.veh.find(v => v.id == d.id); if (!u || drvsOf(S, u).length >= DRV_MAX) return; const cc = LOC[u.home] ? LOC[u.home].cc : 'PL', c = drvCands(S, cc).find(x => x.id === d.v); if (!c) return;
-      const nd = drvHire(S, u, c); addNews(S, `👤 Zatrudniono kierowcę ${nd.n} (${uName(u, false)}) — ${mL(nd.w, u.home)}/h, zmiana ${hhmm(nd.sh[0])}–${hhmm(nd.sh[1])}`); toast(`Zatrudniono: ${nd.n}`);
-      if (u.st === 'idle' && u.r) routeNext(S, u, false); save(); drvSheet(u.id); render(false); return; }
-    case 'drvFire': { const dd = (S.drv || []).find(x => x.id == d.id); if (!dd) return; if (ui.drvFire !== dd.id) { ui.drvFire = dd.id; drvSheet(dd.vid); return; }
-      S.drv = S.drv.filter(x => x !== dd); ui.drvFire = null; addNews(S, `👤 Zwolniono kierowcę ${dd.n}`); save(); drvSheet(dd.vid); render(false); return; }
-    case 'drvWset': { const dd = (S.drv || []).find(x => x.id == d.id); if (!dd) return; dd.w = Math.max(minW(dd.cc), +d.v); save(); drvSheet(dd.vid); render(false); return; }
+    case 'drvHire': { const u = S.veh.find(v => v.id == d.id); if (!u || drvsOf(S, u).length >= DRV_MAX) return; const c = drvPool(S).find(x => x.id === d.v); if (!c || !katOk(c, u)) return;
+      const nd = drvHire(S, u, c); hiredNews(nd, u); if (u.st === 'idle' && u.r) routeNext(S, u, false); save(); drvSheet(u.id); render(false); return; }
+    case 'drvFire': { const dd = (S.drv || []).find(x => x.id == d.id); if (!dd) return; if (ui.drvFire !== dd.id) { ui.drvFire = dd.id; drvReopen(); return; }
+      drvRelease(S, dd, 'fire'); S.drv = S.drv.filter(x => x !== dd); ui.drvFire = null; addNews(S, `👤 Zwolniono kierowcę ${dd.n} — szuka pracy na praca.xyx`); save(); drvReopen(); render(false); return; }
+    case 'drvWset': { const dd = (S.drv || []).find(x => x.id == d.id); if (!dd) return; dd.w = Math.max(minW(dd.cc), +d.v); save(); drvReopen(); render(false); return; }
+    case 'drvOne': ui.drvFire = null; drvOne(d.id); return;
+    case 'drvPick': ui.drvFire = null; drvPick(d.id); return;
+    case 'drvPickV': ui.drvFire = null; drvPickV(d.id); return;
+    case 'drvSet': { const dd = (S.drv || []).find(x => x.id == d.id); if (!dd) return; const u = d.v !== '' && d.v != null ? S.veh.find(v => v.id == d.v) : null, e = drvAssign(S, dd, u); if (e) { toast(e); return; }
+      toast(u ? `${dd.n} → ${uName(u, false)}` : `${dd.n} → rezerwa`); save(); const k = ui.drvSh && ui.drvSh.k; if (k === 'p' || k === 'pv') $('modal').hidden = true; else drvReopen(); render(false); return; }
+    case 'drvAuto': { const n = drvAutoAssign(S); toast(n ? `Przydzielono ${n} ${pl(n, 'kierowcę', 'kierowców', 'kierowców')}` : 'Brak pasujących kierowców w rezerwie'); break; }
+    case 'toPraca': $('modal').hidden = true; ui.tab = 'bazar'; ui.bzSite = 'pr'; ui.prC = d.v || 'all'; ui.prMore = 1; $('view').scrollTop = 0; break;
+    case 'toDrv': ui.tab = 'logistyka'; ui.lsub = 'drv'; ui.dp = null; $('view').scrollTop = 0; break;
+    case 'lsub': ui.lsub = d.v; $('view').scrollTop = 0; break;
+    case 'prC': ui.prC = d.v; ui.prMore = 1; ui.bzArm = null; $('modal').hidden = true; $('view').scrollTop = 0; break;
+    case 'prMore': ui.prMore = (ui.prMore || 1) + 1; break;
+    case 'prOpen': ui.cv = null; cvOpen(d.id, d.s); return;
+    case 'cvWset': if (ui.cv) { ui.cv.w = d.v; cvOpen(ui.cv.id, ui.cv.s); } return;
+    case 'cvHire': { const N = ui.cv; if (!N) return; const c = cvFind(N.id, N.s); if (!c) { $('modal').hidden = true; return; }
+      const u = N.vid ? S.veh.find(v => v.id == N.vid) : null, cc = u && LOC[u.home] ? LOC[u.home].cc : c.cc, w = N.w != null ? (+String(N.w).replace(',', '.') || 0) / rate(curOfCC(cc)) : askIn(c, cc), sh = [N.h0, (N.h0 + N.len) % 24];
+      if (w < minW(cc) - 1e-9 || w < askIn(c, cc) * .9) return; if (u && (!katOk(c, u) || drvsOf(S, u).length >= DRV_MAX)) return;
+      if (c.src === 'pl') { prHire(c, u, { w, sh }); return; }
+      const nd = drvHire(S, u, c, { w, sh }); hiredNews(nd, u); if (u && u.st === 'idle' && u.r) routeNext(S, u, false); ui.cv = null; $('modal').hidden = true; break; }
+    case 'jobNew': ui.jb = ui.jb || {}; jobNewSheet(); return;
+    case 'jobPost': jobPost(); return;
+    case 'jbKat': ui.jb.kat = d.v; jobNewSheet(); return;
+    case 'jbWset': ui.jb.w = d.v; jobNewSheet(); return;
+    case 'jbAuto': ui.jb.auto = +d.v; jobNewSheet(); return;
+    case 'jobEnd': { const a = (S.jobs || []).find(x => x.id == d.id); if (!a) return; if (ui.bzArm !== 'j' + a.id) { ui.bzArm = 'j' + a.id; break; } ui.bzArm = null; a.st = 'end'; a.until = Math.min(a.until, S.clock); a.apps = []; toast('Ogłoszenie zakończone'); break; }
+    case 'jobAcc': jobAcc(d.id, d.v); $('modal').hidden = true; break;
+    case 'jobRej': { const a = (S.jobs || []).find(x => x.id == d.id); if (a) a.apps = (a.apps || []).filter(c => c.id !== d.v); $('modal').hidden = true; toast('Zgłoszenie odrzucone'); break; }
     case 'grpF': ui.grpF = d.v || null; grpSheet(ui.grpEd); return;
     case 'grpTog': case 'grpAll': case 'grpNone': { const gr = (S.vg || []).find(x => x.id == d.id); if (!gr) return;
       const ids = d.a === 'grpTog' ? [+d.v] : S.veh.filter(u => u.home === d.v).map(u => u.id); let skip = 0;
@@ -4226,7 +4526,11 @@ document.addEventListener('change', e => {
   else if (k === 'drvW' || k === 'drvH0' || k === 'drvH1') { const dd = (S.drv || []).find(x => x.id == t.dataset.id); if (!dd) return;
     if (k === 'drvW') { const v = +String(t.value).replace(',', '.') / rate(curOfCC(dd.cc)), mw = minW(dd.cc); if (!(v > 0)) return; if (v < mw - 1e-9) toast(`Nie można płacić mniej niż minimalna krajowa: ${mL(mw, LOC[S.veh.find(u => u.id === dd.vid)?.home] ? S.veh.find(u => u.id === dd.vid).home : S.hl)}/h`); dd.w = Math.max(mw, v); }
     else if (k === 'drvH0') dd.sh[0] = +t.value; else dd.sh[1] = +t.value;
-    const u = S.veh.find(v => v.id === dd.vid); if (u && u.st === 'idle' && u.r) routeNext(S, u, false); save(); drvSheet(dd.vid); render(false); return; }
+    const u = S.veh.find(v => v.id === dd.vid); if (u && u.st === 'idle' && u.r) routeNext(S, u, false); save(); drvReopen(); render(false); return; }
+  else if (k === 'drvV') { const dd = (S.drv || []).find(x => x.id == t.dataset.id); if (!dd) return; const u = t.value ? S.veh.find(v => v.id == t.value) : null, e = drvAssign(S, dd, u); if (e) toast(e); else toast(u ? `${dd.n} → ${uName(u, false)}` : `${dd.n} → rezerwa`); save(); drvOne(dd.id); render(false); return; }
+  else if (k === 'prS') ui.prS = t.value;
+  else if (['cvV', 'cvH0', 'cvLen', 'cvW'].includes(k)) { const N = ui.cv; if (!N) return; if (k === 'cvV') { N.vid = t.value; N.w = null; } else if (k === 'cvH0') N.h0 = +t.value; else if (k === 'cvLen') N.len = +t.value; else N.w = t.value; cvOpen(N.id, N.s); return; }
+  else if (['jbL', 'jbY', 'jbW', 'jbH0', 'jbLen', 'jbN', 'jbD'].includes(k)) { const J = ui.jb || (ui.jb = {}); if (k === 'jbL') { J.lid = t.value; J.w = null; } else if (k === 'jbY') J.minY = +t.value; else if (k === 'jbW') J.w = t.value; else if (k === 'jbH0') J.h0 = +t.value; else if (k === 'jbLen') J.len = +t.value; else if (k === 'jbN') J.n = +t.value; else J.days = +t.value; jobNewSheet(); return; }
   else if (k === 'grpN' || k === 'grH0' || k === 'grH1') { const gr = (S.vg || []).find(x => x.id == t.dataset.id); if (!gr) return;
     if (k === 'grpN') gr.n = clean(t.value).trim().slice(0, 40) || gr.n; else { const x = gr.sch[+t.dataset.i]; if (!x) return; if (k === 'grH0') x.h0 = +t.value; else x.h1 = +t.value % 24; }
     grpTick(S); save(); grpSheet(gr.id); render(true); return; }
@@ -4491,6 +4795,8 @@ function startGame(s) {
   ui.bc = S.hq; ui.bl = ui.ml = S.hl; ui.tab = 'firma';
   if (S.setup) {
     timeSync(S); if (S.act == null) S.act = S.clock || gNow();
+    if (!S.mig58) { S.mig58 = 1; for (const d of S.drv || []) { if (!d.kat) d.kat = 'CE'; if (!d.age) d.age = 24 + (hashS('a' + d.id) % 30); if (!d.lid) { const u = S.veh.find(v => v.id === d.vid); d.lid = u ? u.home : S.hl; } }
+      if ((S.drv || []).length) addNews(S, '👥 Nowość: Transport › Kierowcy — przypisujesz kierowców do aut, a na praca.xyx (Ogłoszenia) szukasz nowych i dajesz ogłoszenia o pracę.'); }
     if (!S.mig56) { S.mig56 = 1; S.drv = S.drv || []; for (const u of S.veh) if (!drvsOf(S, u).length) { const cc = LOC[u.home] ? LOC[u.home].cc : 'PL', c = drvCands(S, cc)[0] || { n: 'Kierowca', cc };
       S.drv.push({ id: S.nid++, n: c.n, cc, x: 0, w: minW(cc), m: 72, vid: u.id, t0: S.clock, sh: [6, 14] }); }
       if (S.veh.length) addNews(S, '👤 Nowość: kierowcy. Każdy pojazd dostał kierowcę na zmianę 6:00–14:00 z płacą minimalną — ustaw zmiany i płace w Firma → Kadry.'); }
@@ -4866,9 +5172,9 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { save(); cloudSave(true); }
   else if (S.setup) { advance(S, gNow()); save(); render(true); }
 });
-if (VERSION === 'dev') window.__xyx = { get S() { return S; }, get ui() { return ui; }, drvHourly, ktSync, processPend, recvDeliv, ktAi, get KT() { return KT; }, grpTick, drvOn, drvsOf, drvTarget, minW, drvDaily, drvF, sellNPC, ensureL, ctMag, notifPlan, mkOthers, mkFlush, MK, MKP, asleep, firmById, NET, sessClaim, netSet, onUser, planTimes, estRoute, loadMin, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = ui.ktUnsub = null; listenBz(); listenAuc(); listenKt(); }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
+if (VERSION === 'dev') window.__xyx = { get S() { return S; }, get ui() { return ui; }, drvHourly, ktSync, processPend, recvDeliv, ktAi, get KT() { return KT; }, grpTick, drvOn, drvsOf, drvTarget, minW, drvDaily, drvF, sellNPC, ensureL, ctMag, notifPlan, mkOthers, mkFlush, MK, MKP, asleep, firmById, NET, sessClaim, netSet, onUser, planTimes, estRoute, loadMin, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = ui.ktUnsub = ui.prUnsub = null; listenBz(); listenAuc(); listenKt(); listenPr(); }, drvPool, jobsHourly, drvAutoAssign, get PR() { return PR; }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
 registerCustom(null);
-if (FB) { au.mode = 'wait'; renderAuth(); firebase.auth().onAuthStateChanged(onUser); listenPlaces(); listenBld(); listenOrders(); listenOffers(); listenTime(); listenAuc(); listenBz(); listenKt(); }
+if (FB) { au.mode = 'wait'; renderAuth(); firebase.auth().onAuthStateChanged(onUser); listenPlaces(); listenBld(); listenOrders(); listenOffers(); listenTime(); listenAuc(); listenBz(); listenKt(); listenPr(); }
 else renderAuth();
 setInterval(loop, 1000);
 setInterval(() => { if (S && S.setup && TCFG.m !== 'local' && TCFG.k >= 5) animVeh(); }, 250); // przy szybkim czasie pojazdy płynniej
