@@ -807,7 +807,7 @@ body.brw .topbar{visibility:hidden;opacity:0;pointer-events:none}
 body.brw .sheet-main{height:100%!important;border-radius:0;border:0;max-width:none;background:var(--cover);backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none;animation:none}
 body.brw .handle,body.brw .shead{display:none}
 body.brw main#view{padding-top:0}
-body.brw .toast{top:calc(var(--safe-t) + 110px)}
+body.brw .toast{top:calc(var(--safe-t) + 118px)}
 .brC{position:sticky;top:0;z-index:6;margin:0 -14px 12px;padding-top:var(--safe-t);background:var(--bg);box-shadow:0 1px 0 var(--line)}
 .brC.brIn{animation:brIn .45s var(--ease2)}
 @keyframes brIn{from{transform:translateY(-100%)}to{transform:none}}
@@ -870,3 +870,45 @@ body.brw .toast{top:calc(var(--safe-t) + 110px)}
 .brErr p{margin:4px 0}
 .brErrL{display:flex;flex-direction:column;gap:8px;margin-top:18px}
 @media (prefers-reduced-motion:reduce){.sk,.brSpin,.brC.brIn,.brPage.in{animation:none}}
+
+/* zakładanie konta na stronie (pierwsze wejście) */
+.acc{padding:6px 0 10px}
+.accLogo{font:800 34px/1 BarlowC,Barlow,sans-serif;letter-spacing:-.6px;text-align:center;margin:14px 0 16px;color:var(--ink)}
+.accLogo span{color:var(--bzA)}
+.accCard{background:var(--surf);border:1px solid var(--line);border-radius:18px;padding:18px 16px 16px;animation:brPg .4s ease}
+.accCard h2{font:800 26px BarlowC,Barlow,sans-serif;margin:0}
+.accCard>p{margin:4px 0 12px}
+.accCard input{width:100%}
+.accPerks{list-style:none;margin:0 0 6px;padding:0;display:grid;gap:6px}
+.accPerks li{display:flex;align-items:center;gap:10px;font-size:14px}
+.accPerks li span{width:30px;height:30px;border-radius:9px;background:var(--surf2);display:grid;place-items:center;flex:none}
+.accPw{position:relative}
+.accPw small{position:absolute;right:12px;top:50%;transform:translateY(-50%);color:var(--ok);font-weight:700;font-size:12px;pointer-events:none}
+.accMeter{display:block;height:4px;border-radius:2px;background:var(--surf2);margin-top:6px;overflow:hidden}
+.accMeter i{display:block;height:100%;width:100%;background:var(--ok);animation:accMeter .9s var(--ease2) both}
+@keyframes accMeter{from{width:0}}
+.accTos{display:flex;align-items:center;gap:10px;margin:14px 0 12px;font-size:14px;cursor:pointer}
+.accTos input{width:22px;height:22px;flex:none;accent-color:var(--acc)}
+.accTos.shake{animation:shake .45s ease;color:var(--bad)}
+@keyframes shake{20%,60%{transform:translateX(-6px)}40%,80%{transform:translateX(6px)}}
+.accGo{width:100%;min-height:52px;font-size:16px}
+/* animacja: --el = ile już minęło (przerysowanie nie zaczyna od nowa) */
+.accRun{text-align:center;padding:22px 16px}
+.accBig{position:relative;width:96px;height:96px;margin:4px auto 16px}
+.accBig .ring{position:absolute;inset:6px;border-radius:50%;border:5px solid var(--surf2);border-top-color:var(--acc);animation:spin .8s linear infinite,accOut .25s ease calc(1950ms + var(--el)) forwards}
+.accCk{position:absolute;inset:0;width:100%;height:100%;opacity:0;animation:accPop .45s var(--ease) calc(2000ms + var(--el)) forwards}
+.accCk circle{fill:var(--ok);opacity:.16;stroke:var(--ok);stroke-width:3}
+.accCk path{fill:none;stroke:var(--ok);stroke-width:5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:40;stroke-dashoffset:40;animation:accDraw .4s ease calc(2250ms + var(--el)) forwards}
+@keyframes accOut{to{opacity:0;transform:scale(.6)}}
+@keyframes accPop{from{opacity:0;transform:scale(.4)}to{opacity:1;transform:scale(1)}}
+@keyframes accDraw{to{stroke-dashoffset:0}}
+.accSteps{list-style:none;margin:0 auto 6px;padding:0;max-width:300px;text-align:left;display:grid;gap:10px}
+.accSteps li{display:flex;align-items:center;gap:10px;font-size:14.5px;opacity:0;animation:accIn .3s ease calc(var(--d) + var(--el)) forwards}
+.accSteps .st{position:relative;width:22px;height:22px;flex:none}
+.accSteps .sp{position:absolute;inset:0;border-radius:50%;border:2.5px solid var(--surf2);border-top-color:var(--acc);animation:spin .7s linear infinite,accOut .15s ease calc(var(--k) + var(--el)) forwards}
+.accSteps .ok{position:absolute;inset:0;border-radius:50%;background:var(--ok);color:var(--bg);font:900 13px/22px Barlow,sans-serif;text-align:center;font-style:normal;opacity:0;animation:accPop .3s var(--ease) calc(var(--k) + var(--el)) forwards}
+@keyframes accIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.accDone{opacity:0;animation:accIn .4s ease calc(2350ms + var(--el)) forwards;margin-top:14px;display:flex;flex-direction:column;gap:3px}
+.accDone b{font:800 24px BarlowC,Barlow,sans-serif;color:var(--ok)}
+.accDone span{font-size:15px}
+.accDone small{color:var(--mut);font-size:12.5px}

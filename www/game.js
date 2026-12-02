@@ -1353,6 +1353,7 @@ const brCur = () => ui.brErr ? 'err' : ui.bzSite === 'home' ? 'home' : BR_K.incl
 function brUrl() {
   const s = brCur(); if (s === 'home') return 'xyx://start'; if (s === 'err') return ui.brErr;
   const o = brSite(s), c = ui[o.k] || 'all', cat = o.cats.find(x => x[0] === c), q = ui[o.q];
+  if (!(S.brAcc || {})[s]) return o.host + '/rejestracja';
   return o.host + (c !== 'all' && cat ? '/' + slug(cat[1]) : '') + (q ? '?q=' + String(q).trim().replace(/\s+/g, '+') : '');
 }
 const brState = () => { const s = brCur(); return { s, c: BR_K.includes(s) ? ui[brSite(s).k] || 'all' : null, err: ui.brErr || null }; };
@@ -1428,9 +1429,47 @@ function brErrPage() {
   return `<div class="brErr"><div class="brErrI">🔌</div><h2>Nie można otworzyć tej strony</h2><p>Adres <b>${esc(ui.brErr)}</b> nie istnieje w sieci XyxWord.</p><p class="mut small">ERR_NAME_NOT_RESOLVED</p>
     <div class="brErrL">${BR_K.map(k => `<button class="btn" data-a="brTab" data-v="${k}">${brSite(k).ic} ${brSite(k).host}</button>`).join('')}</div></div>`;
 }
+// ----- konto na stronie (pierwsze wejście): formularz + animacja zakładania -----
+const ACC_INFO = {
+  bz: { t: 'Kupuj i sprzedawaj pojazdy, działki i zakłady', p: [['🚚', 'Wystawiaj pojazdy i działki'], ['⚖️', 'Licytacje komornicze'], ['♥', 'Obserwuj ogłoszenia']] },
+  kt: { t: 'Kontrakty od firm i od innych graczy', p: [['🏭', 'Kontrakty firm w Twojej okolicy'], ['🔒', 'Własne zlecenia z blokadą pieniędzy'], ['👤', 'Kontrakty innych graczy']] },
+  pr: { t: 'Znajdź kierowców do swojej floty', p: [['📄', 'Baza kandydatów z CV'], ['📋', 'Ogłoszenia o pracę'], ['🏢', 'Kierowcy z innych firm']] }
+};
+const ACC_STEPS = ['Sprawdzanie danych firmy', 'Tworzenie konta', 'Wysyłanie e-maila powitalnego'];
+const ACC_MS = 3100;
+const accMail = () => `${slug(S.name || 'firma').replace(/-/g, '.') || 'firma'}@poczta.xyx`;
+function accPage(k) {
+  const o = brSite(k), I = ACC_INFO[k], run = ui.accRun && ui.accRun.k === k ? ui.accRun : null, logo = `${o.host.split('.')[0]}<span>.xyx</span>`;
+  if (run) {
+    const el = Date.now() - run.t0;
+    return `<div class="acc"><div class="accLogo">${logo}</div><div class="accCard accRun" style="--el:-${el}ms">
+      <div class="accBig"><i class="ring"></i><svg class="accCk" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="24"/><path d="M15 27l7 7 15-15"/></svg></div>
+      <ul class="accSteps">${ACC_STEPS.map((t, i) => `<li style="--d:${150 + i * 560}ms;--k:${700 + i * 560}ms"><span class="st"><i class="sp"></i><i class="ok">✓</i></span>${t}</li>`).join('')}</ul>
+      <div class="accDone"><b>Konto założone!</b><span>Witaj, ${esc(S.name)} 👋</span><small>Zalogowano na ${o.host} jako ${esc(run.mail)}</small></div></div></div>`;
+  }
+  const pw = ui.accPw || (ui.accPw = Array.from({ length: 12 }, (_, i) => 'abcdefghkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!#'[Math.floor(Math.random() * 56)]).join(''));
+  return `<div class="acc"><div class="accLogo">${logo}</div><div class="accCard">
+    <h2>Załóż konto</h2><p class="mut">${I.t}</p>
+    <ul class="accPerks">${I.p.map(([i, t]) => `<li><span>${i}</span>${t}</li>`).join('')}</ul>
+    <label class="f">Firma</label><input value="${esc(S.name)}" disabled>
+    <label class="f" for="accMail">E-mail</label><input id="accMail" type="email" inputmode="email" autocomplete="off" autocapitalize="off" value="${esc(ui.accMailV || accMail())}">
+    <label class="f" for="accPw">Hasło</label><div class="accPw"><input id="accPw" type="password" value="${esc(pw)}" autocomplete="new-password"><span class="accMeter"><i></i></span><small>silne hasło</small></div>
+    <label class="accTos" id="accTosL"><input type="checkbox" id="accTos"><span>Akceptuję regulamin serwisu ${o.host}</span></label>
+    <button class="btn p accGo" data-a="accGo" data-v="${k}">Załóż konto</button>
+    <div class="mut small" style="text-align:center;margin-top:8px">Konto jest bezpłatne · zakładasz je raz</div></div></div>`;
+}
+function accGo(k) {
+  const mail = ($('accMail') || {}).value || '', tos = $('accTos');
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail.trim())) { toast('Wpisz poprawny e-mail'); return; }
+  if (!tos || !tos.checked) { const l = $('accTosL'); if (l) { l.classList.remove('shake'); void l.offsetWidth; l.classList.add('shake'); } toast('Zaakceptuj regulamin'); return; }
+  ui.accMailV = mail.trim();
+  const done = () => { (S.brAcc = S.brAcc || {})[k] = { mail: mail.trim(), t: Date.now() }; addNews(S, `📧 Założono konto na ${brSite(k).host} (${mail.trim()})`); ui.accRun = null; ui.accPw = null; brLoad(500); save(); if (ui.tab === 'bazar') render(true); };
+  if (RM) { done(); return; }
+  ui.accRun = { k, mail: mail.trim(), t0: Date.now() }; clearTimeout(ui.accT); ui.accT = setTimeout(done, ACC_MS);
+}
 function vBazar() {
   const cur = brCur(), fresh = !ui.brL && ui.brDone && Date.now() - ui.brDone < 500;
-  const page = ui.brL ? brSkel(cur) : cur === 'home' ? brHomePage() : cur === 'err' ? brErrPage() : cur === 'kt' ? vKontraktySite() : cur === 'pr' ? vPracaSite() : vBazar0();
+  const page = ui.brL ? brSkel(cur) : BR_K.includes(cur) && !(S.brAcc || {})[cur] ? accPage(cur) : cur === 'home' ? brHomePage() : cur === 'err' ? brErrPage() : cur === 'kt' ? vKontraktySite() : cur === 'pr' ? vPracaSite() : vBazar0();
   return `<div class="bz brw">${brChrome()}<div class="brPage ${fresh ? 'in' : ''}">${page}</div></div>`;
 }
 function brBack() { if (!(ui.bhi > 0)) return false; ui.bhi--; $('modal').hidden = true; brApply(ui.bh[ui.bhi]); brLoad(320); $('view').scrollTop = 0; return true; }
@@ -2578,6 +2617,7 @@ document.addEventListener('input', e => {
   if (t.dataset.in === 'rtW') { const v = +t.value, e = $('rtWv' + t.dataset.k + t.dataset.id); if (e) e.textContent = qty(v) + ' t'; t.style.setProperty('--p', v / +t.max * 100 + '%'); }
   if (t.dataset.in === 'lpA') { const l = (S.loans || []).find(x => x.id == t.dataset.id); if (l) { const v = +t.value; ui.lpv = v; t.style.setProperty('--p', (+t.max ? v / +t.max * 100 : 0) + '%');
     const a = $('lpV'), b = $('lpInfo'), g = document.querySelector(`[data-a=lpGo][data-id="${l.id}"]`); if (a) a.textContent = mL(v, l.lid); if (b) b.textContent = lpInfo(l, v); if (g) g.disabled = v < 1; } }
+  if (t.id === 'accMail') ui.accMailV = t.value;
   if (t.dataset.pq !== undefined) { ui.prQ = t.value; { const ub = document.querySelector('[data-url]'); if (ub && document.activeElement !== ub) ub.value = brUrl(); } const r = $('prRes'), n = $('prCnt'); if (r) { const it = prList(); r.innerHTML = it.slice(0, 40).map(prRow).join('') || '<div class="bzEmpty"><b>Nikt nie pasuje</b></div>'; if (n) n.textContent = prCntTxt(it.length); } }
   if (t.dataset.kq !== undefined) { ui.ktQ = t.value; { const ub = document.querySelector('[data-url]'); if (ub && document.activeElement !== ub) ub.value = brUrl(); } const r = $('ktRes'), n = $('ktCnt'); if (r) { const it = ktList(); r.innerHTML = it.slice(0, 40).map(ktRow).join('') || '<div class="bzEmpty"><b>Nic nie pasuje</b></div>'; if (n) n.textContent = ktCntTxt(it.length); } }
   if (t.dataset.bq !== undefined) { ui.bzQ = t.value; { const ub = document.querySelector('[data-url]'); if (ub && document.activeElement !== ub) ub.value = brUrl(); } const r = $('bzRes'), n = $('bzCnt'); if (r) { const it = bzList(); r.innerHTML = bzGrid(it); if (n) n.textContent = bzCntTxt(it.length); } }
@@ -4489,6 +4529,7 @@ function act(a, d) {
     case 'toBz': ui.tab = 'bazar'; ui.bzC = 'all'; $('view').scrollTop = 0; break;
     case 'bzSite': case 'brTab': { const k = BR_K.includes(d.v) ? d.v : 'bz'; if (brCur() === k) { $('view').scrollTop = 0; break; } brNav({ s: k, c: ui[brSite(k).k] || 'all', err: null }, 600); break; }
     case 'brBack': brBack(); break;
+    case 'accGo': accGo(d.v); break;
     case 'brFwd': if (ui.bh && ui.bhi < ui.bh.length - 1) { ui.bhi++; brApply(ui.bh[ui.bhi]); brLoad(320); $('view').scrollTop = 0; } break;
     case 'brReload': ui.poolK = null; ui.ktAiK = null; brLoad(650); break;
     case 'brStop': clearTimeout(ui.brT); ui.brL = null; ui.brDone = Date.now(); break;
