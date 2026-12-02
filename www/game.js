@@ -1561,7 +1561,7 @@ function vKadrySite() {
     <div class="kpSt">${[[ds.length, 'pracowników'], [st.filter(x => x.k === 'run' || x.k === 'on').length, 'w pracy teraz'], [st.filter(x => x.k === 'res').length, 'w rezerwie'], [noD, 'aut bez kierowcy', noD ? 'neg' : ''], [mH(cost), 'płace na dobę'], [ds.length ? `${mIc(am)} ${Math.round(am)}%` : '—', 'średnie morale'], [`${otH} h`, 'nadgodziny dziś', otH ? 'yel' : ''], [st.filter(x => x.k === 'ot').length, 'teraz po godzinach']].map(([v, l, c]) => `<div><b class="${c || ''}">${v}</b><span>${l}</span></div>`).join('')}</div>
     <label class="bzSearch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3a7 7 0 0 1 5.6 11.2l5.1 5.1-1.4 1.4-5.1-5.1A7 7 0 1 1 10 3Zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z"/></svg><input data-kpq placeholder="Szukaj: imię, pojazd, miasto, kat." value="${esc(ui.kpQ || '')}" enterkeyhint="search"></label>
     <div class="bzCats">${KPCAT.map(([id, n, i]) => `<button class="${id === cat ? 'on' : ''}" data-a="kpC" data-v="${id}"><i>${i}</i><span>${n}</span></button>`).join('')}</div>`;
-  if (cat === 'graf') return h + `<div class="mut small" style="margin:2px 0 8px">Zielone i niebieskie pola — godziny zmian kierowców. Pojazd jeździ tylko w tych godzinach; ramka — teraz. Dotknij kierowcy, żeby zmienić jego zmianę.</div>` + kpGraf();
+  if (cat === 'graf') return h + `<div class="mut small" style="margin:2px 0 8px">Kolorowe pola — godziny zmian kierowców (do 3 na auto: ranna, popołudniowa, nocna). Pojazd jeździ tylko w tych godzinach; ramka — teraz. Dotknij kierowcy, żeby zmienić jego zmianę.</div>` + kpGraf();
   const it = kpList();
   h += `<div class="bzBar"><b id="kpCnt">${kpCntTxt(it.length)}</b><select data-in="kpS" aria-label="Sortuj">${[['name', 'Imię'], ['veh', 'Pojazd'], ['mor', 'Najniższe morale'], ['exp', 'Doświadczenie'], ['pay', 'Najwyższa płaca']].map(([k, n]) => `<option value="${k}" ${k === (ui.kpS || 'name') ? 'selected' : ''}>${n}</option>`).join('')}</select></div>`;
   h += `<div id="kpRes" class="ktL">${it.map(kpRow).join('') || `<div class="bzEmpty"><b>${ds.length ? 'Nikt nie pasuje' : 'Nie masz jeszcze pracowników'}</b>${ds.length ? '' : '<button class="btn p s" data-a="toPraca">Znajdź kierowców na praca.xyx</button>'}</div>`}</div>`;
@@ -2111,7 +2111,9 @@ const MINW = { PL: [31.40, 'PLN'], DE: [13.90, 'EUR'], FR: [12.02, 'EUR'], GB: [
   BG: [3.69, 'EUR'], UA: [1.03, 'EUR'], MD: [1.90, 'EUR'], RS: [3.30, 'EUR'], BA: [3.00, 'EUR'], ME: [3.90, 'EUR'], MK: [3.20, 'EUR'], AL: [2.60, 'EUR'], TR: [3.20, 'EUR'],
   AT: [12.0, 'EUR', 1], DK: [16.8, 'EUR', 1], FI: [11.0, 'EUR', 1], IT: [9.0, 'EUR', 1], SE: [12.5, 'EUR', 1], NO: [19.0, 'EUR', 1], CH: [24.0, 'EUR', 1], IS: [16.0, 'EUR', 1] };
 const minW = cc => { const m = MINW[cc]; return m && FX0[m[1]] ? m[0] / rate(m[1]) : [10, 2.5, 1][tierOf(cc)]; }; // $/h
-const DRV_MAX = 2, YR_H = 200; // 200 h jazdy = rok doświadczenia (w grze)
+const DRV_MAX = 3, YR_H = 200; // do 3 kierowców: 6–14, 14–22, nocka 22–6
+const SH_STD = [[6, 14], [14, 22], [22, 6]];
+const SH_N = ['ranna', 'popołudniowa', 'nocna']; // 200 h jazdy = rok doświadczenia (w grze)
 const FN = { PL: ['Jan', 'Piotr', 'Krzysztof', 'Andrzej', 'Tomasz', 'Paweł', 'Michał', 'Marcin', 'Kamil', 'Łukasz', 'Grzegorz', 'Anna', 'Katarzyna', 'Magdalena'],
   DE: ['Thomas', 'Michael', 'Andreas', 'Stefan', 'Christian', 'Markus', 'Jan', 'Lukas', 'Sabine', 'Julia'], _: ['Alex', 'Marco', 'Luca', 'Ivan', 'Mark', 'Pavel', 'Jonas', 'Elena', 'Sofia', 'Nina'] };
 const drvYrs = d => Math.min(25, (d.x || 0) / YR_H);
@@ -2214,10 +2216,13 @@ function drvPool(s) { // kandydaci AI w krajach, w których działasz — 18 na 
   return ui.poolV.filter(c => !(s.hired || {})[c.id]);
 }
 const drvCands = (s, cc) => drvPool(s).filter(c => c.cc === cc).slice(0, 6);
+function nextSh(s, u) { // pierwsza standardowa zmiana, której nikt w tym aucie nie pokrywa
+  const ds = drvsOf(s, u); return [...(SH_STD.find(x => !ds.some(d => onSh(d, x[0] + .5))) || SH_STD[Math.min(ds.length, 2)])];
+}
 function drvHire(s, u, c, o = {}) { // u — pojazd albo null (rezerwa); o: { w, sh }
   const cc = u && LOC[u.home] ? LOC[u.home].cc : c.cc, ask = askIn(c, cc), w = Math.max(minW(cc), o.w ?? ask);
   const d = { id: s.nid++, n: c.n, cc, x: c.x || 0, kat: c.kat || 'CE', age: c.age || 30, lid: c.lid, w, m: w >= ask * .99 ? 72 : 62, vid: u ? u.id : null, t0: s.clock,
-    sh: o.sh ? [...o.sh] : u && drvsOf(s, u).length ? [14, 22] : [6, 14] };
+    sh: o.sh ? [...o.sh] : u ? nextSh(s, u) : [6, 14] };
   (s.drv = s.drv || []).push(d);
   if (/^c/.test(c.id)) { const sl = Math.floor(gNow() / (12 * HOUR)); (s.hired = s.hired || {})[c.id] = sl; for (const k in s.hired) if (s.hired[k] < sl - 2) delete s.hired[k]; }
   return d;
@@ -2318,9 +2323,10 @@ function drvSheet(vid) { // kierowcy pojazdu: płace, zmiany, morale; przypisani
   m.innerHTML = `<div class="sheet bzDet drvS"><div class="row"><b class="grow" style="font-size:19px">👤 Kierowcy — ${uName(u, false)}</b><button class="btn s" data-a="close">Zamknij</button></div>
     <div class="mut small" style="margin:4px 0 10px">Pojazd jeździ tylko, gdy któryś kierowca ma zmianę${ds.length ? ` — teraz ${cover} h na dobę` : ''}. Najwyżej ${DRV_MAX} kierowców, wymagane prawo jazdy kat. <b>${KATN(VKAT[u.k])}</b>. Minimalna stawka (${flag(cc)} ${esc(cName(cc))}): <b>${mL(mw, lid)}/h</b>${mr && mr[2] ? ' (brak ustawowej — wg układów zbiorowych)' : ''}.</div>
     ${ds.map(drvCardHtml).join('')}
+    ${ds.length >= 2 ? `<button class="btn" style="width:100%;margin-top:4px" data-a="drvStd" data-id="${u.id}">🕐 Ułóż zmiany: ${SH_STD.slice(0, ds.length).map(shTxt).join(' · ')}</button>` : ''}
     ${ds.length < DRV_MAX && res.length ? `<label class="f" style="margin-top:12px">Przypisz z rezerwy</label>
       <div class="drvK">${res.map(d => `<button data-a="drvSet" data-id="${d.id}" data-v="${u.id}"><span class="av">${esc(d.n.slice(0, 1))}</span><span class="grow"><b>${esc(d.n)}</b><small>${drvLvl(d)} · kat. ${katTxt(d)} · zmiana ${shTxt(d.sh)} · ${mIc(d.m)} ${Math.round(d.m)}%</small></span><span class="hire">Przypisz</span></button>`).join('')}</div>` : ''}
-    ${ds.length < DRV_MAX ? `<label class="f" style="margin-top:12px">Zatrudnij kierowcę${ds.length ? ' na drugą zmianę' : ''}</label>
+    ${ds.length < DRV_MAX ? `<label class="f" style="margin-top:12px">Zatrudnij kierowcę${ds.length ? ` na zmianę ${['ranną', 'popołudniową', 'nocną'][Math.min(ds.length, 2)]} (${shTxt(nextSh(S, u))})` : ''}</label>
       <div class="drvK">${cands.map(c => `<button data-a="drvHire" data-id="${u.id}" data-v="${c.id}"><span class="av">${esc(c.n.slice(0, 1))}</span><span class="grow"><b>${esc(c.n)}</b><small>${drvLvl(c)} · ${yrTxt(c)} · kat. ${katTxt(c)} · ${esc(LOC[c.lid] ? LOC[c.lid].n : '')} · oczekuje ${mL(askIn(c, cc), lid)}/h</small></span><span class="hire">Zatrudnij</span></button>`).join('') || '<div class="mut small">Brak kandydatów z tą kategorią — dodaj ogłoszenie na praca.xyx.</div>'}</div>
       <button class="btn" style="width:100%;margin-top:8px" data-a="toPraca">🔎 Więcej kandydatów i ogłoszenia — praca.xyx</button>` : ''}
   </div>`;
@@ -2355,7 +2361,7 @@ function drvVRow(u) { // pojazd: 2 miejsca na kierowców + pasek 24 h
   const ds = drvsOf(S, u), on = drvOn(S, u), hn = Math.floor(clockH(S)) % 24;
   let cov = 0; const cells = Array.from({ length: 24 }, (_, h) => { const i = ds.findIndex(d => onSh(d, h + .5)); if (i >= 0) cov++; return `<i class="${i < 0 ? '' : 'd' + i}${h === hn ? ' now' : ''}"></i>`; }).join('');
   return `<div class="drvV ${ds.length ? '' : 'none'}"><div class="row"><span class="vi">${uIc(u, false)}</span><span class="grow"><b>${uName(u, false)}</b><small>kat. ${KATN(VKAT[u.k])} · ${ds.length ? `jeździ ${cov} h na dobę${on ? '' : otNow(S, u) ? ' · <span class="yel">🕐 nadgodziny — wraca do bazy</span>' : ' · teraz poza zmianą'}` : '<span class="neg">stoi — brak kierowcy</span>'}</small></span></div>
-    <div class="drvSl">${[0, 1].map(i => { const d = ds[i]; return d ? `<button class="sl d${i}" data-a="drvOne" data-id="${d.id}"><b>${esc(shortN(d.n))}</b><small>${shTxt(d.sh)} · ${mIc(d.m)} ${Math.round(d.m)}%</small></button>` : `<button class="sl add" data-a="drvPick" data-id="${u.id}">+ ${i ? 'Druga zmiana' : 'Przypisz kierowcę'}</button>`; }).join('')}</div>
+    <div class="drvSl">${[0, 1, 2].map(i => { const d = ds[i]; return d ? `<button class="sl d${i}" data-a="drvOne" data-id="${d.id}"><b>${esc(shortN(d.n))}</b><small>${shTxt(d.sh)}</small><small>${mIc(d.m)} ${Math.round(d.m)}%</small></button>` : `<button class="sl add" data-a="drvPick" data-id="${u.id}">+ ${i ? SH_N[i] : 'Przypisz'}</button>`; }).join('')}</div>
     <div class="h24">${cells}</div><div class="h24l"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div></div>`;
 }
 function vDrivers() { // Transport → Kierowcy
@@ -2363,7 +2369,7 @@ function vDrivers() { // Transport → Kierowcy
   let h = `<div class="fstat"><div><b>${ds.length}</b><span>kierowców</span></div><div><b>${free.length}</b><span>w rezerwie</span></div><div class="${noD.length ? 'bad' : ''}"><b>${noD.length}</b><span>bez kierowcy</span></div></div>`;
   h += `<div class="fab"><button class="btn p" data-a="toPraca">🔎 praca.xyx</button>${free.length && noD.some(u => free.some(d => katOk(d, u))) ? '<button class="btn b" data-a="drvAuto">⚡ Przydziel rezerwę</button>' : `<button class="btn b" data-a="jobNew">📋 Ogłoszenie o pracę</button>`}</div>`;
   h += `<button class="btn kpLink" data-a="toKadry">🪪 Panel pracownika — kadry.xyx</button>`;
-  h += `<div class="mut small" style="margin:0 2px 10px">Płace ${mH(cost)} na dobę${ds.length ? ` · średnie morale ${mIc(am)} ${Math.round(am)}%` : ''}. Pojazd rusza tylko w godzinach zmiany przypisanego kierowcy (zielone i niebieskie pola na pasku). Po końcu zmiany kierowca kończy kurs i wraca do bazy — to nadgodziny, +25%. Praca 22:00–6:00 +25%. Kierowcy w rezerwie też dostają płacę za zmianę.</div>`;
+  h += `<div class="mut small" style="margin:0 2px 10px">Płace ${mH(cost)} na dobę${ds.length ? ` · średnie morale ${mIc(am)} ${Math.round(am)}%` : ''}. Pojazd rusza tylko w godzinach zmiany przypisanego kierowcy (kolorowe pola na pasku; do 3 zmian: ranna, popołudniowa, nocna). Po końcu zmiany kierowca kończy kurs i wraca do bazy — to nadgodziny, +25%. Praca 22:00–6:00 +25%. Kierowcy w rezerwie też dostają płacę za zmianę.</div>`;
   const otV = S.veh.filter(u => otNow(S, u)), otH = ds.reduce((a, d) => a + (d.otD || 0), 0);
   if (otV.length || otH) h += `<div class="card hint row"><span class="grow small">🕐 Nadgodziny${otV.length ? ` teraz: ${otV.map(u => uName(u, false)).join(', ')} (wraca do bazy)` : ''}${otH ? `${otV.length ? ' · ' : ''}dziś ${otH} h` : ''} · +25%</span></div>`;
   const jobsOn = (S.jobs || []).filter(a => a.st === 'on'), apps = jobsOn.reduce((a, j) => a + (j.apps || []).length, 0);
@@ -4578,6 +4584,8 @@ function act(a, d) {
       drvRelease(S, dd, 'fire'); S.drv = S.drv.filter(x => x !== dd); ui.drvFire = null; addNews(S, `👤 Zwolniono kierowcę ${dd.n} — szuka pracy na praca.xyx`); save(); drvReopen(); render(false); return; }
     case 'drvWset': { const dd = (S.drv || []).find(x => x.id == d.id); if (!dd) return; dd.w = Math.max(minW(dd.cc), +d.v); save(); drvReopen(); render(false); return; }
     case 'drvOne': ui.drvFire = null; drvOne(d.id); return;
+    case 'drvStd': { const u = S.veh.find(v => v.id == d.id); if (!u) return; drvsOf(S, u).sort((a, b) => ((a.sh[0] - 6 + 24) % 24) - ((b.sh[0] - 6 + 24) % 24)).forEach((x, i) => { x.sh = [...SH_STD[Math.min(i, 2)]]; });
+      if (u.st === 'idle' && u.r) routeNext(S, u, false); toast('Zmiany ułożone'); save(); drvSheet(u.id); render(false); return; }
     case 'toKadry': if (ui.tab !== 'bazar') { ui.tab = 'bazar'; ui.brOpen = Date.now(); } brNav({ s: 'kp', c: ui.kpC || 'all', err: null, id: d.id != null && d.id !== '' ? +d.id : null }, 650); break;
     case 'kpC': brNav({ s: 'kp', c: d.v, err: null, id: null }, 380); break;
     case 'kpOpen': ui.drvFire = null; if (ui.tab !== 'bazar') { ui.tab = 'bazar'; ui.brOpen = Date.now(); } brNav({ s: 'kp', c: ui.kpC || 'all', err: null, id: +d.id }, 400); break;
@@ -4844,7 +4852,7 @@ document.addEventListener('change', e => {
   else if (k === 'kpS') ui.kpS = t.value;
   else if (k === 'drvV') { const dd = (S.drv || []).find(x => x.id == t.dataset.id); if (!dd) return; const u = t.value ? S.veh.find(v => v.id == t.value) : null, e = drvAssign(S, dd, u); if (e) toast(e); else toast(u ? `${dd.n} → ${uName(u, false)}` : `${dd.n} → rezerwa`); save(); drvOne(dd.id); render(false); return; }
   else if (k === 'prS') ui.prS = t.value;
-  else if (['cvV', 'cvH0', 'cvLen', 'cvW'].includes(k)) { const N = ui.cv; if (!N) return; if (k === 'cvV') { N.vid = t.value; N.w = null; } else if (k === 'cvH0') N.h0 = +t.value; else if (k === 'cvLen') N.len = +t.value; else N.w = t.value; cvOpen(N.id, N.s); return; }
+  else if (['cvV', 'cvH0', 'cvLen', 'cvW'].includes(k)) { const N = ui.cv; if (!N) return; if (k === 'cvV') { N.vid = t.value; N.w = null; const u = t.value && S.veh.find(v => v.id == t.value); if (u) { const x = nextSh(S, u); N.h0 = x[0]; N.len = 8; } } else if (k === 'cvH0') N.h0 = +t.value; else if (k === 'cvLen') N.len = +t.value; else N.w = t.value; cvOpen(N.id, N.s); return; }
   else if (['jbL', 'jbY', 'jbW', 'jbH0', 'jbLen', 'jbN', 'jbD'].includes(k)) { const J = ui.jb || (ui.jb = {}); if (k === 'jbL') { J.lid = t.value; J.w = null; } else if (k === 'jbY') J.minY = +t.value; else if (k === 'jbW') J.w = t.value; else if (k === 'jbH0') J.h0 = +t.value; else if (k === 'jbLen') J.len = +t.value; else if (k === 'jbN') J.n = +t.value; else J.days = +t.value; jobNewSheet(); return; }
   else if (k === 'grpN' || k === 'grH0' || k === 'grH1') { const gr = (S.vg || []).find(x => x.id == t.dataset.id); if (!gr) return;
     if (k === 'grpN') gr.n = clean(t.value).trim().slice(0, 40) || gr.n; else { const x = gr.sch[+t.dataset.i]; if (!x) return; if (k === 'grH0') x.h0 = +t.value; else x.h1 = +t.value % 24; }
