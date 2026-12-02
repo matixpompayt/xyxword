@@ -1238,7 +1238,7 @@ function bzRefresh() {
   const m = $('modal'); if (ui.bzOpen && m && !m.hidden && m.querySelector('.bzDet')) bzOpen(ui.bzOpen.id, ui.bzOpen.s);
   if (ui.tab !== 'bazar') return;
   const ae = document.activeElement;
-  if (ae && ae.dataset && (ae.dataset.pq !== undefined || ae.dataset.kq !== undefined)) return; // nie przerywaj pisania
+  if (ae && ae.dataset && (ae.dataset.pq !== undefined || ae.dataset.kq !== undefined || ae.dataset.kpq !== undefined)) return; // nie przerywaj pisania
   if (ae && ae.dataset && ae.dataset.bq !== undefined) { const r = $('bzRes'), n = $('bzCnt'); if (r) { const it = bzList(); r.innerHTML = bzGrid(it); if (n) n.textContent = bzCntTxt(it.length); } }
   else render(false);
 }
@@ -1346,23 +1346,25 @@ function bzCard(x) {
 }
 const bzGrid = it => it.length ? it.slice(0, 60).map(bzCard).join('') : `<div class="bzEmpty"><b>${ui.bzQ ? 'Nic nie pasuje do wyszukiwania' : (ui.bzC || 'all') === 'moje' ? 'Nie masz wystawionych ogłoszeń' : 'Brak ogłoszeń w tej kategorii'}</b><span>${(ui.bzC || 'all') === 'moje' ? 'Wystaw pojazd albo działkę — kupi ją inny gracz.' : 'Zajrzyj później albo dodaj własne ogłoszenie.'}</span>${['kom', 'ai'].includes(ui.bzC) || !USER || !DB ? '' : '<button class="btn p s" data-a="bzNew">Dodaj ogłoszenie</button>'}</div>`;
 // ===== PRZEGLĄDARKA (zakładka Ogłoszenia): pełny ekran, karty stron, pasek adresu, historia, wczytywanie =====
-const BR_K = ['bz', 'kt', 'pr'];
-const brSite = k => ({ bz: { host: 'bazar.xyx', ic: '🏷️', cats: BZCAT, k: 'bzC', q: 'bzQ' }, kt: { host: 'kontrakty.xyx', ic: '📄', cats: KTCAT, k: 'ktC', q: 'ktQ' }, pr: { host: 'praca.xyx', ic: '👷', cats: PRCAT, k: 'prC', q: 'prQ' } })[k];
+const BR_K = ['bz', 'kt', 'pr', 'kp'];
+const brSite = k => ({ bz: { host: 'bazar.xyx', ic: '🏷️', cats: BZCAT, k: 'bzC', q: 'bzQ' }, kt: { host: 'kontrakty.xyx', ic: '📄', cats: KTCAT, k: 'ktC', q: 'ktQ' }, pr: { host: 'praca.xyx', ic: '👷', cats: PRCAT, k: 'prC', q: 'prQ' }, kp: { host: 'kadry.xyx', ic: '🪪', cats: KPCAT, k: 'kpC', q: 'kpQ' } })[k];
 const slug = t => String(t).toLowerCase().replace(/ł/g, 'l').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const brCur = () => ui.brErr ? 'err' : ui.bzSite === 'home' ? 'home' : BR_K.includes(ui.bzSite) ? ui.bzSite : 'bz';
 function brUrl() {
   const s = brCur(); if (s === 'home') return 'xyx://start'; if (s === 'err') return ui.brErr;
   const o = brSite(s), c = ui[o.k] || 'all', cat = o.cats.find(x => x[0] === c), q = ui[o.q];
-  if (!(S.brAcc || {})[s]) return o.host + '/rejestracja';
+  if (s !== 'kp' && !(S.brAcc || {})[s]) return o.host + '/rejestracja';
   if (!lgOn(s)) return o.host + '/logowanie';
+  if (s === 'kp' && ui.kpId != null) { const d = (S.drv || []).find(x => x.id == ui.kpId); return `${o.host}/pracownik/${ui.kpId}${d ? '-' + slug(d.n) : ''}`; }
   return o.host + (c !== 'all' && cat ? '/' + slug(cat[1]) : '') + (q ? '?q=' + String(q).trim().replace(/\s+/g, '+') : '');
 }
-const brState = () => { const s = brCur(); return { s, c: BR_K.includes(s) ? ui[brSite(s).k] || 'all' : null, err: ui.brErr || null }; };
-const brSame = (a, b) => a.s === b.s && a.c === b.c && a.err === b.err;
+const brState = () => { const s = brCur(); return { s, c: BR_K.includes(s) ? ui[brSite(s).k] || 'all' : null, err: ui.brErr || null, id: s === 'kp' ? ui.kpId ?? null : null }; };
+const brSame = (a, b) => a.s === b.s && a.c === b.c && a.err === b.err && (a.id ?? null) === (b.id ?? null);
 function brApply(st) {
   ui.brErr = st.s === 'err' ? st.err : null;
   if (st.s !== 'err') ui.bzSite = st.s;
   if (st.c && BR_K.includes(st.s)) ui[brSite(st.s).k] = st.c;
+  if (st.s === 'kp') ui.kpId = st.id ?? null;
   ui.bzMore = ui.ktMore = ui.prMore = 1; ui.bzCatX = null; ui.bzArm = null;
 }
 function brLoad(ms) { // animacja wczytywania strony
@@ -1385,7 +1387,8 @@ function brGoUrl(t0) { // pasek adresu: adres strony albo szukanie na bieżącej
   if (!m) { const s = BR_K.includes(brCur()) ? brCur() : 'bz', o = brSite(s); ui[o.q] = t; return brNav({ s, c: ui[o.k] || 'all', err: null }, 450); }
   const site = BR_K.find(k => brSite(k).host === m[1]);
   if (!site) return brNav({ s: 'err', c: null, err: m[1] }, 800);
-  const o = brSite(site), path = decodeURIComponent((m[2] || '/').slice(1).split('/')[0]), cat = o.cats.find(x => slug(x[1]) === path || x[0] === path);
+  const parts = decodeURIComponent((m[2] || '/').slice(1)).split('/'), path = parts[0], o = brSite(site), cat = o.cats.find(x => slug(x[1]) === path || x[0] === path);
+  if (site === 'kp' && path === 'pracownik') { const id = parseInt(parts[1], 10); return brNav({ s: 'kp', c: ui.kpC || 'all', err: null, id: (S.drv || []).some(d => d.id === id) ? id : null }, 450); }
   const q = m[3] ? new URLSearchParams(m[3]).get('q') : null; ui[o.q] = q || '';
   brNav({ s: site, c: cat ? cat[0] : 'all', err: null }, 600);
 }
@@ -1400,7 +1403,7 @@ const BRI = { // ikony paska
 };
 function brChrome() {
   const cur = brCur(), L = ui.brL, el = L ? Date.now() - L.t0 : 0, done = !L && ui.brDone && Date.now() - ui.brDone < 700, fresh = ui.brOpen && Date.now() - ui.brOpen < 600;
-  const tabs = BR_K.map(k => { const o = brSite(k), on = cur === k; return `<button class="brTab ${on ? 'on' : ''}" data-a="brTab" data-v="${k}"><i>${on && L ? '<b class="brSpin"></b>' : o.ic}</i><span>${o.host}</span></button>`; }).join('');
+  const tabs = BR_K.map(k => { const o = brSite(k), on = cur === k; return `<button class="brTab ${on ? 'on' : ''}" data-a="brTab" data-v="${k}" aria-label="${o.host}"><i>${on && L ? '<b class="brSpin"></b>' : o.ic}</i><span>${o.host}</span></button>`; }).join('');
   const ic = L ? '<b class="brSpin"></b>' : cur === 'err' ? BRI.warn : cur === 'home' ? BRI.home : BRI.lock;
   return `<div class="brC ${fresh ? 'brIn' : ''}"><div class="brTabs">${tabs}</div>
     <div class="brBar"><button class="brB" data-a="brBack" ${ui.bhi > 0 ? '' : 'disabled'} aria-label="Wstecz">${BRI.back}</button><button class="brB" data-a="brFwd" ${ui.bh && ui.bhi < ui.bh.length - 1 ? '' : 'disabled'} aria-label="Dalej">${BRI.fwd}</button>
@@ -1420,13 +1423,14 @@ function brSkel(s) { // szkielet strony w trakcie wczytywania
 function brHomePage() { // xyx://start
   const nBz = BZ.length + AUC.length + aiUsed().length, nKt = ktAi().length + KT.filter(x => x.st === 'open').length, nPr = drvPool(S).length + PR.length;
   const apps = (S.jobs || []).filter(a => a.st === 'on').reduce((a, j) => a + (j.apps || []).length, 0), cts = (S.ct || []).filter(c => c.st === 'on').length;
-  const tile = (k, d, n, x) => { const a = (S.brAcc || {})[k], on = a && lgOn(k);
+  const tile = (k, d, n, x) => { const a = k === 'kp' ? { mail: kpMail() } : (S.brAcc || {})[k], on = a && lgOn(k);
     return `<div class="brTile"><button class="brTileM" data-a="brTab" data-v="${k}"><span class="brTi">${brSite(k).ic}</span><span class="grow"><b>${brSite(k).host}</b><small>${d}</small><small class="pos">${n}${x ? ` · ${x}` : ''}</small></span></button>
       <div class="brAccL"><span>${!a ? '👤 bez konta' : on ? `🟢 zalogowano: ${esc(a.mail || '')}` : '⚪ wylogowano'}</span>${on ? `<button class="lnk" data-a="lgOut" data-v="${k}">Wyloguj</button>` : ''}</div></div>`; };
   return `<div class="brHome"><div class="brHL">xyx<span>://start</span></div><div class="mut small" style="margin:-4px 0 14px">Strony w sieci XyxWord. Wpisz adres albo szukaj w pasku u góry.</div>
     ${tile('bz', 'Pojazdy, działki, komis i licytacje komornicze', `${nBz.toLocaleString('pl-PL')} ${pl(nBz, 'ogłoszenie', 'ogłoszenia', 'ogłoszeń')}`, '')}
     ${tile('kt', 'Kontrakty od firm i od graczy', `${nKt.toLocaleString('pl-PL')} ${pl(nKt, 'kontrakt', 'kontrakty', 'kontraktów')}`, cts ? `Twoich przyjętych: ${cts}` : '')}
-    ${tile('pr', 'Kierowcy szukający pracy i ogłoszenia o pracę', `${nPr.toLocaleString('pl-PL')} ${pl(nPr, 'kandydat', 'kandydatów', 'kandydatów')}`, apps ? `📨 zgłoszenia: ${apps}` : '')}</div>`;
+    ${tile('pr', 'Kierowcy szukający pracy i ogłoszenia o pracę', `${nPr.toLocaleString('pl-PL')} ${pl(nPr, 'kandydat', 'kandydatów', 'kandydatów')}`, apps ? `📨 zgłoszenia: ${apps}` : '')}
+    ${tile('kp', 'Panel pracownika: Twoi kierowcy, pojazdy, zmiany, płace', `${(S.drv || []).length} ${pl((S.drv || []).length, 'pracownik', 'pracowników', 'pracowników')}`, S.veh.filter(u => !drvsOf(S, u).length).length ? `⚠️ aut bez kierowcy: ${S.veh.filter(u => !drvsOf(S, u).length).length}` : '')}</div>`;
 }
 function brErrPage() {
   return `<div class="brErr"><div class="brErrI">🔌</div><h2>Nie można otworzyć tej strony</h2><p>Adres <b>${esc(ui.brErr)}</b> nie istnieje w sieci XyxWord.</p><p class="mut small">ERR_NAME_NOT_RESOLVED</p>
@@ -1475,7 +1479,7 @@ const lgOn = k => !!((ui.brIn || {})[k] || ((S.brAcc || {})[k] || {}).rem);
 const LG = { st: 450, ce: 55, gap: 300, cp: 85, pn: 12 };
 function lgState(k) {
   const r = ui.lgRun && ui.lgRun.k === k ? ui.lgRun : (ui.lgRun = { k, t0: Date.now() });
-  const mail = ((S.brAcc || {})[k] || {}).mail || accMail(), el = RM ? 1e9 : Date.now() - r.t0;
+  const mail = k === 'kp' ? kpMail() : ((S.brAcc || {})[k] || {}).mail || accMail(), el = RM ? 1e9 : Date.now() - r.t0;
   const e1 = LG.st + mail.length * LG.ce, p0 = e1 + LG.gap, p1 = p0 + LG.pn * LG.cp;
   const ne = el < LG.st ? 0 : Math.min(mail.length, Math.floor((el - LG.st) / LG.ce) + 1), np = el < p0 ? 0 : Math.min(LG.pn, Math.floor((el - p0) / LG.cp) + 1);
   return { mail, ne, np, f: el < LG.st ? '' : el < e1 ? 'm' : el < p1 ? 'p' : '', ready: el >= p1 };
@@ -1495,7 +1499,7 @@ function lgPage(k) {
   const o = brSite(k), x = lgState(k), go = ui.lgGo && ui.lgGo.k === k;
   if (!x.ready) setTimeout(lgTick, 0);
   return `<div class="acc"><div class="accLogo">${o.host.split('.')[0]}<span>.xyx</span></div><div class="accCard lg">
-    <h2>Zaloguj się</h2><p class="mut">Witaj ponownie w ${o.host}</p>
+    <h2>Zaloguj się</h2><p class="mut">${k === 'kp' ? `Panel pracownika · ${esc(S.name)}` : `Witaj ponownie w ${o.host}`}</p>
     <label class="f">E-mail</label><div class="lgF ${x.f === 'm' ? 'on' : ''}" id="lgM"><span class="tx">${esc(x.mail.slice(0, x.ne))}</span><i class="caret"></i></div>
     <label class="f">Hasło</label><div class="lgF pw ${x.f === 'p' ? 'on' : ''}" id="lgP"><span class="tx">${'•'.repeat(x.np)}</span><i class="caret"></i></div>
     <div class="lgRow"><label class="accTos"><input type="checkbox" id="lgRem" ${ui.lgRem ? 'checked' : ''}><span>Zapamiętaj mnie</span></label><span class="mut small">Nie pamiętasz hasła?</span></div>
@@ -1506,12 +1510,95 @@ function lgGo(k) {
   if (ui.lgGo || !lgState(k).ready) return;
   const rem = !!($('lgRem') || {}).checked; ui.lgRem = rem; ui.lgGo = { k, t0: Date.now() };
   clearTimeout(ui.lgT);
-  ui.lgT = setTimeout(() => { (ui.brIn = ui.brIn || {})[k] = 1; if (rem && S.brAcc && S.brAcc[k]) S.brAcc[k].rem = 1; ui.lgGo = null; ui.lgRun = null; toast(`Zalogowano na ${brSite(k).host}`); brLoad(550); save(); if (ui.tab === 'bazar') render(true); }, RM ? 0 : 950);
+  ui.lgT = setTimeout(() => { (ui.brIn = ui.brIn || {})[k] = 1; if (rem) { S.brAcc = S.brAcc || {}; (S.brAcc[k] = S.brAcc[k] || { mail: lgState(k).mail, t: Date.now() }).rem = 1; } ui.lgGo = null; ui.lgRun = null; toast(`Zalogowano na ${brSite(k).host}`); brLoad(550); save(); if (ui.tab === 'bazar') render(true); }, RM ? 0 : 950);
 }
 function lgOut(k) { if (ui.brIn) delete ui.brIn[k]; if (S.brAcc && S.brAcc[k]) delete S.brAcc[k].rem; ui.lgRun = null; toast(`Wylogowano z ${brSite(k).host}`); }
+// ===== kadry.xyx — PANEL PRACOWNIKA (strona w przeglądarce) =====
+const KPCAT = [['all', 'Wszyscy', '👥'], ['on', 'W pracy', '🟢'], ['ot', 'Nadgodziny', '🕐'], ['res', 'Rezerwa', '🪑'], ['low', 'Niskie morale', '😟'], ['graf', 'Grafik zmian', '📅']];
+const kpMail = () => `${slug(S.ceo || 'prezes').replace(/-/g, '.') || 'prezes'}@${slug(S.name || 'firma').replace(/-/g, '') || 'firma'}.xyx`;
+function drvStat(d) { // co teraz robi pracownik
+  const u = S.veh.find(v => v.id === d.vid), h = clockH(S), on = onSh(d, h);
+  if (!u) return on ? { k: 'res', ic: '🪑', t: 'w rezerwie — płatna zmiana' } : { k: 'res', ic: '🪑', t: 'rezerwa' };
+  if (on) return u.st !== 'idle' ? { k: 'run', ic: '🟢', t: 'w trasie' } : { k: 'on', ic: '🟢', t: u.wait ? `na zmianie — ${u.wait}` : 'na zmianie — czeka na kurs' };
+  if (otNow(S, u) && drvLast(S, u) === d) return { k: 'ot', ic: '🕐', t: 'nadgodziny — wraca do bazy' };
+  const inH = ((d.sh[0] - h) + 24) % 24;
+  return { k: 'off', ic: '💤', t: `poza zmianą — zaczyna za ${durTxt(inH * HOUR)}` };
+}
+function vehLine(u) {
+  if (!u) return '';
+  if (u.st !== 'idle') { const t = gNow(), ph = t < u.tD ? 'załadunek' : t < u.tA ? 'w drodze' : u.job === 'pick' ? 'odbiór towaru' : u.job === 'home' ? 'wraca do garażu' : 'rozładunek'; return `${ph} · ${LOC[u.from] ? LOC[u.from].n : '?'} → ${LOC[u.to] ? LOC[u.to].n : '?'} · ${durTxt(Math.max(0, u.t1 - t))} do celu`; }
+  return `${u.wait ? u.wait : 'wolny'} · ${LOC[u.at] ? LOC[u.at].n : '?'}`;
+}
+const hireDay = d => Math.max(1, Math.floor(((S.hour || 0) - Math.max(0, (S.clock - (d.t0 || S.clock)) / HOUR)) / 24) + 1);
+function kpList() {
+  const cat = ui.kpC || 'all', q = (ui.kpQ || '').trim().toLowerCase();
+  let it = (S.drv || []).map(d => ({ d, s: drvStat(d), u: S.veh.find(v => v.id === d.vid) }));
+  if (cat === 'on') it = it.filter(x => x.s.k === 'run' || x.s.k === 'on'); else if (cat === 'ot') it = it.filter(x => x.s.k === 'ot' || x.d.otD); else if (cat === 'res') it = it.filter(x => !x.u); else if (cat === 'low') it = it.filter(x => x.d.m < 50);
+  if (q) it = it.filter(x => [x.d.n, x.u ? uName(x.u, false) : 'rezerwa', x.s.t, x.d.lid && LOC[x.d.lid] && LOC[x.d.lid].n, drvLvl(x.d), 'kat ' + katTxt(x.d)].some(t => t && String(t).toLowerCase().includes(q)));
+  const so = ui.kpS || 'name';
+  return it.sort(so === 'mor' ? (a, b) => a.d.m - b.d.m : so === 'exp' ? (a, b) => (b.d.x || 0) - (a.d.x || 0) : so === 'pay' ? (a, b) => b.d.w - a.d.w : so === 'veh' ? (a, b) => (a.u ? uName(a.u, false) : '~').localeCompare(b.u ? uName(b.u, false) : '~', 'pl') : (a, b) => a.d.n.localeCompare(b.d.n, 'pl'));
+}
+function kpRow({ d, s, u }) {
+  return `<div class="ktC kpR" data-a="kpOpen" data-id="${d.id}" role="button" tabindex="0"><span class="av">${esc(d.n.slice(0, 1))}<i class="dot ${s.k}"></i></span>
+    <div class="grow"><b>${esc(d.n)}</b><small>${u ? `${uIc(u, false)} ${uName(u, false)}` : '🪑 rezerwa'} · ${shTxt(d.sh)} · ${katB(d)}</small><small>${s.ic} ${esc(s.t)}</small></div>
+    <div class="ktP"><b>${mL(d.w, drvLid(d))}<span class="ktU">/h</span></b><small class="${d.m < 30 ? 'neg' : d.m < 50 ? 'yel' : 'pos'}">${mIc(d.m)} ${Math.round(d.m)}%</small></div></div>`;
+}
+const kpCntTxt = n => `${n} ${pl(n, 'pracownik', 'pracowników', 'pracowników')}`;
+function kpGraf() { // grafik zmian: każdy pojazd, 24 h
+  const hn = Math.floor(clockH(S)) % 24, hd = `<div class="kpGh"><span></span><div>${[0, 6, 12, 18].map(h => `<i style="left:${h / 24 * 100}%">${h}</i>`).join('')}</div></div>`;
+  const row = (lbl, ds, add) => `<div class="kpG"><span class="kpGl">${lbl}</span><div class="kpGb">${Array.from({ length: 24 }, (_, h) => { const i = ds.findIndex(d => onSh(d, h + .5)); return `<i class="${i < 0 ? '' : 'd' + i}${h === hn ? ' now' : ''}"></i>`; }).join('')}</div>
+    <div class="kpGd">${ds.map((d, i) => `<button class="kpGc d${i}" data-a="kpOpen" data-id="${d.id}">${esc(shortN(d.n))} ${shTxt(d.sh)}</button>`).join('')}${add || ''}</div></div>`;
+  let h = hd + S.veh.map(u => row(`${uIc(u, false)} ${uName(u, false)}`, drvsOf(S, u), drvsOf(S, u).length < DRV_MAX ? `<button class="kpGc add" data-a="drvPick" data-id="${u.id}">+ kierowca</button>` : '')).join('');
+  const fr = drvFree(S); if (fr.length) h += `<div class="kpGs">🪑 Rezerwa</div>` + fr.map(d => row(`🪑 ${esc(shortN(d.n))}`, [d], '')).join('');
+  return S.veh.length || fr.length ? h : '<div class="bzEmpty"><b>Nie masz jeszcze pojazdów ani pracowników</b></div>';
+}
+function vKadrySite() {
+  if (ui.kpId != null) { const d = (S.drv || []).find(x => x.id == ui.kpId); if (d) return kpPage(d); ui.kpId = null; }
+  const ds = S.drv || [], st = ds.map(drvStat), cat = ui.kpC || 'all', noD = S.veh.filter(u => !drvsOf(S, u).length).length;
+  const cost = ds.reduce((a, d) => a + dayCost(d.w, d.sh), 0), am = ds.length ? ds.reduce((a, d) => a + d.m, 0) / ds.length : 0, otH = ds.reduce((a, d) => a + (d.otD || 0), 0);
+  let h = `<div class="bzTop"><div class="bzLogo">kadry<span>.xyx</span></div><button class="bzAdd" data-a="toPraca">+ Zatrudnij</button></div>
+    <div class="kpCo">Panel pracownika · <b>${esc(S.name)}</b></div>
+    <div class="kpSt">${[[ds.length, 'pracowników'], [st.filter(x => x.k === 'run' || x.k === 'on').length, 'w pracy teraz'], [st.filter(x => x.k === 'res').length, 'w rezerwie'], [noD, 'aut bez kierowcy', noD ? 'neg' : ''], [mH(cost), 'płace na dobę'], [ds.length ? `${mIc(am)} ${Math.round(am)}%` : '—', 'średnie morale'], [`${otH} h`, 'nadgodziny dziś', otH ? 'yel' : ''], [st.filter(x => x.k === 'ot').length, 'teraz po godzinach']].map(([v, l, c]) => `<div><b class="${c || ''}">${v}</b><span>${l}</span></div>`).join('')}</div>
+    <label class="bzSearch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3a7 7 0 0 1 5.6 11.2l5.1 5.1-1.4 1.4-5.1-5.1A7 7 0 1 1 10 3Zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z"/></svg><input data-kpq placeholder="Szukaj: imię, pojazd, miasto, kat." value="${esc(ui.kpQ || '')}" enterkeyhint="search"></label>
+    <div class="bzCats">${KPCAT.map(([id, n, i]) => `<button class="${id === cat ? 'on' : ''}" data-a="kpC" data-v="${id}"><i>${i}</i><span>${n}</span></button>`).join('')}</div>`;
+  if (cat === 'graf') return h + `<div class="mut small" style="margin:2px 0 8px">Zielone i niebieskie pola — godziny zmian kierowców. Pojazd jeździ tylko w tych godzinach; ramka — teraz. Dotknij kierowcy, żeby zmienić jego zmianę.</div>` + kpGraf();
+  const it = kpList();
+  h += `<div class="bzBar"><b id="kpCnt">${kpCntTxt(it.length)}</b><select data-in="kpS" aria-label="Sortuj">${[['name', 'Imię'], ['veh', 'Pojazd'], ['mor', 'Najniższe morale'], ['exp', 'Doświadczenie'], ['pay', 'Najwyższa płaca']].map(([k, n]) => `<option value="${k}" ${k === (ui.kpS || 'name') ? 'selected' : ''}>${n}</option>`).join('')}</select></div>`;
+  h += `<div id="kpRes" class="ktL">${it.map(kpRow).join('') || `<div class="bzEmpty"><b>${ds.length ? 'Nikt nie pasuje' : 'Nie masz jeszcze pracowników'}</b>${ds.length ? '' : '<button class="btn p s" data-a="toPraca">Znajdź kierowców na praca.xyx</button>'}</div>`}</div>`;
+  if (ds.length) h += `<div class="kpAct"><span class="grow small">Podwyżka dla wszystkich</span>${[5, 10].map(p => `<button class="btn s" data-a="kpRaise" data-v="${p}">${ui.bzArm === 'raise' + p ? `Na pewno +${p}%?` : `+${p}%`}</button>`).join('')}</div>`;
+  return h;
+}
+function kpPage(d) { // karta pracownika
+  const u = S.veh.find(v => v.id === d.vid), s = drvStat(d), lid = drvLid(d), cur = curOfCC(d.cc), mw = minW(d.cc), ex = drvExp(d), len = shLen(d.sh), t = drvTarget(d), why = drvWhy(d), y = drvYrs(d), f = drvFd(d);
+  const opts = S.veh.filter(v => v.id === d.vid || (katOk(d, v) && drvsOf(S, v).length < DRV_MAX)).sort((a, b) => km(a.home, lid) - km(b.home, lid));
+  const hn = Math.floor(clockH(S)) % 24, cells = Array.from({ length: 24 }, (_, h) => `<i class="${onSh(d, h + .5) ? (isNight(h) ? 'n' : 'd0') : ''}${h === hn ? ' now' : ''}"></i>`).join('');
+  const nH = nightH(d.sh), mate = u ? drvsOf(S, u).filter(x => x !== d) : [];
+  return `<div class="kpP"><button class="kpBack" data-a="kpList">${BRI.back}<span>Wszyscy pracownicy</span></button>
+    <div class="cvHero"><span class="av">${esc(d.n.slice(0, 1))}</span><div><b>${esc(d.n)}</b><small>${d.age ? `${d.age} ${pl(d.age, 'rok', 'lata', 'lat')} · ` : ''}${d.lid && LOC[d.lid] ? esc(LOC[d.lid].n) + ' ' + flag(LOC[d.lid].cc) : ''}</small><small class="kpS ${s.k}">${s.ic} ${esc(s.t)}</small></div></div>
+    <div class="bzParams">${[['Stanowisko', `Kierowca · kat. ${katTxt(d)}`], ['Doświadczenie', `${drvLvl(d)} · ${yrTxt(d)}`], ['Zatrudniony', `dzień ${hireDay(d)}`], ['U Ciebie', `${Math.round(d.hW || 0)} h pracy`],
+      ['Nadgodziny', d.otD || d.otY ? `dziś ${d.otD || 0} h · wczoraj ${d.otY || 0} h` : 'brak'], ['Wypłacono', mL(d.paidT || 0, lid)], ['Staż za kółkiem', `${Math.round(d.x || 0).toLocaleString('pl-PL')} h`], ['Kraj zatrudnienia', `${flag(d.cc)} ${esc(cName(d.cc))}`]].map(([a, b]) => `<span><i>${a}</i>${b}</span>`).join('')}</div>
+    <h3>Pojazd</h3>
+    <select data-in="kpV" data-id="${d.id}"><option value="">🪑 Rezerwa — bez pojazdu</option>${opts.map(v => `<option value="${v.id}" ${v.id === d.vid ? 'selected' : ''}>${uIc(v, false)} ${uName(v, false)} (${esc(LOC[v.home] ? LOC[v.home].n : '?')}) · ${drvsOf(S, v).length}/${DRV_MAX}</option>`).join('')}</select>
+    ${u ? `<div class="mut small" style="margin-top:6px">${uIc(u, false)} Teraz: ${esc(vehLine(u))}${mate.length ? ` · drugi kierowca: ${mate.map(x => `<button class="lnk" data-a="kpOpen" data-id="${x.id}">${esc(x.n)} (${shTxt(x.sh)})</button>`).join(', ')}` : ' · jedyny kierowca tego auta'}</div>` : `<div class="mut small" style="margin-top:6px">W rezerwie dostaje płacę za zmianę, ale nie jeździ.</div>`}
+    <h3>Zmiana</h3>
+    <div class="row" style="gap:6px"><select data-in="kpH0" data-id="${d.id}">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === d.sh[0] ? 'selected' : ''}>${hhmm(h)}</option>`).join('')}</select><span class="mut">–</span>
+      <select data-in="kpH1" data-id="${d.id}">${Array.from({ length: 24 }, (_, h) => h + 1).map(h => `<option value="${h % 24}" ${h % 24 === d.sh[1] ? 'selected' : ''}>${h === 24 ? '24:00' : hhmm(h)}</option>`).join('')}</select><span class="grow mut small" style="text-align:right">${len} h${len > 8 ? ' · <span class="neg">ponad 8 h</span>' : ''}</span></div>
+    <div class="h24 kp">${cells}</div><div class="h24l"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div>
+    <div class="mut small" style="margin-top:4px">${nH ? `${nH} h nocnych (22–6) — +25% za te godziny. ` : ''}Po końcu zmiany kończy kurs i wraca do bazy — nadgodziny +25%.</div>
+    <h3>Płaca</h3>
+    <div class="row" style="gap:8px"><input type="number" inputmode="decimal" step="0.1" min="${(mw * rate(cur)).toFixed(2)}" value="${(d.w * rate(cur)).toFixed(2)}" data-in="kpW" data-id="${d.id}" style="flex:1"><span class="mut small">${cur}/h</span></div>
+    <div class="chips">${[['minimalna', mw], ['oczekiwana', ex], ['+10%', ex * 1.1], ['+25%', ex * 1.25]].map(([n, v]) => `<button data-a="kpWset" data-id="${d.id}" data-v="${v}">${n} · ${mL(v, lid)}</button>`).join('')}</div>
+    <div class="mut small" style="margin-top:4px">Oczekuje ${mL(ex, lid)}/h · minimalna (${flag(d.cc)} ${esc(cName(d.cc))}) ${mL(mw, lid)}/h · koszt ${mL(dayCost(d.w, d.sh), lid)} na dobę</div>
+    <h3>Morale</h3>
+    <div class="row" style="gap:10px"><div class="mbar grow" style="margin:0"><i style="width:${d.m}%"></i><b style="left:${t}%"></b></div><b class="mor ${d.m < 30 ? 'bad' : d.m < 50 ? 'mid' : ''}">${mIc(d.m)} ${Math.round(d.m)}%</b></div>
+    <div class="mut small" style="margin-top:4px">${why.length ? why.join(' · ') : 'zadowolony'}${Math.abs(t - d.m) > 3 ? ` — ${t > d.m ? 'rośnie' : 'spada'} do ${Math.round(t)}%` : ''}${d.m < 30 ? ' · <span class="neg">może odejść!</span>' : d.m < 50 ? ' · jedzie wolniej i pali więcej' : ''}</div>
+    <h3>Wpływ na jazdę</h3>
+    <div class="bzParams">${[['Czas jazdy', f.t < 1 ? `${((1 - f.t) * 100).toFixed(1).replace('.', ',')}% szybciej` : f.t > 1 ? `<span class="neg">${((f.t - 1) * 100).toFixed(1).replace('.', ',')}% wolniej</span>` : 'bez zmian'], ['Paliwo', f.f < 1 ? `${((1 - f.f) * 100).toFixed(1).replace('.', ',')}% mniej` : f.f > 1 ? `<span class="neg">${((f.f - 1) * 100).toFixed(1).replace('.', ',')}% więcej</span>` : 'bez zmian']].map(([a, b]) => `<span><i>${a}</i>${b}</span>`).join('')}</div>
+    <div class="btns" style="margin-top:14px">${u ? `<button class="btn" style="flex:1" data-a="kpRes" data-id="${d.id}">Do rezerwy</button>` : ''}<button class="btn" style="flex:1" data-a="kpFire" data-id="${d.id}">${ui.drvFire === d.id ? 'Na pewno zwolnić?' : 'Zwolnij'}</button></div></div>`;
+}
 function vBazar() {
   const cur = brCur(), fresh = !ui.brL && ui.brDone && Date.now() - ui.brDone < 500;
-  const page = ui.brL ? brSkel(cur) : BR_K.includes(cur) && !(S.brAcc || {})[cur] ? accPage(cur) : BR_K.includes(cur) && !lgOn(cur) ? lgPage(cur) : cur === 'home' ? brHomePage() : cur === 'err' ? brErrPage() : cur === 'kt' ? vKontraktySite() : cur === 'pr' ? vPracaSite() : vBazar0();
+  const page = ui.brL ? brSkel(cur) : BR_K.includes(cur) && cur !== 'kp' && !(S.brAcc || {})[cur] ? accPage(cur) : BR_K.includes(cur) && !lgOn(cur) ? lgPage(cur) : cur === 'kp' ? vKadrySite() : cur === 'home' ? brHomePage() : cur === 'err' ? brErrPage() : cur === 'kt' ? vKontraktySite() : cur === 'pr' ? vPracaSite() : vBazar0();
   return `<div class="bz brw">${brChrome()}<div class="brPage ${fresh ? 'in' : ''}">${page}</div></div>`;
 }
 function brBack() { if (!(ui.bhi > 0)) return false; ui.bhi--; $('modal').hidden = true; brApply(ui.bh[ui.bhi]); brLoad(320); $('view').scrollTop = 0; return true; }
@@ -2042,7 +2129,9 @@ function drvWhy(d) { // co wpływa na morale
 }
 const drvTarget = d => clamp(70 + clamp((d.w / drvExp(d) - 1) * 80, -50, 25) + (shLen(d.sh) > 8 ? -5 * (shLen(d.sh) - 8) : shLen(d.sh) <= 6 ? 3 : 0), 0, 100); // 70 = zadowolony; płaca −20% → −16, każda godzina ponad 8 → −5
 function drvF(s, u) { // wpływ kierowcy na czas i paliwo: doświadczenie pomaga, niskie morale szkodzi
-  const d = drvOn(s, u) || drvsOf(s, u)[0]; if (!d) return { t: 1, f: 1 };
+  const d = drvOn(s, u) || drvsOf(s, u)[0]; if (!d) return { t: 1, f: 1 }; return drvFd(d);
+}
+function drvFd(d) {
   const y = drvYrs(d), low = d.m < 50 ? (50 - d.m) / 250 : 0;
   return { t: (1 - .004 * y) * (1 + low), f: (1 - .006 * y) * (1 + low) };
 }
@@ -2071,7 +2160,7 @@ function drvHourly(s) { // co godzinę: płace (+25% nocą), nadgodziny (+25%), 
   for (const d of s.drv || []) if (d.vid != null && !s.veh.some(v => v.id === d.vid)) { d.vid = null; addNews(s, `👤 ${d.n} przechodzi do rezerwy — jego pojazdu nie ma już w firmie`); }
   for (const d of s.drv || []) {
     const u = s.veh.find(v => v.id === d.vid);
-    if (onSh(d, h)) { const c = curOfCC(d.cc), v = d.w * (1 + (night ? NIGHT_K : 0)); pay[c] = (pay[c] || 0) + v; if (night) d.nD = (d.nD || 0) + v - d.w; if (u && u.st !== 'idle') d.x = (d.x || 0) + 1; }
+    if (onSh(d, h)) { const c = curOfCC(d.cc), v = d.w * (1 + (night ? NIGHT_K : 0)); pay[c] = (pay[c] || 0) + v; d.paidT = (d.paidT || 0) + v; d.hW = (d.hW || 0) + 1; if (night) d.nD = (d.nD || 0) + v - d.w; if (u && u.st !== 'idle') d.x = (d.x || 0) + 1; }
     d.m = clamp((d.m ?? 70) + (drvTarget(d) - (d.m ?? 70)) * .04, 0, 100);
   }
   for (const u of s.veh) { // nadgodziny: zmiana się skończyła, a pojazd jeszcze jedzie (kończy kurs, wraca do bazy)
@@ -2079,7 +2168,7 @@ function drvHourly(s) { // co godzinę: płace (+25% nocą), nadgodziny (+25%), 
     if (u.st === 'idle') { drvHome(s, u); if (u.st === 'idle') continue; }
     const d = drvLast(s, u); if (!d) continue;
     const c = curOfCC(d.cc), v = d.w * (1 + OT_K + (night ? NIGHT_K : 0));
-    pay[c] = (pay[c] || 0) + v; d.x = (d.x || 0) + 1; d.otD = (d.otD || 0) + 1; d.otC = (d.otC || 0) + v;
+    pay[c] = (pay[c] || 0) + v; d.paidT = (d.paidT || 0) + v; d.hW = (d.hW || 0) + 1; d.x = (d.x || 0) + 1; d.otD = (d.otD || 0) + 1; d.otC = (d.otC || 0) + v;
   }
   for (const c in pay) { payC(s, c, pay[c]); fin(s, 'plac', -pay[c]); } // pay w $ (payC przelicza na walutę)
 }
@@ -2244,7 +2333,8 @@ function drvOne(id) { // jeden kierowca: pojazd, płaca, zmiana
     <div class="mut small" style="margin:4px 0 10px">${d.age ? `${d.age} ${pl(d.age, 'rok', 'lata', 'lat')} · ` : ''}prawo jazdy kat. ${katTxt(d)}${d.lid && LOC[d.lid] ? ` · mieszka: ${esc(LOC[d.lid].n)}` : ''}</div>
     <label class="f">Pojazd</label><select data-in="drvV" data-id="${d.id}"><option value="">🪑 Rezerwa (bez pojazdu — płaca za zmianę leci dalej)</option>${opts.map(u => `<option value="${u.id}" ${u.id === d.vid ? 'selected' : ''}>${uIc(u, false)} ${uName(u, false)} (${esc(LOC[u.home] ? LOC[u.home].n : '?')}) · ${drvsOf(S, u).length}/${DRV_MAX}</option>`).join('')}</select>
     ${S.veh.some(u => !katOk(d, u)) ? `<div class="mut small" style="margin-top:4px">Bez kat. ${KAT[katOf(d)] < 1 ? 'C nie poprowadzi ciężarówek ani TIR-ów' : 'C+E nie poprowadzi TIR-ów'}.</div>` : ''}
-    <div style="margin-top:12px">${drvCardHtml(d)}</div></div>`;
+    <div style="margin-top:12px">${drvCardHtml(d)}</div>
+    <button class="btn" style="width:100%;margin-top:10px" data-a="toKadry" data-id="${d.id}">🪪 Pełna karta w panelu pracownika</button></div>`;
 }
 function drvPick(vid) { // wybór kierowcy do pojazdu
   const u = S.veh.find(v => v.id == vid), m = $('modal'); if (!u) { m.hidden = true; return; }
@@ -2272,6 +2362,7 @@ function vDrivers() { // Transport → Kierowcy
   const ds = S.drv || [], free = drvFree(S), noD = S.veh.filter(u => !drvsOf(S, u).length), cost = ds.reduce((a, d) => a + dayCost(d.w, d.sh), 0), am = ds.length ? ds.reduce((a, d) => a + d.m, 0) / ds.length : 0;
   let h = `<div class="fstat"><div><b>${ds.length}</b><span>kierowców</span></div><div><b>${free.length}</b><span>w rezerwie</span></div><div class="${noD.length ? 'bad' : ''}"><b>${noD.length}</b><span>bez kierowcy</span></div></div>`;
   h += `<div class="fab"><button class="btn p" data-a="toPraca">🔎 praca.xyx</button>${free.length && noD.some(u => free.some(d => katOk(d, u))) ? '<button class="btn b" data-a="drvAuto">⚡ Przydziel rezerwę</button>' : `<button class="btn b" data-a="jobNew">📋 Ogłoszenie o pracę</button>`}</div>`;
+  h += `<button class="btn kpLink" data-a="toKadry">🪪 Panel pracownika — kadry.xyx</button>`;
   h += `<div class="mut small" style="margin:0 2px 10px">Płace ${mH(cost)} na dobę${ds.length ? ` · średnie morale ${mIc(am)} ${Math.round(am)}%` : ''}. Pojazd rusza tylko w godzinach zmiany przypisanego kierowcy (zielone i niebieskie pola na pasku). Po końcu zmiany kierowca kończy kurs i wraca do bazy — to nadgodziny, +25%. Praca 22:00–6:00 +25%. Kierowcy w rezerwie też dostają płacę za zmianę.</div>`;
   const otV = S.veh.filter(u => otNow(S, u)), otH = ds.reduce((a, d) => a + (d.otD || 0), 0);
   if (otV.length || otH) h += `<div class="card hint row"><span class="grow small">🕐 Nadgodziny${otV.length ? ` teraz: ${otV.map(u => uName(u, false)).join(', ')} (wraca do bazy)` : ''}${otH ? `${otV.length ? ' · ' : ''}dziś ${otH} h` : ''} · +25%</span></div>`;
@@ -2296,7 +2387,7 @@ function drvPickV(id) { // wybór pojazdu dla kierowcy
 function vKadry() { // Firma → Kadry: podsumowanie (przypisywanie: Transport → Kierowcy)
   const ds = S.drv || [], noD = S.veh.filter(u => !drvsOf(S, u).length), cost = ds.reduce((a, d) => a + dayCost(d.w, d.sh), 0), am = ds.length ? ds.reduce((a, d) => a + d.m, 0) / ds.length : 0;
   let h = `<div class="fstat"><div><b>${ds.length}</b><span>kierowców</span></div><div><b>${mH(cost)}</b><span>płace na dobę</span></div><div><b>${ds.length ? `${mIc(am)} ${Math.round(am)}%` : '—'}</b><span>średnie morale</span></div></div>`;
-  h += `<div class="fab"><button class="btn p" data-a="toDrv">👥 Przypisz kierowców</button><button class="btn b" data-a="toPraca">🔎 praca.xyx</button></div>`;
+  h += `<div class="fab"><button class="btn p" data-a="toDrv">👥 Przypisz kierowców</button><button class="btn b" data-a="toPraca">🔎 praca.xyx</button></div><button class="btn kpLink" data-a="toKadry">🪪 Panel pracownika — kadry.xyx</button>`;
   if (noD.length) h += `<div class="warn">${noD.length} ${pl(noD.length, 'pojazd stoi', 'pojazdy stoją', 'pojazdów stoi')} bez kierowcy: ${noD.slice(0, 4).map(u => `<button class="lnk" data-a="drvPick" data-id="${u.id}">${uName(u, false)}</button>`).join(', ')}${noD.length > 4 ? '…' : ''}</div>`;
   h += `<div class="mut small" style="margin:8px 0">Płacisz za każdą godzinę zmiany; 22:00–6:00 +25%, nadgodziny (dokończenie kursu i powrót do bazy po zmianie) +25%. Morale spada, gdy płaca jest poniżej oczekiwań (rosną z doświadczeniem) albo zmiana trwa ponad 8 h. Przy niskim morale kierowca jedzie wolniej, pali więcej, a poniżej 30% może odejść.</div>`;
   h += ds.map(d => { const u = S.veh.find(v => v.id === d.vid); return `<div class="drvRow card"><span class="av">${esc(d.n.slice(0, 1))}</span><span class="grow" data-a="drvOne" data-id="${d.id}" role="button"><b>${esc(d.n)}</b><small>${u ? `${uIc(u, false)} ${uName(u, false)}` : '🪑 rezerwa'} · ${shTxt(d.sh)} · ${mL(d.w, drvLid(d))}/h</small></span><span class="mor ${d.m < 30 ? 'bad' : d.m < 50 ? 'mid' : ''}">${mIc(d.m)} ${Math.round(d.m)}%</span></div>`; }).join('');
@@ -2661,6 +2752,7 @@ document.addEventListener('input', e => {
     const a = $('lpV'), b = $('lpInfo'), g = document.querySelector(`[data-a=lpGo][data-id="${l.id}"]`); if (a) a.textContent = mL(v, l.lid); if (b) b.textContent = lpInfo(l, v); if (g) g.disabled = v < 1; } }
   if (t.id === 'accMail') ui.accMailV = t.value;
   if (t.id === 'lgRem') ui.lgRem = t.checked;
+  if (t.dataset.kpq !== undefined) { ui.kpQ = t.value; const r = $('kpRes'), n = $('kpCnt'); if (r) { const it = kpList(); r.innerHTML = it.map(kpRow).join('') || '<div class="bzEmpty"><b>Nikt nie pasuje</b></div>'; if (n) n.textContent = kpCntTxt(it.length); } const ub = document.querySelector('[data-url]'); if (ub && document.activeElement !== ub) ub.value = brUrl(); }
   if (t.dataset.pq !== undefined) { ui.prQ = t.value; { const ub = document.querySelector('[data-url]'); if (ub && document.activeElement !== ub) ub.value = brUrl(); } const r = $('prRes'), n = $('prCnt'); if (r) { const it = prList(); r.innerHTML = it.slice(0, 40).map(prRow).join('') || '<div class="bzEmpty"><b>Nikt nie pasuje</b></div>'; if (n) n.textContent = prCntTxt(it.length); } }
   if (t.dataset.kq !== undefined) { ui.ktQ = t.value; { const ub = document.querySelector('[data-url]'); if (ub && document.activeElement !== ub) ub.value = brUrl(); } const r = $('ktRes'), n = $('ktCnt'); if (r) { const it = ktList(); r.innerHTML = it.slice(0, 40).map(ktRow).join('') || '<div class="bzEmpty"><b>Nic nie pasuje</b></div>'; if (n) n.textContent = ktCntTxt(it.length); } }
   if (t.dataset.bq !== undefined) { ui.bzQ = t.value; { const ub = document.querySelector('[data-url]'); if (ub && document.activeElement !== ub) ub.value = brUrl(); } const r = $('bzRes'), n = $('bzCnt'); if (r) { const it = bzList(); r.innerHTML = bzGrid(it); if (n) n.textContent = bzCntTxt(it.length); } }
@@ -4486,6 +4578,15 @@ function act(a, d) {
       drvRelease(S, dd, 'fire'); S.drv = S.drv.filter(x => x !== dd); ui.drvFire = null; addNews(S, `👤 Zwolniono kierowcę ${dd.n} — szuka pracy na praca.xyx`); save(); drvReopen(); render(false); return; }
     case 'drvWset': { const dd = (S.drv || []).find(x => x.id == d.id); if (!dd) return; dd.w = Math.max(minW(dd.cc), +d.v); save(); drvReopen(); render(false); return; }
     case 'drvOne': ui.drvFire = null; drvOne(d.id); return;
+    case 'toKadry': if (ui.tab !== 'bazar') { ui.tab = 'bazar'; ui.brOpen = Date.now(); } brNav({ s: 'kp', c: ui.kpC || 'all', err: null, id: d.id != null && d.id !== '' ? +d.id : null }, 650); break;
+    case 'kpC': brNav({ s: 'kp', c: d.v, err: null, id: null }, 380); break;
+    case 'kpOpen': ui.drvFire = null; if (ui.tab !== 'bazar') { ui.tab = 'bazar'; ui.brOpen = Date.now(); } brNav({ s: 'kp', c: ui.kpC || 'all', err: null, id: +d.id }, 400); break;
+    case 'kpList': { const pv = ui.bh && ui.bh[ui.bhi - 1]; if (pv && pv.s === 'kp' && pv.id == null) brBack(); else brNav({ s: 'kp', c: ui.kpC || 'all', err: null, id: null }, 300); break; }
+    case 'kpWset': { const dd = (S.drv || []).find(x => x.id == d.id); if (!dd) return; dd.w = Math.max(minW(dd.cc), +d.v); toast(`${dd.n}: ${mL(dd.w, drvLid(dd))}/h`); break; }
+    case 'kpRes': { const dd = (S.drv || []).find(x => x.id == d.id); if (!dd) return; drvAssign(S, dd, null); toast(`${dd.n} → rezerwa`); break; }
+    case 'kpFire': { const dd = (S.drv || []).find(x => x.id == d.id); if (!dd) return; if (ui.drvFire !== dd.id) { ui.drvFire = dd.id; break; }
+      drvRelease(S, dd, 'fire'); S.drv = S.drv.filter(x => x !== dd); ui.drvFire = null; addNews(S, `👤 Zwolniono kierowcę ${dd.n} — szuka pracy na praca.xyx`); toast(`Zwolniono: ${dd.n}`); brNav({ s: 'kp', c: ui.kpC || 'all', err: null, id: null }, 300); break; }
+    case 'kpRaise': { const p = +d.v; if (ui.bzArm !== 'raise' + p) { ui.bzArm = 'raise' + p; break; } ui.bzArm = null; for (const dd of S.drv || []) dd.w *= 1 + p / 100; addNews(S, `💰 Podwyżka dla wszystkich kierowców: +${p}%`); toast(`Podwyżka +${p}% dla ${(S.drv || []).length} ${pl((S.drv || []).length, 'osoby', 'osób', 'osób')}`); break; }
     case 'drvPick': ui.drvFire = null; drvPick(d.id); return;
     case 'drvPickV': ui.drvFire = null; drvPickV(d.id); return;
     case 'drvSet': { const dd = (S.drv || []).find(x => x.id == d.id); if (!dd) return; const u = d.v !== '' && d.v != null ? S.veh.find(v => v.id == d.v) : null, e = drvAssign(S, dd, u); if (e) { toast(e); return; }
@@ -4735,6 +4836,12 @@ document.addEventListener('change', e => {
     if (k === 'drvW') { const v = +String(t.value).replace(',', '.') / rate(curOfCC(dd.cc)), mw = minW(dd.cc); if (!(v > 0)) return; if (v < mw - 1e-9) toast(`Nie można płacić mniej niż minimalna krajowa: ${mL(mw, LOC[S.veh.find(u => u.id === dd.vid)?.home] ? S.veh.find(u => u.id === dd.vid).home : S.hl)}/h`); dd.w = Math.max(mw, v); }
     else if (k === 'drvH0') dd.sh[0] = +t.value; else dd.sh[1] = +t.value;
     const u = S.veh.find(v => v.id === dd.vid); if (u && u.st === 'idle' && u.r) routeNext(S, u, false); save(); drvReopen(); render(false); return; }
+  else if (['kpW', 'kpH0', 'kpH1', 'kpV'].includes(k)) { const dd = (S.drv || []).find(x => x.id == t.dataset.id); if (!dd) return;
+    if (k === 'kpW') { const cur = curOfCC(dd.cc), v = (+String(t.value).replace(',', '.') || 0) / rate(cur), mw = minW(dd.cc); if (v < mw - 1e-9) toast(`Nie można płacić mniej niż minimalna krajowa (${mL(mw, drvLid(dd))}/h)`); dd.w = Math.max(mw, v); }
+    else if (k === 'kpH0' || k === 'kpH1') { dd.sh[k === 'kpH0' ? 0 : 1] = +t.value; const u = S.veh.find(v => v.id === dd.vid); if (u && u.st === 'idle' && u.r) routeNext(S, u, false); }
+    else { const u = t.value ? S.veh.find(v => v.id == t.value) : null, e = drvAssign(S, dd, u); toast(e || (u ? `${dd.n} → ${uName(u, false)}` : `${dd.n} → rezerwa`)); }
+    save(); t.blur(); render(true); return; }
+  else if (k === 'kpS') ui.kpS = t.value;
   else if (k === 'drvV') { const dd = (S.drv || []).find(x => x.id == t.dataset.id); if (!dd) return; const u = t.value ? S.veh.find(v => v.id == t.value) : null, e = drvAssign(S, dd, u); if (e) toast(e); else toast(u ? `${dd.n} → ${uName(u, false)}` : `${dd.n} → rezerwa`); save(); drvOne(dd.id); render(false); return; }
   else if (k === 'prS') ui.prS = t.value;
   else if (['cvV', 'cvH0', 'cvLen', 'cvW'].includes(k)) { const N = ui.cv; if (!N) return; if (k === 'cvV') { N.vid = t.value; N.w = null; } else if (k === 'cvH0') N.h0 = +t.value; else if (k === 'cvLen') N.len = +t.value; else N.w = t.value; cvOpen(N.id, N.s); return; }
