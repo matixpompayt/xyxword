@@ -1651,11 +1651,12 @@ function grpSheet(id) { // edycja grupy: nazwa, pojazdy, harmonogram
   const gr = (S.vg || []).find(x => x.id == id), m = $('modal'); if (!gr) { m.hidden = true; return; }
   ui.grpEd = gr.id;
   const homes = [...new Set(S.veh.map(u => u.home))], fh = ui.grpF && homes.includes(ui.grpF) ? ui.grpF : null, list = S.veh.filter(u => !fh || u.home === fh);
-  const cur = slotAt(gr, clockH(S));
+  const cur = slotAt(gr, clockH(S)), sh0 = !m.hidden && m.querySelector('.grpS'), y0 = sh0 ? sh0.scrollTop : 0, l0 = sh0 && sh0.querySelector('.grpV') ? sh0.querySelector('.grpV').scrollTop : 0;
   m.hidden = false;
+  requestAnimationFrame(() => { const sh = m.querySelector('.grpS'); if (sh && sh0) { sh.scrollTop = y0; const v = sh.querySelector('.grpV'); if (v) v.scrollTop = l0; } }); // bez skoku na górę
   m.innerHTML = `<div class="sheet bzDet grpS"><div class="row"><b class="grow" style="font-size:19px">👥 Grupa pojazdów</b><button class="btn s" data-a="close">Zamknij</button></div>
     <label class="f">Nazwa</label><input data-in="grpN" data-id="${gr.id}" maxlength="40" value="${esc(gr.n)}">
-    <label class="f">Pojazdy w grupie (${gr.vs.length})</label>
+    <label class="f">Pojazdy w grupie (<span id="grpCnt">${gr.vs.length}</span>)</label>
     <div class="chips">${[null, ...homes].map(hm => `<button class="${hm === fh ? 'on' : ''}" data-a="grpF" data-v="${hm || ''}">${hm ? `🅿️ ${esc(LOC[hm] ? LOC[hm].n : '?')} <small>${S.veh.filter(u => u.home === hm).length}</small>` : 'Wszystkie'}</button>`).join('')}</div>
     ${fh ? `<div class="btns" style="margin:4px 0 8px"><button class="btn s" data-a="grpAll" data-id="${gr.id}" data-v="${fh}">Zaznacz wszystkie z ${esc(LOC[fh].n)}</button><button class="btn s" data-a="grpNone" data-id="${gr.id}" data-v="${fh}">Odznacz</button></div>` : ''}
     <div class="grpV">${list.map(u => { const on = gr.vs.includes(u.id), og = !on && grpOf(u);
@@ -3735,7 +3736,10 @@ function act(a, d) {
         if (add && !on) { delete u.rNext; if (u.r) { delete u.r; u.wait = ''; } gr.vs.push(vid); }
         else if (!add && on) { gr.vs = gr.vs.filter(x => x !== vid); delete u.rNext; if (u.r && u.r.grp === gr.id) delete u.r; } }
       if (skip) toast(`Pominięto ${skip} ${pl(skip, 'pojazd', 'pojazdy', 'pojazdów')} z innych grup — pojazd może być tylko w jednej grupie`);
-      grpTick(S); save(); grpSheet(gr.id); render(true); return; }
+      grpTick(S); save();
+      const el = d.a === 'grpTog' && document.querySelector(`.grpV [data-a=grpTog][data-v="${d.v}"]`);
+      if (el) { const on = gr.vs.includes(+d.v), ck = el.querySelector('.ck'), c = $('grpCnt'); el.classList.toggle('on', on); if (ck) ck.textContent = on ? '✓' : ''; if (c) c.textContent = gr.vs.length; render(false); return; } // tylko ten wiersz
+      grpSheet(gr.id); render(false); return; }
     case 'grpRt': { const gr = (S.vg || []).find(x => x.id == d.id); if (!gr) return; if (!gr.vs.length) { toast('Najpierw dodaj pojazdy do grupy'); return; }
       $('modal').hidden = true; ui.tab = 'logistyka'; ui.dp = { m: d.v === 'buy' ? 'buy' : 'send', st: 0, dir: 1, rt: true, grp: { id: gr.id, i: +d.i } }; if (ui.snap === 'peek') setSnap('half'); break; }
     case 'dpGrpSave': { const P = dpPlan(), dg = ui.dp && ui.dp.grp, gr = dg && (S.vg || []).find(x => x.id === dg.id); if (!P || !gr || !gr.sch[dg.i] || !(P.q > 0)) return;
