@@ -1345,13 +1345,95 @@ function bzCard(x) {
       <div class="bzL">${esc(LOC[x.lid].n)} · ${x.src === 'auc' ? `${Math.round(x.km)} km` : x.when || bzWhen(x.ts)}</div></div></div>`;
 }
 const bzGrid = it => it.length ? it.slice(0, 60).map(bzCard).join('') : `<div class="bzEmpty"><b>${ui.bzQ ? 'Nic nie pasuje do wyszukiwania' : (ui.bzC || 'all') === 'moje' ? 'Nie masz wystawionych ogłoszeń' : 'Brak ogłoszeń w tej kategorii'}</b><span>${(ui.bzC || 'all') === 'moje' ? 'Wystaw pojazd albo działkę — kupi ją inny gracz.' : 'Zajrzyj później albo dodaj własne ogłoszenie.'}</span>${['kom', 'ai'].includes(ui.bzC) || !USER || !DB ? '' : '<button class="btn p s" data-a="bzNew">Dodaj ogłoszenie</button>'}</div>`;
-function vBazar() {
-  const site = ['kt', 'pr'].includes(ui.bzSite) ? ui.bzSite : 'bz';
-  const sw = `<div class="bzSw">${[['bz', '🏷️', 'bazar'], ['kt', '📄', 'kontrakty'], ['pr', '👷', 'praca']].map(([k, i, n]) => `<button class="${site === k ? 'on' : ''}" data-a="bzSite" data-v="${k}">${i} ${n}<small>.xyx</small></button>`).join('')}</div>`;
-  if (site === 'kt') return `<div class="bz">${sw}${vKontraktySite()}</div>`;
-  if (site === 'pr') return `<div class="bz">${sw}${vPracaSite()}</div>`;
-  return vBazar0().replace('<div class="bz">', `<div class="bz">${sw}`);
+// ===== PRZEGLĄDARKA (zakładka Ogłoszenia): pełny ekran, karty stron, pasek adresu, historia, wczytywanie =====
+const BR_K = ['bz', 'kt', 'pr'];
+const brSite = k => ({ bz: { host: 'bazar.xyx', ic: '🏷️', cats: BZCAT, k: 'bzC', q: 'bzQ' }, kt: { host: 'kontrakty.xyx', ic: '📄', cats: KTCAT, k: 'ktC', q: 'ktQ' }, pr: { host: 'praca.xyx', ic: '👷', cats: PRCAT, k: 'prC', q: 'prQ' } })[k];
+const slug = t => String(t).toLowerCase().replace(/ł/g, 'l').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const brCur = () => ui.brErr ? 'err' : ui.bzSite === 'home' ? 'home' : BR_K.includes(ui.bzSite) ? ui.bzSite : 'bz';
+function brUrl() {
+  const s = brCur(); if (s === 'home') return 'xyx://start'; if (s === 'err') return ui.brErr;
+  const o = brSite(s), c = ui[o.k] || 'all', cat = o.cats.find(x => x[0] === c), q = ui[o.q];
+  return o.host + (c !== 'all' && cat ? '/' + slug(cat[1]) : '') + (q ? '?q=' + String(q).trim().replace(/\s+/g, '+') : '');
 }
+const brState = () => { const s = brCur(); return { s, c: BR_K.includes(s) ? ui[brSite(s).k] || 'all' : null, err: ui.brErr || null }; };
+const brSame = (a, b) => a.s === b.s && a.c === b.c && a.err === b.err;
+function brApply(st) {
+  ui.brErr = st.s === 'err' ? st.err : null;
+  if (st.s !== 'err') ui.bzSite = st.s;
+  if (st.c && BR_K.includes(st.s)) ui[brSite(st.s).k] = st.c;
+  ui.bzMore = ui.ktMore = ui.prMore = 1; ui.bzCatX = null; ui.bzArm = null;
+}
+function brLoad(ms) { // animacja wczytywania strony
+  clearTimeout(ui.brT); if (RM || !(ms > 0)) { ui.brL = null; return; }
+  ui.brL = { t0: Date.now(), ms };
+  ui.brT = setTimeout(() => { ui.brL = null; ui.brDone = Date.now(); if (ui.tab === 'bazar') render(true); }, ms);
+}
+function brNav(st, ms = 550) { // przejście na stronę: historia + wczytywanie
+  const cur = brState();
+  if (!ui.bh) { ui.bh = [cur]; ui.bhi = 0; }
+  if (!brSame(cur, st)) { ui.bh = ui.bh.slice(0, ui.bhi + 1); ui.bh.push(st); if (ui.bh.length > 40) ui.bh.shift(); ui.bhi = ui.bh.length - 1; }
+  $('modal').hidden = true; brApply(st); brLoad(ms); $('view').scrollTop = 0;
+}
+function brGoUrl(t0) { // pasek adresu: adres strony albo szukanie na bieżącej stronie
+  const t = String(t0 || '').trim().replace(/^[a-z]+:\/\//i, '').replace(/^www\./i, ''), tl = t.toLowerCase(); if (!t) return;
+  if (/^(start|home|xyx:?\/*start)$/.test(tl) || /^xyx:/i.test(String(t0).trim())) return brNav({ s: 'home', c: null, err: null }, 450);
+  const bare = BR_K.find(k => brSite(k).host.split('.')[0] === tl);
+  if (bare) return brNav({ s: bare, c: 'all', err: null }, 600);
+  const m = tl.match(/^([a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,})(\/[^?#]*)?(\?[^#]*)?$/);
+  if (!m) { const s = BR_K.includes(brCur()) ? brCur() : 'bz', o = brSite(s); ui[o.q] = t; return brNav({ s, c: ui[o.k] || 'all', err: null }, 450); }
+  const site = BR_K.find(k => brSite(k).host === m[1]);
+  if (!site) return brNav({ s: 'err', c: null, err: m[1] }, 800);
+  const o = brSite(site), path = decodeURIComponent((m[2] || '/').slice(1).split('/')[0]), cat = o.cats.find(x => slug(x[1]) === path || x[0] === path);
+  const q = m[3] ? new URLSearchParams(m[3]).get('q') : null; ui[o.q] = q || '';
+  brNav({ s: site, c: cat ? cat[0] : 'all', err: null }, 600);
+}
+const BRI = { // ikony paska
+  back: '<svg viewBox="0 0 24 24"><path d="M15.4 5.4 14 4l-8 8 8 8 1.4-1.4L8.8 12z"/></svg>',
+  fwd: '<svg viewBox="0 0 24 24"><path d="M8.6 5.4 10 4l8 8-8 8-1.4-1.4 6.6-6.6z"/></svg>',
+  rel: '<svg viewBox="0 0 24 24"><path d="M17.7 6.3A8 8 0 1 0 19.7 14h-2.1a6 6 0 1 1-1.3-6.3L13 11h7V4z"/></svg>',
+  stop: '<svg viewBox="0 0 24 24"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg>',
+  home: '<svg viewBox="0 0 24 24"><path d="M12 3 2 11h3v9h6v-6h2v6h6v-9h3z"/></svg>',
+  lock: '<svg viewBox="0 0 24 24"><path d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5Zm-3 8V7a3 3 0 1 1 6 0v3z"/></svg>',
+  warn: '<svg viewBox="0 0 24 24"><path d="M12 2 1 21h22zm1 15h-2v-2h2zm0-4h-2V9h2z"/></svg>'
+};
+function brChrome() {
+  const cur = brCur(), L = ui.brL, el = L ? Date.now() - L.t0 : 0, done = !L && ui.brDone && Date.now() - ui.brDone < 700, fresh = ui.brOpen && Date.now() - ui.brOpen < 600;
+  const tabs = BR_K.map(k => { const o = brSite(k), on = cur === k; return `<button class="brTab ${on ? 'on' : ''}" data-a="brTab" data-v="${k}"><i>${on && L ? '<b class="brSpin"></b>' : o.ic}</i><span>${o.host}</span></button>`; }).join('');
+  const ic = L ? '<b class="brSpin"></b>' : cur === 'err' ? BRI.warn : cur === 'home' ? BRI.home : BRI.lock;
+  return `<div class="brC ${fresh ? 'brIn' : ''}"><div class="brTabs">${tabs}</div>
+    <div class="brBar"><button class="brB" data-a="brBack" ${ui.bhi > 0 ? '' : 'disabled'} aria-label="Wstecz">${BRI.back}</button><button class="brB" data-a="brFwd" ${ui.bh && ui.bhi < ui.bh.length - 1 ? '' : 'disabled'} aria-label="Dalej">${BRI.fwd}</button>
+      <label class="brUrl ${cur === 'err' ? 'err' : ''}"><i>${ic}</i><input data-url value="${esc(brUrl())}" enterkeyhint="go" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Adres strony"><button class="brB s" data-a="${L ? 'brStop' : 'brReload'}" aria-label="${L ? 'Zatrzymaj' : 'Odśwież'}">${L ? BRI.stop : BRI.rel}</button></label>
+      <button class="brB" data-a="brHome" aria-label="Strona startowa">${BRI.home}</button></div>
+    <div class="brProg ${L ? 'run' : done ? 'done' : ''}" style="--d:${L ? L.ms : 0}ms;--el:-${el}ms"><i></i></div></div>`;
+}
+function brSkel(s) { // szkielet strony w trakcie wczytywania
+  const ln = (w, h = 12) => `<i class="sk" style="width:${w};height:${h}px"></i>`;
+  let h = `<div class="skTop">${ln('42%', 28)}${s === 'home' ? '' : ln('36%', 40)}</div>`;
+  if (s === 'home' || s === 'err') return `<div class="brSk">${h}${Array.from({ length: 3 }, () => `<div class="skRow tall"><i class="sk skAv"></i><div class="grow">${ln('60%', 16)}${ln('85%')}${ln('40%')}</div></div>`).join('')}</div>`;
+  h += `<i class="sk skSearch"></i><div class="skCats">${Array.from({ length: 5 }, () => '<i class="sk skC"></i>').join('')}</div>`;
+  if (s === 'bz') h += `<div class="skGrid">${Array.from({ length: 6 }, () => `<div class="skCard"><i class="sk skImg"></i>${ln('85%')}${ln('55%', 18)}</div>`).join('')}</div>`;
+  else h += Array.from({ length: 7 }, () => `<div class="skRow"><i class="sk skAv"></i><div class="grow">${ln('72%')}${ln('48%')}</div>${ln('16%', 20)}</div>`).join('');
+  return `<div class="brSk">${h}</div>`;
+}
+function brHomePage() { // xyx://start
+  const nBz = BZ.length + AUC.length + aiUsed().length, nKt = ktAi().length + KT.filter(x => x.st === 'open').length, nPr = drvPool(S).length + PR.length;
+  const apps = (S.jobs || []).filter(a => a.st === 'on').reduce((a, j) => a + (j.apps || []).length, 0), cts = (S.ct || []).filter(c => c.st === 'on').length;
+  const tile = (k, d, n, x) => `<button class="brTile" data-a="brTab" data-v="${k}"><span class="brTi">${brSite(k).ic}</span><span class="grow"><b>${brSite(k).host}</b><small>${d}</small><small class="pos">${n}${x ? ` · ${x}` : ''}</small></span></button>`;
+  return `<div class="brHome"><div class="brHL">xyx<span>://start</span></div><div class="mut small" style="margin:-4px 0 14px">Strony w sieci XyxWord. Wpisz adres albo szukaj w pasku u góry.</div>
+    ${tile('bz', 'Pojazdy, działki, komis i licytacje komornicze', `${nBz.toLocaleString('pl-PL')} ${pl(nBz, 'ogłoszenie', 'ogłoszenia', 'ogłoszeń')}`, '')}
+    ${tile('kt', 'Kontrakty od firm i od graczy', `${nKt.toLocaleString('pl-PL')} ${pl(nKt, 'kontrakt', 'kontrakty', 'kontraktów')}`, cts ? `Twoich przyjętych: ${cts}` : '')}
+    ${tile('pr', 'Kierowcy szukający pracy i ogłoszenia o pracę', `${nPr.toLocaleString('pl-PL')} ${pl(nPr, 'kandydat', 'kandydatów', 'kandydatów')}`, apps ? `📨 zgłoszenia: ${apps}` : '')}</div>`;
+}
+function brErrPage() {
+  return `<div class="brErr"><div class="brErrI">🔌</div><h2>Nie można otworzyć tej strony</h2><p>Adres <b>${esc(ui.brErr)}</b> nie istnieje w sieci XyxWord.</p><p class="mut small">ERR_NAME_NOT_RESOLVED</p>
+    <div class="brErrL">${BR_K.map(k => `<button class="btn" data-a="brTab" data-v="${k}">${brSite(k).ic} ${brSite(k).host}</button>`).join('')}</div></div>`;
+}
+function vBazar() {
+  const cur = brCur(), fresh = !ui.brL && ui.brDone && Date.now() - ui.brDone < 500;
+  const page = ui.brL ? brSkel(cur) : cur === 'home' ? brHomePage() : cur === 'err' ? brErrPage() : cur === 'kt' ? vKontraktySite() : cur === 'pr' ? vPracaSite() : vBazar0();
+  return `<div class="bz brw">${brChrome()}<div class="brPage ${fresh ? 'in' : ''}">${page}</div></div>`;
+}
+function brBack() { if (!(ui.bhi > 0)) return false; ui.bhi--; $('modal').hidden = true; brApply(ui.bh[ui.bhi]); brLoad(320); $('view').scrollTop = 0; return true; }
 function vBazar0() {
   const me = USER && USER.uid, cat = ui.bzC || 'all';
   let h = `<div class="bz"><div class="bzTop"><div class="bzLogo">bazar<span>.xyx</span></div>${me && DB ? '<button class="bzAdd" data-a="bzNew">+ Dodaj ogłoszenie</button>' : ''}</div>`;
@@ -1945,7 +2027,8 @@ function drvPool(s) { // kandydaci AI w krajach, w których działasz — 18 na 
   const sl = Math.floor(gNow() / (12 * HOUR)), own = Object.keys(s.L).length ? Object.keys(s.L) : [s.hl], key = sl + '|' + own.join(',');
   if (ui.poolK !== key) {
     const byCC = {}, out = [];
-    for (const id of own) for (const t of [id, ...vehDests(id).slice(0, 30)]) { const L = LOC[t]; if (L && L.cc) (byCC[L.cc] = byCC[L.cc] || new Set()).add(t); }
+    const ccOf = t => { const L = LOC[t]; if (!L) return ''; if (L.cc) return L.cc; let nd = 1e9, cc = ''; for (const o of BYC[L.c] || []) if (o.cc) { const d2 = kmLL(L.la, L.lo, o.la, o.lo); if (d2 < nd) { nd = d2; cc = o.cc; } } return cc; };
+    for (const id of own) { let ts = [id]; try { ts = [id, ...vehDests(id).slice(0, 30)]; } catch (e) {} for (const t of ts) { const cc = ccOf(t) || (LOC[s.hl] && LOC[s.hl].cc) || 'PL'; if (LOC[t]) (byCC[cc] = byCC[cc] || new Set()).add(t); } }
     for (const cc in byCC) {
       const towns = [...byCC[cc]].sort(), sn = SURN[cc] || SURN._, fn = FN[cc] || FN._, pv = PREVF[cc] || PREVF._;
       for (let i = 0; i < 18; i++) {
@@ -1956,7 +2039,7 @@ function drvPool(s) { // kandydaci AI w krajach, w których działasz — 18 na 
         d.ask = Math.max(minW(cc), drvExp(d) * (.95 + r(4) * .2)); out.push(d);
       }
     }
-    ui.poolK = key; ui.poolV = out;
+    ui.poolK = out.length ? key : null; ui.poolV = out;
   }
   return ui.poolV.filter(c => !(s.hired || {})[c.id]);
 }
@@ -2495,9 +2578,9 @@ document.addEventListener('input', e => {
   if (t.dataset.in === 'rtW') { const v = +t.value, e = $('rtWv' + t.dataset.k + t.dataset.id); if (e) e.textContent = qty(v) + ' t'; t.style.setProperty('--p', v / +t.max * 100 + '%'); }
   if (t.dataset.in === 'lpA') { const l = (S.loans || []).find(x => x.id == t.dataset.id); if (l) { const v = +t.value; ui.lpv = v; t.style.setProperty('--p', (+t.max ? v / +t.max * 100 : 0) + '%');
     const a = $('lpV'), b = $('lpInfo'), g = document.querySelector(`[data-a=lpGo][data-id="${l.id}"]`); if (a) a.textContent = mL(v, l.lid); if (b) b.textContent = lpInfo(l, v); if (g) g.disabled = v < 1; } }
-  if (t.dataset.pq !== undefined) { ui.prQ = t.value; const r = $('prRes'), n = $('prCnt'); if (r) { const it = prList(); r.innerHTML = it.slice(0, 40).map(prRow).join('') || '<div class="bzEmpty"><b>Nikt nie pasuje</b></div>'; if (n) n.textContent = prCntTxt(it.length); } }
-  if (t.dataset.kq !== undefined) { ui.ktQ = t.value; const r = $('ktRes'), n = $('ktCnt'); if (r) { const it = ktList(); r.innerHTML = it.slice(0, 40).map(ktRow).join('') || '<div class="bzEmpty"><b>Nic nie pasuje</b></div>'; if (n) n.textContent = ktCntTxt(it.length); } }
-  if (t.dataset.bq !== undefined) { ui.bzQ = t.value; const r = $('bzRes'), n = $('bzCnt'); if (r) { const it = bzList(); r.innerHTML = bzGrid(it); if (n) n.textContent = bzCntTxt(it.length); } }
+  if (t.dataset.pq !== undefined) { ui.prQ = t.value; { const ub = document.querySelector('[data-url]'); if (ub && document.activeElement !== ub) ub.value = brUrl(); } const r = $('prRes'), n = $('prCnt'); if (r) { const it = prList(); r.innerHTML = it.slice(0, 40).map(prRow).join('') || '<div class="bzEmpty"><b>Nikt nie pasuje</b></div>'; if (n) n.textContent = prCntTxt(it.length); } }
+  if (t.dataset.kq !== undefined) { ui.ktQ = t.value; { const ub = document.querySelector('[data-url]'); if (ub && document.activeElement !== ub) ub.value = brUrl(); } const r = $('ktRes'), n = $('ktCnt'); if (r) { const it = ktList(); r.innerHTML = it.slice(0, 40).map(ktRow).join('') || '<div class="bzEmpty"><b>Nic nie pasuje</b></div>'; if (n) n.textContent = ktCntTxt(it.length); } }
+  if (t.dataset.bq !== undefined) { ui.bzQ = t.value; { const ub = document.querySelector('[data-url]'); if (ub && document.activeElement !== ub) ub.value = brUrl(); } const r = $('bzRes'), n = $('bzCnt'); if (r) { const it = bzList(); r.innerHTML = bzGrid(it); if (n) n.textContent = bzCntTxt(it.length); } }
   if (t.dataset.bzn && ui.bzN) ui.bzN[t.dataset.bzn] = t.value;
   if (t.dataset.in === 'dpQ' && ui.dp && G[ui.dp.g]) { const q = fl(+t.value), o = $('dpQv'); t.style.setProperty('--p', (+t.max ? q / +t.max * 100 : 0) + '%'); if (o) o.textContent = uq(q, ui.dp.g); }
 });
@@ -4059,6 +4142,7 @@ function render(force) {
   renderTop();
   const ae = document.activeElement;
   if (ui.gesture || (!force && ae && (ae.tagName === 'INPUT' || ae.tagName === 'SELECT'))) return;
+  document.body.classList.toggle('brw', ui.tab === 'bazar'); // Ogłoszenia = przeglądarka na pełny ekran
   initSheet();
   const v = $('view');
   v.innerHTML = VIEWS[ui.tab]();
@@ -4324,10 +4408,10 @@ function act(a, d) {
     case 'drvSet': { const dd = (S.drv || []).find(x => x.id == d.id); if (!dd) return; const u = d.v !== '' && d.v != null ? S.veh.find(v => v.id == d.v) : null, e = drvAssign(S, dd, u); if (e) { toast(e); return; }
       toast(u ? `${dd.n} → ${uName(u, false)}` : `${dd.n} → rezerwa`); save(); const k = ui.drvSh && ui.drvSh.k; if (k === 'p' || k === 'pv') $('modal').hidden = true; else drvReopen(); render(false); return; }
     case 'drvAuto': { const n = drvAutoAssign(S); toast(n ? `Przydzielono ${n} ${pl(n, 'kierowcę', 'kierowców', 'kierowców')}` : 'Brak pasujących kierowców w rezerwie'); break; }
-    case 'toPraca': $('modal').hidden = true; ui.tab = 'bazar'; ui.bzSite = 'pr'; ui.prC = d.v || 'all'; ui.prMore = 1; $('view').scrollTop = 0; break;
+    case 'toPraca': if (ui.tab !== 'bazar') { ui.tab = 'bazar'; ui.brOpen = Date.now(); } brNav({ s: 'pr', c: d.v || 'all', err: null }, 650); break;
     case 'toDrv': ui.tab = 'logistyka'; ui.lsub = 'drv'; ui.dp = null; $('view').scrollTop = 0; break;
     case 'lsub': ui.lsub = d.v; $('view').scrollTop = 0; break;
-    case 'prC': ui.prC = d.v; ui.prMore = 1; ui.bzArm = null; $('modal').hidden = true; $('view').scrollTop = 0; break;
+    case 'prC': brNav({ s: 'pr', c: d.v, err: null }, 380); break;
     case 'prMore': ui.prMore = (ui.prMore || 1) + 1; break;
     case 'prOpen': ui.cv = null; cvOpen(d.id, d.s); return;
     case 'cvWset': if (ui.cv) { ui.cv.w = d.v; cvOpen(ui.cv.id, ui.cv.s); } return;
@@ -4403,9 +4487,14 @@ function act(a, d) {
     case 'grApply': grantApply(S, d.p, d.l, d.id); break;
     case 'aucBuy': aucBuy(d.id); return;
     case 'toBz': ui.tab = 'bazar'; ui.bzC = 'all'; $('view').scrollTop = 0; break;
-    case 'bzSite': ui.bzSite = d.v; $('view').scrollTop = 0; break;
-    case 'ktSite': ui.tab = 'bazar'; ui.bzSite = 'kt'; ui.ktC = 'all'; $('view').scrollTop = 0; break;
-    case 'ktC': ui.ktC = d.v; ui.ktMore = 1; $('view').scrollTop = 0; break;
+    case 'bzSite': case 'brTab': { const k = BR_K.includes(d.v) ? d.v : 'bz'; if (brCur() === k) { $('view').scrollTop = 0; break; } brNav({ s: k, c: ui[brSite(k).k] || 'all', err: null }, 600); break; }
+    case 'brBack': brBack(); break;
+    case 'brFwd': if (ui.bh && ui.bhi < ui.bh.length - 1) { ui.bhi++; brApply(ui.bh[ui.bhi]); brLoad(320); $('view').scrollTop = 0; } break;
+    case 'brReload': ui.poolK = null; ui.ktAiK = null; brLoad(650); break;
+    case 'brStop': clearTimeout(ui.brT); ui.brL = null; ui.brDone = Date.now(); break;
+    case 'brHome': brNav({ s: 'home', c: null, err: null }, 450); break;
+    case 'ktSite': if (ui.tab !== 'bazar') { ui.tab = 'bazar'; ui.brOpen = Date.now(); } brNav({ s: 'kt', c: 'all', err: null }, 650); break;
+    case 'ktC': brNav({ s: 'kt', c: d.v, err: null }, 380); break;
     case 'ktMore': ui.ktMore = (ui.ktMore || 1) + 1; break;
     case 'ktOpen': ui.bzArm = null; ktOpen(d.id, d.s); return;
     case 'ctAcc2': if (ui.bzArm !== d.id) { ui.bzArm = d.id; ktOpen(d.id, 'ai'); return; } ui.bzArm = null; act('ctAcc', { id: d.id }); $('modal').hidden = true; return;
@@ -4413,7 +4502,7 @@ function act(a, d) {
     case 'ktNew': if (!USER || !DB) { toast('Kontrakty graczy działają po zalogowaniu'); return; } ui.ktN = {}; ktNewSheet(); return;
     case 'ktPost': ktPost(); return;
     case 'ktDel': if (ui.bzArm !== d.id) { ui.bzArm = d.id; ktOpen(d.id, 'post'); return; } ui.bzArm = null; $('modal').hidden = true; ktSettle(d.id); return;
-    case 'bzC': ui.bzC = d.v; ui.bzCatX = null; $('view').scrollTop = 0; break;
+    case 'bzC': brNav({ s: 'bz', c: d.v, err: null }, 380); break;
     case 'bzOpen': ui.bzArm = null; bzOpen(d.id, d.s); return;
     case 'bzFav': { const f = S.bzFav || (S.bzFav = {}); if (f[d.id]) delete f[d.id]; else f[d.id] = 1; save(); if (d.m) bzOpen(d.id, ui.bzOpen && ui.bzOpen.s); render(true); return; }
     case 'bzNew': if (!USER || !DB) { toast('Ogłoszenia działają po zalogowaniu'); return; } ui.bzN = { k: 'veh' }; bzNewSheet(); return;
@@ -4520,11 +4609,14 @@ document.addEventListener('click', e => {
   if (ui.place && e.target.closest('.lmap svg')) { placeAt(e, e.target.closest('.lmap svg')); return; }
   const t = e.target.closest('[data-a],[data-tab]');
   if (!t) { if (e.target.id === 'modal') $('modal').hidden = true; return; }
-  if (t.dataset.tab) { if (ui.tab === t.dataset.tab) { ui.camT = null; setSnap(ui.snap === 'peek' ? 'half' : ui.snap); } ui.tab = t.dataset.tab; $('view').scrollTop = 0; render(true); return; }
+  if (t.dataset.tab) { if (ui.tab === t.dataset.tab) { ui.camT = null; setSnap(ui.snap === 'peek' ? 'half' : ui.snap); } else if (t.dataset.tab === 'bazar') { ui.brOpen = Date.now(); brLoad(ui.brEver ? 380 : 750); ui.brEver = 1; } ui.tab = t.dataset.tab; $('view').scrollTop = 0; render(true); return; }
   if (t.disabled) return;
   act(t.dataset.a, t.dataset);
 });
 document.addEventListener('scroll', e => { if (e.target.classList && e.target.classList.contains('bzCats')) ui.bzCatX = e.target.scrollLeft; }, true);
+document.addEventListener('keydown', e => { const t = e.target; if (e.key === 'Enter' && t.dataset && t.dataset.url !== undefined) { e.preventDefault(); const v = t.value; t.blur(); brGoUrl(v); render(true); } });
+document.addEventListener('focusin', e => { const t = e.target; if (t.dataset && t.dataset.url !== undefined) setTimeout(() => { try { t.select(); } catch (x) {} }, 0); });
+document.addEventListener('focusout', e => { const t = e.target; if (t.dataset && t.dataset.url !== undefined) setTimeout(() => { if (document.activeElement !== t) t.value = brUrl(); }, 0); });
 document.addEventListener('change', e => {
   const t = e.target, k = t.dataset.in; if (!k || k === 'admSort') return;
   if (k === 'buyG') ui.buyG = t.value;
@@ -4587,6 +4679,15 @@ function forceUpdate() {
   lockView();
 }
 const UPD = () => window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.XyxUpdater;
+try { const A = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.App; // Wstecz: okno → strona w przeglądarce → Firma → wyjście
+  if (A && A.addListener) A.addListener('backButton', () => {
+    if (!$('modal').hidden) { $('modal').hidden = true; return; }
+    if (S && ui.tab === 'bazar' && brBack()) { render(true); return; }
+    if (S && ui.tab !== 'firma' && !ui.dp) { ui.tab = 'firma'; render(true); return; }
+    if (S && ui.dp) { ui.dp = null; render(true); return; }
+    A.exitApp();
+  });
+} catch (e) {}
 const mb = b => (b / 1048576).toFixed(1).replace('.', ',') + ' MB';
 function lockView() {
   const el = $('lock'), nat = window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform(), d = ui.dl || {};
