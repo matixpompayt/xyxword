@@ -1005,8 +1005,9 @@ function arrive(s, u, ship) {
     u.q = fl(u.q - fit);
     addNews(s, `${nm}: rozładowano ${uq(fit, u.g)} ${G[u.g].n} w ${LOC[lid].n}` + (u.q > 0 ? ` — brak miejsca na ${uq(u.q, u.g)}` : ''));
     if (u.q <= 0) { u.g = null; u.q = 0; }
-  } else if (!u.r) addNews(s, `${nm} dotarł do: ${LOC[lid].n}`);
-  if (u.r) routeNext(s, u, ship);
+  } else if (job === 'home') u.wait = 'w garażu — poza godzinami pracy';
+  else if (!u.r && u.rNext === undefined) addNews(s, `${nm} dotarł do: ${LOC[lid].n}`);
+  if (u.r || u.rNext !== undefined) routeNext(s, u, ship);
 }
 // ----- trasy na kontrakt: norma dzienna, co po normie, koniec kontraktu -----
 const CT_AFTER = [['best', 'Najlepszy odbiorca', 'wozi tam, gdzie najlepiej płacą; od nowej doby wraca do kontraktu'], ['wait', 'Czekaj na nową dobę', 'stoi w składzie, towar zbiera się na jutro'], ['mag', 'Do magazynu', 'nadwyżka do Twojego magazynu blisko kontraktu, jutro stamtąd na kontrakt']];
@@ -1032,6 +1033,7 @@ function ctMag(s, u, ship, c, g) { // Twój magazyn z miejscem najbliżej kontra
   return best && bd < 150 ? best : null;
 }
 function ctFree(s, c) { // kontrakt się skończył — trasy jadą dalej do najlepszego odbiorcy
+  for (const gr of s.vg || []) for (const x of gr.sch) if (x.r && !x.r.auto && x.r.g === c.g && sameFirm(x.r.dr, c)) x.r.auto = true;
   for (const v of [...s.veh, ...s.ships]) { const r = v.r; if (!r || r.auto || r.g !== c.g || !sameFirm(r.dr, c)) continue;
     r.auto = true; delete r.ctId; delete r.mag; addNews(s, `📄 Kontrakt ${c.fn} zakończony — ${uName(v, !v.k)} jeździ teraz do najlepszego odbiorcy`); }
 }
@@ -1045,6 +1047,7 @@ function rtDrop(s, u, ship) { // przed jazdą z ładunkiem: kontrakt, a po normi
   const d = bestDrop(s, u, ship, u.g, u.q, a, u.at); if (d) { u.dr = d; if (!rtGet(rkey(a, spPos(d)))) fetchRoute(a, spPos(d), ship); }
 }
 function routeNext(s, u, ship) { // trasa w kółko: odbiór → dostawa → odbiór …
+  if (u.rNext !== undefined && !(u.q > 0) && u.st === 'idle' && !u.pend) { u.r = u.rNext; delete u.rNext; if (!u.r) { delete u.r; return goHome(s, u); } } // grupa: nowa trasa z harmonogramu
   const r = u.r; if (!r || !r.pk || !G[r.g]) { delete u.r; return; }
   if (u.st !== 'idle' || (u.pend)) return;
   let want = fl(Math.min(r.want || Infinity, uCap(u, ship) / G[r.g].w)), pk = r.pk, full = r.full;
@@ -1590,6 +1593,83 @@ async function notifPlan() {
   if (out.length) try { await ln.schedule({ notifications: out }); } catch (e) {}
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) notifPlan(); else notifClear(); });
+// ===== GRUPY POJAZDÓW i harmonogram: wspólna trasa, różne trasy wg godzin, poza oknami — garaż =====
+// S.vg = [{ id, n, vs: [id pojazdów], sch: [{ h0, h1, r: szablon trasy | null }] }]
+const grpOf = u => (S.vg || []).find(gr => gr.vs.includes(u.id));
+const clockH = s => { const d = new Date(s.clock); return d.getHours() + d.getMinutes() / 60; };
+const inWin = (x, h) => x.h0 === x.h1 ? true : x.h0 < x.h1 ? h >= x.h0 && h < x.h1 : h >= x.h0 || h < x.h1; // okno może przechodzić przez północ
+const slotAt = (gr, h) => gr.sch.findIndex(x => x.r && inWin(x, h));
+const hhmm = h => `${String(h % 24).padStart(2, '0')}:00`;
+const winTxt = x => x.h0 === x.h1 ? 'całą dobę' : `${hhmm(x.h0)}–${x.h1 === 24 ? '24:00' : hhmm(x.h1)}`;
+function grpRoute(gr, i, u) { // trasa pojazdu z szablonu okna (ilość do ładowności pojazdu)
+  const t = gr.sch[i].r, cap = uCap(u, false) / G[t.g].w;
+  return { pk: t.pk, dr: t.dr, g: t.g, want: t.wantT ? Math.min(cap, t.wantT / G[t.g].w) : cap, full: !!t.full, auto: !!t.auto, after: t.after || 'best', rt2: t.rt2, grp: gr.id, slot: i };
+}
+const rSig = r => r ? JSON.stringify([r.grp, r.slot, r.pk && r.pk.lid, r.pk && r.pk.id, r.dr && r.dr.lid, r.dr && r.dr.id, r.g, Math.round((r.want || 0) * 1e3), !!r.full, !!r.auto, r.after]) : '';
+function goHome(s, u) { // poza godzinami pracy: wraca do garażu
+  const L = s.L[u.home], p = L && plots(L).find(x => x.g), b = p ? [p.la, p.lo] : [LOC[u.home].la, LOC[u.home].lo], a = u.pos || [LOC[u.at].la, LOC[u.at].lo];
+  if (u.at === u.home && near(a, b)) { u.pos = b; u.wait = 'w garażu — poza godzinami pracy'; return; }
+  u.wait = ''; if (!depart(s, u, false, { from: u.at, to: u.home, a, b, rt: legRt(a, b, false), job: 'home' })) u.wait = 'brak pieniędzy na powrót do garażu';
+}
+function grpSet(s, u, r) { // docelowa trasa pojazdu: od razu, gdy stoi pusty; inaczej po skończeniu kursu
+  if (!r && !u.r && u.rNext === undefined) { if (u.st === 'idle' && !u.pend && !(u.q > 0)) goHome(s, u); return; }
+  if (rSig(u.r) === rSig(r) && u.rNext === undefined) return;
+  if (u.st !== 'idle' || u.pend || u.q > 0) { if (rSig(u.r) === rSig(r)) delete u.rNext; else u.rNext = r; return; }
+  delete u.rNext; u.r = r; u.wait = '';
+  if (r) routeNext(s, u, false); else goHome(s, u);
+}
+function grpTick(s) { // co godzinę i po każdej zmianie grupy
+  const h = clockH(s);
+  for (const gr of s.vg || []) {
+    gr.vs = gr.vs.filter(id => s.veh.some(v => v.id === id));
+    const i = slotAt(gr, h);
+    for (const id of gr.vs) { const u = s.veh.find(v => v.id === id); grpSet(s, u, i >= 0 ? grpRoute(gr, i, u) : null); }
+  }
+}
+function grpDrop(s, u) { // pojazd wychodzi z grupy (sprzedaż, ręczny kurs, koniec trasy)
+  for (const gr of s.vg || []) gr.vs = gr.vs.filter(id => id !== u.id);
+  delete u.rNext; if (u.r && u.r.grp) { delete u.r.grp; delete u.r.slot; }
+}
+function grpNext(gr, s) { // następna zmiana okna (dla opisu)
+  const h = clockH(s);
+  for (let k = 1; k <= 24; k++) { const hh = (Math.floor(h) + k) % 24, a = slotAt(gr, h), b = slotAt(gr, hh); if (a !== b) return { at: hh, i: b }; }
+  return null;
+}
+const rTxt = t => t ? `${G[t.g].n} · ${stripN(t.pk)} → ${t.auto ? 'najlepszy odbiorca' : stripN(t.dr)}` : 'brak trasy';
+function vGroups() { // sekcja „Grupy” w Transporcie
+  const gs = S.vg || [];
+  let h = `<div class="grpH"><b>Grupy pojazdów</b><button class="btn s" data-a="grpNew">+ Nowa grupa</button></div>`;
+  if (!gs.length) return h + `<div class="mut small" style="margin:-4px 0 12px">Zbierz pojazdy w grupę (np. wszystkie z garażu w Seelow) i ustaw im jedną trasę albo harmonogram: inna trasa rano, inna po południu, w nocy garaż.</div>`;
+  return h + gs.map(gr => { const i = slotAt(gr, clockH(S)), nx = grpNext(gr, S), vs = gr.vs.map(id => S.veh.find(v => v.id === id)).filter(Boolean), mv = vs.filter(u => u.st !== 'idle').length;
+    return `<button class="grpC" data-a="grpEd" data-id="${gr.id}"><span class="gi">👥</span><span class="grow"><b>${esc(gr.n)}</b><small>${vs.length} ${pl(vs.length, 'pojazd', 'pojazdy', 'pojazdów')} · ${mv} w trasie</small>
+      <small class="${i >= 0 ? 'pos' : ''}">${i >= 0 ? `teraz ${winTxt(gr.sch[i])}: ${esc(rTxt(gr.sch[i].r))}` : 'poza godzinami pracy — garaż'}${nx ? ` · ${nx.i < 0 ? `o ${hhmm(nx.at)} do garażu` : i < 0 ? `start o ${hhmm(nx.at)}` : `o ${hhmm(nx.at)} zmiana trasy`}` : ''}</small></span><span class="mut">›</span></button>`; }).join('');
+}
+function grpSheet(id) { // edycja grupy: nazwa, pojazdy, harmonogram
+  const gr = (S.vg || []).find(x => x.id == id), m = $('modal'); if (!gr) { m.hidden = true; return; }
+  ui.grpEd = gr.id;
+  const homes = [...new Set(S.veh.map(u => u.home))], fh = ui.grpF && homes.includes(ui.grpF) ? ui.grpF : null, list = S.veh.filter(u => !fh || u.home === fh);
+  const cur = slotAt(gr, clockH(S));
+  m.hidden = false;
+  m.innerHTML = `<div class="sheet bzDet grpS"><div class="row"><b class="grow" style="font-size:19px">👥 Grupa pojazdów</b><button class="btn s" data-a="close">Zamknij</button></div>
+    <label class="f">Nazwa</label><input data-in="grpN" data-id="${gr.id}" maxlength="40" value="${esc(gr.n)}">
+    <label class="f">Pojazdy w grupie (${gr.vs.length})</label>
+    <div class="chips">${[null, ...homes].map(hm => `<button class="${hm === fh ? 'on' : ''}" data-a="grpF" data-v="${hm || ''}">${hm ? `🅿️ ${esc(LOC[hm] ? LOC[hm].n : '?')} <small>${S.veh.filter(u => u.home === hm).length}</small>` : 'Wszystkie'}</button>`).join('')}</div>
+    ${fh ? `<div class="btns" style="margin:4px 0 8px"><button class="btn s" data-a="grpAll" data-id="${gr.id}" data-v="${fh}">Zaznacz wszystkie z ${esc(LOC[fh].n)}</button><button class="btn s" data-a="grpNone" data-id="${gr.id}" data-v="${fh}">Odznacz</button></div>` : ''}
+    <div class="grpV">${list.map(u => { const on = gr.vs.includes(u.id), og = !on && grpOf(u);
+      return `<button class="${on ? 'on' : ''}" data-a="grpTog" data-id="${gr.id}" data-v="${u.id}"><span class="ck">${on ? '✓' : ''}</span><span class="grow"><b>${uIc(u, false)} ${uName(u, false)}</b><small>${qty(uCap(u, false))} t · garaż ${esc(LOC[u.home] ? LOC[u.home].n : '?')}${og ? ` · teraz w grupie „${esc(og.n)}”` : u.r ? ' · ma własną trasę' : ''}</small></span></button>`; }).join('') || '<div class="mut small">Brak pojazdów.</div>'}</div>
+    <label class="f" style="margin-top:14px">Harmonogram</label>
+    <div class="mut small" style="margin:-2px 0 8px">Każde okno ma swoją trasę. Poza oknami pojazdy wracają do garażu. Zmiana trasy następuje po skończeniu bieżącego kursu.</div>
+    ${gr.sch.map((x, i) => `<div class="grpW ${i === cur ? 'now' : ''}"><div class="row"><span class="grow"><b>${i === cur ? '▶ ' : ''}Okno ${i + 1}</b></span>
+        <select data-in="grH0" data-id="${gr.id}" data-i="${i}">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === x.h0 ? 'selected' : ''}>${hhmm(h)}</option>`).join('')}</select><span class="mut">–</span>
+        <select data-in="grH1" data-id="${gr.id}" data-i="${i}">${Array.from({ length: 24 }, (_, h) => h + 1).map(h => `<option value="${h % 24 === x.h0 ? x.h0 : h}" ${(h === x.h1 || (h === 24 && x.h1 === 0 && x.h0 !== 0)) ? 'selected' : ''}>${h === 24 ? '24:00' : hhmm(h)}</option>`).join('')}<option value="${x.h0}" ${x.h0 === x.h1 ? 'selected' : ''}>całą dobę</option></select></div>
+      <div class="grpR">${x.r ? `<span class="grow">${esc(rTxt(x.r))}<small>${x.r.wantT ? `${qty(x.r.wantT)} t` : 'pełna ładowność'}${x.r.full ? ' · pełny ładunek' : ''}</small></span>` : '<span class="grow mut">Brak trasy — w tym oknie pojazdy stoją w garażu</span>'}
+        <button class="btn s ${x.r ? '' : 'p'}" data-a="grpRt" data-id="${gr.id}" data-i="${i}" data-v="send">${x.r ? 'Zmień: wywóz' : 'Wywóz towaru'}</button><button class="btn s b" data-a="grpRt" data-id="${gr.id}" data-i="${i}" data-v="buy">Zakupy</button>${gr.sch.length > 1 ? `<button class="btn s" data-a="grpWDel" data-id="${gr.id}" data-i="${i}" aria-label="Usuń okno">✕</button>` : ''}</div></div>`).join('')}
+    ${gr.sch.length < 6 ? `<button class="btn s" data-a="grpWAdd" data-id="${gr.id}">+ Dodaj okno czasowe</button>` : ''}
+    ${grpOverlap(gr) ? '<div class="warn">Okna nachodzą na siebie — w części wspólnej obowiązuje okno wyżej na liście.</div>' : ''}
+    <div class="btns" style="margin-top:16px"><button class="btn" data-a="grpDel" data-id="${gr.id}">${ui.grpDelArm === gr.id ? 'Na pewno usunąć grupę?' : 'Usuń grupę'}</button></div>
+  </div>`;
+}
+const grpOverlap = gr => { for (let h = 0; h < 24; h++) if (gr.sch.filter(x => inWin(x, h + .5)).length > 1) return true; return false; };
 // ================== SYMULACJA 1 GODZINY ==================
 function prod(s, dt) { // produkcja i koszty za dt godzin
   const prodM = 1 + .08 * s.perk.prod, upkM = Math.max(.3, 1 - .07 * s.perk.upk), zzz = asleep(s); let upk = 0;
@@ -1644,6 +1724,7 @@ function hourly(s) { // raz na godzinę: rynki, kursy, AI, wydarzenia, kontrakty
   s.hour++;
   s.upk = (s.upkA || 0) + (s.upkD || 0) / 24; s.upkA = 0;
   if (s.hour % 24 === 0) { daily(s); loanDaily(s); }
+  if ((s.vg || []).length) grpTick(s);
   grantTick(s);
   s.fx = s.fx || {}; s.fxp = s.fxp || {};
   for (const c in FX0) { if (c === 'USD') continue; const f = s.fx[c] || 1; s.fx[c] = clamp(f * Math.exp((Math.random() + Math.random() + Math.random() - 1.5) * .004) + (1 - f) * .01, .7, 1.35); }
@@ -2805,14 +2886,16 @@ const stripN = sp => sp ? String(sp.n || '').replace(/^\p{Extended_Pictographic}
 const DPST = { send: ['Skąd', 'Towar', 'Dokąd', 'Kurs'], buy: ['Towar', 'Od kogo', 'Dokąd', 'Kurs'] };
 const spec = x => { const o = { k: x.k, lid: x.lid, id: x.id, la: x.la, lo: x.lo, g: x.g, n: x.n2 || x.n }; for (const k of ['pr', 'have', 'vid', 'ship']) if (x[k] !== undefined) o[k] = x[k]; return o; };
 const gsTxt = gs => gs.slice(0, 2).map(([g, q]) => `${uq(q, g)} ${G[g].n.toLowerCase()}`).join(', ') + (gs.length > 2 ? ` i ${gs.length - 2} więcej` : '');
-function dpSources(g) { // Twoje składy z towarem i pojazdy z ładunkiem
-  const res = [];
+function dpSources(g) { // Twoje składy z towarem i pojazdy z ładunkiem (dla grupy: też puste składy zakładów — ich wyroby)
+  const res = [], grp = ui.dp && ui.dp.grp;
   for (const lid in S.L) for (const st of stores(S.L[lid])) {
-    const gs = Object.entries(st.inv).filter(([k, q]) => G[k] && q > 1e-3 && (!g || k === g)).sort((a, b) => b[1] * G[b[0]].p - a[1] * G[a[0]].p); if (!gs.length) continue;
+    const gs = Object.entries(st.inv).filter(([k, q]) => G[k] && q > 1e-3 && (!g || k === g)).sort((a, b) => b[1] * G[b[0]].p - a[1] * G[a[0]].p);
+    if (grp && st.k === 'b' && B[st.o.t]) for (const k in B[st.o.t].out) if (G[k] && (!g || k === g) && !gs.some(x => x[0] === k)) gs.push([k, 0]);
+    if (!gs.length) continue;
     const [la, lo] = stPos(lid, st);
     res.push({ k: 'st', lid, id: st.id, la, lo, n: st.n, n2: `${st.n} (${LOC[lid].n})`, ic: stIc(st), gs, val: gs.reduce((a, [k, q]) => a + q * G[k].p, 0) });
   }
-  for (const [u, ship] of allU()) if (u.st === 'idle' && !u.r && !u.pend && u.q > 0 && G[u.g] && (!g || u.g === g)) {
+  if (!grp) for (const [u, ship] of allU()) if (u.st === 'idle' && !u.r && !u.pend && u.q > 0 && G[u.g] && (!g || u.g === g)) {
     const [la, lo] = uHere(u);
     res.push({ k: 'veh', vid: u.id, ship, lid: u.at, la, lo, g: u.g, have: u.q, n: uName(u, ship), n2: `${uName(u, ship)} (ładunek)`, ic: uIc(u, ship), gs: [[u.g, u.q]], val: u.q * G[u.g].p });
   }
@@ -2827,6 +2910,8 @@ function dpVehs(pick) { // wolne pojazdy: ten sam ląd (statki — w porcie tej 
 }
 function dpU() {
   const d = ui.dp; if (!d || !d.pick) return null;
+  if (d.grp) { const gr = (S.vg || []).find(x => x.id === d.grp.id), vs = gr ? gr.vs.map(id => S.veh.find(v => v.id === id)).filter(u => u && LOC[u.at].ld === LOC[d.pick.lid].ld) : [];
+    const u = vs.find(v => v.id == d.vid) || vs.sort((a, b) => uCap(b, false) - uCap(a, false))[0]; if (u) d.vid = u.id; return u ? [u, false] : null; }
   const vs = dpVehs(d.pick); let x = vs.find(([u, sh]) => u.id == d.vid && sh === !!d.ship);
   if (!x && vs[0]) { x = vs[0]; d.vid = x[0].id; d.ship = x[1]; }
   return x || null;
@@ -2867,7 +2952,10 @@ function dpDrops(u, ship, g, pick) { // kto kupuje (firmy, gracze, kontrakty) + 
 function dpGoods(pick) {
   if (!pick) return [];
   if (pick.k === 'veh') { const u = uFind(pick.vid, pick.ship); return u && u.q > 0 ? [[u.g, u.q]] : []; }
-  const st = stById(S.L[pick.lid], pick.id); return st ? Object.entries(st.inv).filter(([g, q]) => G[g] && q > 1e-3).sort((a, b) => b[1] * G[b[0]].p - a[1] * G[a[0]].p) : [];
+  const st = stById(S.L[pick.lid], pick.id); if (!st) return [];
+  const gs = Object.entries(st.inv).filter(([g, q]) => G[g] && q > 1e-3).sort((a, b) => b[1] * G[b[0]].p - a[1] * G[a[0]].p);
+  if (ui.dp && ui.dp.grp && st.k === 'b' && B[st.o.t]) for (const g in B[st.o.t].out) if (G[g] && !gs.some(x => x[0] === g)) gs.push([g, 0]);
+  return gs;
 }
 function dpPlan() { // pełny plan kursu: dojazd, odbiór, jazda, rozładunek, koszty
   const d = ui.dp, x = dpU(); if (!x || !d.pick || !d.drop || !G[d.g]) return null;
@@ -2900,6 +2988,7 @@ function vDispatch() {
   const d = ui.dp, names = DPST[d.m], key = d.m + d.st, anim = ui.dpAnim !== key && !RM; if (ui.dpAnim !== key) ui.dpTop = true; ui.dpAnim = key;
   let h = `<div class="dpw${anim ? ' anim' + (d.dir < 0 ? ' back' : '') : ''}"><div class="steps">${names.map((n, i) => `${i ? `<span class="ln ${i <= d.st ? 'done' : ''}${i === d.st ? ' now' : ''}"></span>` : ''}<button class="${i < d.st ? 'done' : i === d.st ? 'on' : ''}" data-a="dpStep" data-v="${i}" ${i > d.st ? 'disabled' : ''}><i>${i < d.st ? '✓' : i + 1}</i>${n}</button>`).join('')}</div>`;
   h += `<div class="dpb">`;
+  if (d.grp) { const gr = (S.vg || []).find(x => x.id === d.grp.id); h += `<div class="ctPick on" style="margin-bottom:10px"><span class="pi">👥</span><span class="grow"><b>Trasa dla grupy „${esc(gr ? gr.n : '?')}”</b><small>${gr && gr.sch[d.grp.i] ? `okno ${winTxt(gr.sch[d.grp.i])}` : ''} · ${gr ? gr.vs.length : 0} pojazdów</small></span><button class="lnk" data-a="grpBack">wróć</button></div>`; }
   const pts = [], lines = []; let body = '';
   const fixPt = (sp, t) => sp && pts.push({ la: sp.la, lo: sp.lo, c: pinC.fix, t, i: -1, on: 1 });
   const S0 = d.m === 'send' ? 0 : 1; // krok wyboru „skąd”
@@ -2990,7 +3079,7 @@ function vDispatch() {
       }
       body += `<div class="mut small">${P.T0 ? `Dojazd po towar ${kmTxt(P.r0.km)} · ${durTxt(P.T0.tot * 1e3)}. ` : ''}Jazda ${durTxt(P.T1.drive * 1e3)}${P.T1.ld ? `, załadunek ${durTxt(P.T1.ld * 1e3)}` : ''}, rozładunek ${durTxt(P.T1.end * 1e3)}${P.T1.pk ? `, korki +${durTxt(P.T1.pk * 1e3)}` : ''}.${P.est ? ' Trasa szacunkowa (brak połączenia z serwerem tras).' : ''}</div>`;
       const canRt = P.pick.k !== 'veh' && !sameSp(P.pick, P.drop);
-      if (canRt) body += `<label class="chk"><input type="checkbox" data-in="dpRt" ${d.rt ? 'checked' : ''}> Powtarzaj w kółko (trasa)</label>`;
+      if (canRt && !d.grp) body += `<label class="chk"><input type="checkbox" data-in="dpRt" ${d.rt ? 'checked' : ''}> Powtarzaj w kółko (trasa)</label>`;
       if (canRt && d.rt && P.pick.k === 'st') { const room = stoRoom(S.L[P.pick.lid], P.g), tn = P.q * G[P.g].w;
         body += `<label class="chk"><input type="checkbox" data-in="dpFull" ${d.full ? 'checked' : ''}> Tylko pełny ładunek (${qty(tn)} t)</label><div class="mut small" style="margin:2px 0 0 32px">${d.full
           ? `Pojazd bierze dokładnie ${qty(tn)} t i czeka w składzie, aż tyle będzie.${tn > room + 1e-6 ? ` <span class="neg">Składy w ${esc(LOC[P.pick.lid].n)} zmieszczą tylko ${qty(room)} t — zmniejsz ilość albo rozbuduj magazyn.</span>` : ''}`
@@ -2998,8 +3087,12 @@ function vDispatch() {
       const canAuto = canRt && d.rt && P.drop.k === 'f' && !String(P.drop.id).startsWith('o:');
       if (canAuto) body += `<label class="chk"><input type="checkbox" data-in="dpAuto" ${d.auto !== false ? 'checked' : ''}> Sprzedawaj tam, gdzie w okolicy płacą najwięcej</label><div class="mut small" style="margin:2px 0 0 32px">Gdy jedna firma ma za dużo towaru i obniża cenę, pojazd sam pojedzie do innej.</div>`;
       if (P.buyC && !canL(P.pick.lid, P.buyC)) body += `<div class="warn">Masz za mało ${curOf(P.pick.lid)} na cały zakup — pojazd kupi tyle, na ile starczy. Wymień walutę w kantorze (Rynek).</div>`;
+      if (d.grp) { const gr = (S.vg || []).find(x => x.id === d.grp.id), x = gr && gr.sch[d.grp.i];
+        body += `<div class="mut small" style="margin:8px 0 0">Ilość ${P.q >= P.mx - 1e-9 ? 'na pełną ładowność każdego pojazdu' : `${qty(P.q * G[P.g].w)} t na pojazd (najwyżej jego ładowność)`}. Liczby wyżej — dla ${uName(u, false)}.</div>
+          <button class="btn p go" data-a="dpGrpSave" ${canRt && P.q > 0 ? '' : 'disabled'}>👥 Zapisz trasę dla grupy „${esc(gr ? gr.n : '')}”${x ? ` · ${winTxt(x)}` : ''}</button>`;
+      } else {
       const ok = P.q > 0 && canL(u.at, P.fee);
-      body += `<button class="btn p go" data-a="dpGo" ${ok ? '' : 'disabled'}><span class="tr">${uIc(u, ship)}</span>${!canL(u.at, P.fee) ? `Za mało ${curOf(u.at)} na transport` : canRt && d.rt ? 'Start trasy' : 'Wyślij kurs'}</button>`;
+      body += `<button class="btn p go" data-a="dpGo" ${ok ? '' : 'disabled'}><span class="tr">${uIc(u, ship)}</span>${!canL(u.at, P.fee) ? `Za mało ${curOf(u.at)} na transport` : canRt && d.rt ? 'Start trasy' : 'Wyślij kurs'}</button>`; }
     }
   }
   ui.dpMap = pts; ui.dpLines = lines;
@@ -3041,8 +3134,14 @@ function vCard(u, ship, i) {
     s = `${u.pend ? 'Rozliczenie z graczem…' : u.wait ? esc(u.wait) : 'Wolny'} · ${LOC[u.at].n}`;
     if (u.q) s2 = `Ładunek: ${uq(u.q, u.g)} ${G[u.g].n.toLowerCase()}`;
   }
-  let rt = '';
-  if (u.r) { const r = u.r, w = G[r.g].w, cap = uCap(u, ship), wt = Math.min(cap, (r.want || Infinity) * w), ed = ui.rtEd === k + u.id, stp = cap > 50 ? 1 : cap > 5 ? .5 : .1;
+  let rt = ''; const gq = !ship && grpOf(u);
+  if (gq && (!u.r || u.r.grp !== gq.id)) { const i = slotAt(gq, clockH(S)), nx = grpNext(gq, S);
+    rt = `<div class="route grp">👥 ${esc(gq.n)} · ${u.rNext !== undefined ? 'zmieni trasę po bieżącym kursie' : i >= 0 ? 'ustawia trasę…' : `poza godzinami pracy${nx ? ` — rusza o ${hhmm(nx.at)}` : ''}`}<span class="rtb"><button class="btn s" data-a="grpEd" data-id="${gq.id}">Grupa</button></span></div>`; }
+  else if (u.r && u.r.grp && gq) { const r = u.r, c = ctRt(S, u), cw = c && G[c.g].w, cd = c ? c.per - ctLeft(c) : 0, x = gq.sch[r.slot];
+    const ctl = c ? `<div class="ctNorm ${ctLeft(c) <= 1e-6 ? 'ok' : ''}"><span>📄 Kontrakt ${esc(c.fn)}: <b>${qty(cd * cw)}/${qty(c.per * cw)} t</b> dziś${ctLeft(c) <= 1e-6 ? ' · ✓ norma wykonana' : ''}</span><i style="width:${Math.min(100, cd / c.per * 100)}%"></i></div>` : '';
+    rt = `<div class="route grp">👥 ${esc(gq.n)}${x ? ` · ${winTxt(x)}` : ''}: ${esc(stripN(r.pk))} → ${r.auto ? `najlepszy odbiorca${u.dr && u.dr.k === 'f' ? ` (teraz: ${esc(stripN(u.dr))})` : ''}` : esc(stripN(r.dr))} · ${G[r.g].n} · ${qty(Math.min(uCap(u, ship), (r.want || Infinity) * G[r.g].w))} t${u.rNext !== undefined ? ' · <span class="mut">po kursie zmiana trasy</span>' : ''}${ctl}
+      <span class="rtb"><button class="btn s" data-a="grpEd" data-id="${gq.id}">Grupa</button></span></div>`; }
+  else if (u.r) { const r = u.r, w = G[r.g].w, cap = uCap(u, ship), wt = Math.min(cap, (r.want || Infinity) * w), ed = ui.rtEd === k + u.id, stp = cap > 50 ? 1 : cap > 5 ? .5 : .1;
     const c = ctRt(S, u), cw = c && G[c.g].w, cd = c ? c.per - ctLeft(c) : 0;
     const ctl = c ? `<div class="ctNorm ${ctLeft(c) <= 1e-6 ? 'ok' : ''}"><span>📄 Kontrakt ${esc(c.fn)}: <b>${qty(cd * cw)}/${qty(c.per * cw)} t</b> dziś${ctLeft(c) <= 1e-6 ? ` · ✓ norma wykonana — ${CT_AFTER.find(x => x[0] === (r.after || 'best'))[1].toLowerCase()}` : ''}</span><i style="width:${Math.min(100, cd / c.per * 100)}%"></i></div>` : '';
     rt = `<div class="route">🔁 ${esc(stripN(r.pk))} → ${r.auto ? `najlepszy odbiorca${u.dr && u.dr.k === 'f' ? ` (teraz: ${esc(stripN(u.dr))})` : ''}` : esc(stripN(r.dr))}${c && u.dr && !sameFirm(u.dr, c) && u.q > 0 ? ` <span class="mut">(teraz: ${esc(stripN(u.dr))})</span>` : ''} · ${G[r.g].n} · ${qty(wt)} t${r.full ? ' · pełny ładunek' : ''}${ctl}
@@ -3078,6 +3177,7 @@ function vLogistyka() {
   const all = allU(), mv = all.filter(([u]) => u.st !== 'idle').length, nr = all.filter(([u]) => u.r).length;
   let h = `<div class="fstat"><div class="live"><b>${mv}</b><span>w trasie</span></div><div><b>${all.length - mv}</b><span>wolne</span></div><div><b>${nr}</b><span>trasy w kółko</span></div></div>`;
   h += `<div class="fab"><button class="btn p" data-a="dpNew" data-v="send">🚚 Wyślij towar</button><button class="btn b" data-a="dpNew" data-v="buy">🛒 Zakupy</button></div>`;
+  if (S.veh.length) h += vGroups();
   if (!all.length) h += `<div class="card"><b>Nie masz jeszcze pojazdów</b><div class="mut small" style="margin-top:4px">Pojazdy wożą towar do firm, kupują surowce i jeżdżą po prawdziwych drogach. Kup pierwszy dostawczak w garażu poniżej.</div></div>`;
   const homes = [...new Set(S.veh.map(u => u.home))].sort((a, b) => (LOC[a] ? LOC[a].n : '').localeCompare(LOC[b] ? LOC[b].n : '', 'pl'));
   let vi = 0;
@@ -3312,6 +3412,7 @@ function dpLaunch() { // wyjazd zaplanowanego kursu
   advance(S, gNow());
   const P = dpPlan(); if (!P || !P.ready || !(P.q > 0)) { render(true); return; }
   const { u, ship } = P; if (u.st !== 'idle' || u.pend) { render(true); return; }
+  if (!ship && grpOf(u)) { grpDrop(S, u); toast(`${uName(u, false)} wychodzi z grupy — jedzie Twoim kursem`); }
   const g = P.g, want = P.q; let fee = 0;
   u.dr = P.drop;
   if (P.pick.k === 'veh') fee = goDrop(S, u, ship, 0);
@@ -3612,7 +3713,31 @@ function act(a, d) {
     case 'dpNew': ui.tab = 'logistyka'; ui.dp = { m: d.v === 'buy' ? 'buy' : 'send', st: 0, dir: 1 }; if (d.id) { ui.dp.vid = d.id; ui.dp.ship = !!d.sh; } if (ui.snap === 'peek') setSnap('half'); break;
     case 'dpVehLoad': { const sh = !!d.sh, u = uFind(d.id, sh); if (!u || !u.q) return; const [la, lo] = uHere(u);
       ui.tab = 'logistyka'; ui.dp = { m: 'send', st: 2, dir: 1, g: u.g, vid: u.id, ship: sh, pick: { k: 'veh', vid: u.id, ship: sh, lid: u.at, la, lo, g: u.g, have: u.q, n: uName(u, sh) } }; break; }
-    case 'dpX': ui.dp = null; ui.camT = null; break;
+    case 'dpX': { const gb = ui.dp && ui.dp.grp; ui.dp = null; ui.camT = null; if (gb) { grpSheet(gb.id); return; } break; }
+    case 'grpBack': { const gb = ui.dp && ui.dp.grp; ui.dp = null; ui.camT = null; render(true); if (gb) grpSheet(gb.id); return; }
+    case 'grpNew': { const vg = S.vg || (S.vg = []), id = S.nid++; vg.push({ id, n: `Grupa ${vg.length + 1}`, vs: [], sch: [{ h0: 0, h1: 0, r: null }] }); ui.grpF = null; save(); grpSheet(id); render(true); return; }
+    case 'grpEd': ui.grpDelArm = null; grpSheet(d.id); return;
+    case 'grpF': ui.grpF = d.v || null; grpSheet(ui.grpEd); return;
+    case 'grpTog': case 'grpAll': case 'grpNone': { const gr = (S.vg || []).find(x => x.id == d.id); if (!gr) return;
+      const ids = d.a === 'grpTog' ? [+d.v] : S.veh.filter(u => u.home === d.v).map(u => u.id);
+      for (const vid of ids) { const u = S.veh.find(v => v.id === vid); if (!u) continue; const on = gr.vs.includes(vid), add = d.a === 'grpAll' || (d.a === 'grpTog' && !on);
+        if (add && !on) { grpDrop(S, u); if (u.r) { delete u.r; u.wait = ''; } gr.vs.push(vid); }
+        else if (!add && on) { gr.vs = gr.vs.filter(x => x !== vid); delete u.rNext; if (u.r && u.r.grp === gr.id) delete u.r; } }
+      grpTick(S); save(); grpSheet(gr.id); render(true); return; }
+    case 'grpRt': { const gr = (S.vg || []).find(x => x.id == d.id); if (!gr) return; if (!gr.vs.length) { toast('Najpierw dodaj pojazdy do grupy'); return; }
+      $('modal').hidden = true; ui.tab = 'logistyka'; ui.dp = { m: d.v === 'buy' ? 'buy' : 'send', st: 0, dir: 1, rt: true, grp: { id: gr.id, i: +d.i } }; if (ui.snap === 'peek') setSnap('half'); break; }
+    case 'dpGrpSave': { const P = dpPlan(), dg = ui.dp && ui.dp.grp, gr = dg && (S.vg || []).find(x => x.id === dg.id); if (!P || !gr || !gr.sch[dg.i] || !(P.q > 0)) return;
+      const canAuto = P.drop.k === 'f' && !String(P.drop.id).startsWith('o:');
+      gr.sch[dg.i].r = { pk: P.pick, dr: P.drop, g: P.g, wantT: P.q >= P.mx - 1e-9 ? 0 : P.q * G[P.g].w, full: !!(ui.dp.full && P.pick.k === 'st'), auto: canAuto && ui.dp.auto !== false, after: 'best', rt2: P.r1 ? { km: P.r1.km, s: P.r1.s } : null };
+      if (P.pp && P.dp) rtRev(P.pp, P.dp);
+      ui.dp = null; ui.camT = null; grpTick(S); save(); toast(`Grupa „${gr.n}”: trasa zapisana`); render(true); grpSheet(gr.id); return; }
+    case 'grpWAdd': { const gr = (S.vg || []).find(x => x.id == d.id); if (!gr) return; const last = gr.sch[gr.sch.length - 1];
+      if (last.h0 === last.h1) { last.h0 = 6; last.h1 = 14; gr.sch.push({ h0: 14, h1: 22, r: null }); } else gr.sch.push({ h0: last.h1 % 24, h1: (last.h1 + 8) % 24, r: null });
+      grpTick(S); save(); grpSheet(gr.id); return; }
+    case 'grpWDel': { const gr = (S.vg || []).find(x => x.id == d.id); if (!gr || gr.sch.length < 2) return; gr.sch.splice(+d.i, 1); grpTick(S); save(); grpSheet(gr.id); render(true); return; }
+    case 'grpDel': { const gr = (S.vg || []).find(x => x.id == d.id); if (!gr) return; if (ui.grpDelArm !== gr.id) { ui.grpDelArm = gr.id; grpSheet(gr.id); return; }
+      for (const vid of gr.vs) { const u = S.veh.find(v => v.id === vid); if (u) { delete u.rNext; if (u.r && u.r.grp === gr.id) delete u.r; u.wait = ''; } }
+      S.vg = S.vg.filter(x => x !== gr); ui.grpDelArm = null; $('modal').hidden = true; save(); toast('Grupa usunięta — pojazdy dokończą bieżące kursy'); break; }
     case 'dpStep': { const v = +d.v; if (!ui.dp || v > ui.dp.st) return; ui.dp.dir = v < ui.dp.st ? -1 : 1; ui.dp.st = v; break; }
     case 'dpDep': if (ui.dp) ui.dp.dep = d.v; break;
     case 'dpG': { const dp = ui.dp; if (!dp) return; dp.g = d.g; dp.q = undefined; dp.dir = 1;
@@ -3681,7 +3806,8 @@ function act(a, d) {
     case 'rtEd': ui.rtEd = ui.rtEd === d.k + d.id ? null : d.k + d.id; break;
     case 'rtAfter': { const ship = d.k === 'sf', u = (ship ? S.ships : S.veh).find(x => x.id == d.id); if (!u || !u.r) return; u.r.after = d.v; if (d.v !== 'mag') delete u.r.mag;
       if (u.st === 'idle' && !u.pend) { u.wait = ''; routeNext(S, u, ship); } break; }
-    case 'rtStop': { const u = (d.k === 'sf' ? S.ships : S.veh).find(x => x.id == d.id); if (u) { delete u.r; u.wait = ''; toast('Trasa zakończona — pojazd dokończy bieżący kurs'); } break; }
+    case 'rtStop': { const u0 = (d.k === 'sf' ? S.ships : S.veh).find(x => x.id == d.id); if (u0 && d.k !== 'sf') grpDrop(S, u0); }
+    case 'rtStop2': { const u = (d.k === 'sf' ? S.ships : S.veh).find(x => x.id == d.id); if (u) { delete u.r; u.wait = ''; toast('Trasa zakończona — pojazd dokończy bieżący kurs'); } break; }
     case 'vFocus': { const u = (d.k === 'sf' ? S.ships : S.veh).find(x => x.id == d.id); if (!u) return; ui.flyV = uPos(u); ui.tab = 'logistyka'; if (ui.snap === 'full') setSnap('half'); break; }
     case 'ctAcc': {
       const lid = d.id.split('#')[0], o = offersOf(lid).find(x => x.id === d.id); if (!o) return;
@@ -3780,6 +3906,9 @@ document.addEventListener('change', e => {
   else if (k === 'dpRt') { if (ui.dp) ui.dp.rt = t.checked; }
   else if (k === 'dpAuto') { if (ui.dp) ui.dp.auto = t.checked; }
   else if (k === 'dpFull') { if (ui.dp) ui.dp.full = t.checked; }
+  else if (k === 'grpN' || k === 'grH0' || k === 'grH1') { const gr = (S.vg || []).find(x => x.id == t.dataset.id); if (!gr) return;
+    if (k === 'grpN') gr.n = clean(t.value).trim().slice(0, 40) || gr.n; else { const x = gr.sch[+t.dataset.i]; if (!x) return; if (k === 'grH0') x.h0 = +t.value; else x.h1 = +t.value % 24; }
+    grpTick(S); save(); grpSheet(gr.id); render(true); return; }
   else if (k === 'notif') { S.notif = t.checked; if (t.checked) notifInit(); else notifClear(); save(); return; }
   else if (k === 'rtFull' || k === 'rtW') { const ship = t.dataset.k === 'sf', u = (ship ? S.ships : S.veh).find(x => x.id == t.dataset.id);
     if (u && u.r && G[u.r.g]) { if (k === 'rtFull') u.r.full = t.checked; else u.r.want = Math.max(.001, +t.value / G[u.r.g].w); if (u.st === 'idle' && !u.pend) { u.wait = ''; routeNext(S, u, ship); } save(); } }
@@ -4397,6 +4526,7 @@ let acc = 0, prev = performance.now(), n = 0;
 function loop() { // co sekundę: symulacja do teraz, animacja pojazdów; render co 5 s
   if (!S || !S.setup || ui.locked || (netGate() && !online())) return;
   const h0 = S.hour; advance(S, gNow()); n++;
+  { const ch = new Date(S.clock).getHours(); if (ch !== ui.grpH) { ui.grpH = ch; if ((S.vg || []).length) grpTick(S); } } // harmonogram grup co pełną godzinę zegara gry
   if (!document.hidden) { S.act = S.clock; if (S.zzz) { S.zzz = 0; addNews(S, '🏭 Jesteś w grze — fabryki znów pracują.'); } } // gracz jest — fabryki pracują
   animVeh();
   if (n % 15 === 0) processPend();
