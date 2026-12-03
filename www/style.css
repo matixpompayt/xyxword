@@ -1024,3 +1024,9 @@ body.brw .toast{top:calc(var(--safe-t) + 118px)}
 .wkS .row input{width:auto;flex:1}
 .wkS .chips button.on{border-color:var(--acc);color:var(--acc)}
 .msgC.strike{border-color:var(--bad);box-shadow:0 0 0 1px var(--bad) inset;background:var(--bad-soft)}
+.wkBig.q4{grid-template-columns:repeat(4,1fr)}
+.wkBig.q4 b{font-size:21px}
+.wkBig b small{font-size:13px;color:var(--mut);font-weight:600}
+.wkBig b.sec{color:var(--sec)}
+.wkBar u{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(45deg,var(--sec) 0 5px,transparent 5px 9px);border-radius:0 5px 5px 0}
+.wkS h3{font-size:16px}
