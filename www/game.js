@@ -1575,6 +1575,11 @@ function wkDaily(s) { // kto ma dość — odchodzi
   for (const { lid, b } of allB(s)) if (b.wm < 40 && b.wk > 0) { const q = Math.min(b.wk, Math.max(1, Math.round(b.wk * (40 - b.wm) / 400))); b.wk -= q; tot += q; ls.push(`${B[b.t].n} −${q}`); }
   if (tot) addNews(s, `😠 Z zakładów odeszło ${tot} ${pl(tot, 'osoba', 'osoby', 'osób')} (niskie morale): ${ls.slice(0, 4).join(', ')}${ls.length > 4 ? '…' : ''}`);
 }
+function wkCut(lid, b) { // mniej etatów niż ludzi — zwolnienie od razu (reszta załogi trochę się martwi)
+  const tg = wkTgt(b); if (b.wk <= tg) return 0; const n = b.wk - tg; b.wk = tg; b.wkF = 0;
+  if (n >= Math.max(2, staffNeed(b) * .05)) b.wm = clamp(b.wm - 3, 0, 100);
+  addNews(S, `📉 ${B[b.t].n} (${LOC[lid].n}): zwolniono ${n} ${pl(n, 'osobę', 'osoby', 'osób')} z etatu — zostaje ${tg}`); toast(`Zwolniono ${n} ${pl(n, 'osobę', 'osoby', 'osób')} z etatu`); return n;
+}
 function wkAgency(lid, b, n) { // agencja pracy: ludzie na wezwanie — przychodzą i są płaceni tylko wtedy, gdy zakład ma co robić
   n = Math.max(0, Math.round(n)); const o = b.wa || 0; b.wa = n; if (n === o) return true;
   addNews(S, `🏢 Agencja pracy — ${B[b.t].n} (${LOC[lid].n}): ${n ? `${n} ${pl(n, 'osoba', 'osoby', 'osób')} na wezwanie, ${mL(agRate(b), lid)}/h tylko za potrzebne godziny` : 'umowa zakończona'}`);
@@ -4905,7 +4910,7 @@ function act(a, d) {
     case 'msgAns': msgAns(d.id, d.v); break;
     case 'wkOpen': wkSheet(d.l, d.id); return;
     case 'wkTset': case 'wkWset': case 'wkAg': { const o = ui.wkSh || {}, b = bldOf(o.lid, o.id); if (!b) return;
-      if (a === 'wkTset') b.wt = d.v === '' ? null : Math.max(0, +d.v); else if (a === 'wkWset') b.ww = Math.max(minW(wkCC(o.lid)), +d.v); else wkAgency(o.lid, b, +d.v);
+      if (a === 'wkTset') { b.wt = d.v === '' ? null : Math.max(0, +d.v); wkCut(o.lid, b); } else if (a === 'wkWset') b.ww = Math.max(minW(wkCC(o.lid)), +d.v); else wkAgency(o.lid, b, +d.v);
       save(); wkSheet(o.lid, o.id); render(false); return; }
     case 'toKadry': if (ui.tab !== 'bazar') { ui.tab = 'bazar'; ui.brOpen = Date.now(); } brNav({ s: 'kp', c: d.v || ui.kpC || 'all', err: null, id: d.id != null && d.id !== '' ? +d.id : null }, 650); break;
     case 'kpC': brNav({ s: 'kp', c: d.v, err: null, id: null }, 380); break;
@@ -5174,7 +5179,7 @@ document.addEventListener('change', e => {
   else if (k === 'wkS') ui.wkS = t.value;
   else if (k === 'wkT' || k === 'wkW' || k === 'wkA') { const o = ui.wkSh || {}, b = bldOf(o.lid, o.id); if (!b) return;
     if (k === 'wkA') wkAgency(o.lid, b, Math.max(0, +t.value || 0));
-    else if (k === 'wkT') { const v = Math.max(0, Math.round(+t.value || 0)); b.wt = v === staffNeed(b) ? null : v; }
+    else if (k === 'wkT') { const v = Math.max(0, Math.round(+t.value || 0)); b.wt = v === staffNeed(b) ? null : v; wkCut(o.lid, b); }
     else { const cc = wkCC(o.lid), v = (+String(t.value).replace(',', '.') || 0) / rate(curOf(o.lid)); if (v < minW(cc) - 1e-9) toast(`Nie można płacić mniej niż minimalna krajowa (${mL(minW(cc), o.lid)}/h)`); b.ww = Math.max(minW(cc), v); }
     save(); t.blur(); wkSheet(o.lid, o.id); render(false); return; }
   else if (k === 'drvV') { const dd = (S.drv || []).find(x => x.id == t.dataset.id); if (!dd) return; const u = t.value ? S.veh.find(v => v.id == t.value) : null, e = drvAssign(S, dd, u); if (e) toast(e); else toast(u ? `${dd.n} → ${uName(u, false)}` : `${dd.n} → rezerwa`); save(); drvOne(dd.id); render(false); return; }
