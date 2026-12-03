@@ -2542,7 +2542,7 @@ function nextSh(s, u) { // pierwsza standardowa zmiana, której nikt w tym aucie
 function drvHire(s, u, c, o = {}) { // u — pojazd albo null (rezerwa); o: { w, sh }
   const cc = u && LOC[u.home] ? LOC[u.home].cc : c.cc, ask = askIn(c, cc), w = Math.max(minW(cc), o.w ?? ask);
   const d = { id: s.nid++, n: c.n, cc, x: c.x || 0, kat: c.kat || 'CE', age: c.age || 30, lid: c.lid, w, m: w >= ask * .99 ? 72 : 62, vid: u ? u.id : null, t0: s.clock,
-    sh: o.sh ? [...o.sh] : u ? nextSh(s, u) : [6, 14] };
+    sh: o.sh ? [...o.sh] : u ? nextSh(s, u) : [6, 14], rot: true }; // rotacja zmian domyślnie włączona
   (s.drv = s.drv || []).push(d);
   if (/^c/.test(c.id)) { const sl = Math.floor(gNow() / (12 * HOUR)); (s.hired = s.hired || {})[c.id] = sl; for (const k in s.hired) if (s.hired[k] < sl - 2) delete s.hired[k]; }
   return d;
@@ -5485,10 +5485,11 @@ function startGame(s) {
   ui.bc = S.hq; ui.bl = ui.ml = S.hl; ui.tab = 'firma';
   if (S.setup) {
     timeSync(S); if (S.act == null) S.act = S.clock || gNow();
+    if (!S.mig72) { S.mig72 = 1; for (const d of S.drv || []) d.rot = true; } // rotacja zmian u wszystkich (domyślnie)
     if (!S.mig58) { S.mig58 = 1; for (const d of S.drv || []) { if (!d.kat) d.kat = 'CE'; if (!d.age) d.age = 24 + (hashS('a' + d.id) % 30); if (!d.lid) { const u = S.veh.find(v => v.id === d.vid); d.lid = u ? u.home : S.hl; } }
       if ((S.drv || []).length) addNews(S, '👥 Nowość: Transport › Kierowcy — przypisujesz kierowców do aut, a na praca.xyx (Ogłoszenia) szukasz nowych i dajesz ogłoszenia o pracę.'); }
     if (!S.mig56) { S.mig56 = 1; S.drv = S.drv || []; for (const u of S.veh) if (!drvsOf(S, u).length) { const cc = LOC[u.home] ? LOC[u.home].cc : 'PL', c = drvCands(S, cc)[0] || { n: 'Kierowca', cc };
-      S.drv.push({ id: S.nid++, n: c.n, cc, x: 0, w: minW(cc), m: 72, vid: u.id, t0: S.clock, sh: [6, 14] }); }
+      S.drv.push({ id: S.nid++, n: c.n, cc, x: 0, w: minW(cc), m: 72, vid: u.id, t0: S.clock, sh: [6, 14], rot: true }); }
       if (S.veh.length) addNews(S, '👤 Nowość: kierowcy. Każdy pojazd dostał kierowcę na zmianę 6:00–14:00 z płacą minimalną — ustaw zmiany i płace w Firma → Kadry.'); }
     if (!S.mig55) { S.mig55 = 1; for (const u of [...S.veh, ...S.ships]) if (u.r && u.r.auto && isCtDrop(u.r.dr, u.r.g)) u.r.auto = false; // trasy na kontrakt jeździły jako „najlepszy odbiorca”
       for (const gr of S.vg || []) for (const x of gr.sch) if (x.r && x.r.auto && isCtDrop(x.r.dr, x.r.g)) x.r.auto = false; }
