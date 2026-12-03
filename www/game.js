@@ -2347,12 +2347,12 @@ function drvPick(vid) { // wybór kierowcy do pojazdu
   ui.drvSh = { k: 'p', id: u.id }; keepScroll(m, 'drvS');
   const all = (S.drv || []).filter(d => d.vid !== u.id), ok = all.filter(d => katOk(d, u)), full = drvsOf(S, u).length >= DRV_MAX;
   const row = d => { const v = S.veh.find(x => x.id === d.vid);
-    return `<button data-a="drvSet" data-id="${d.id}" data-v="${u.id}" ${full ? 'disabled' : ''}><span class="av">${esc(d.n.slice(0, 1))}</span><span class="grow"><b>${esc(d.n)}</b><small>${drvLvl(d)} · kat. ${katTxt(d)} · ${shTxt(d.sh)} · ${mIc(d.m)} ${Math.round(d.m)}%${v ? ` · teraz: ${uName(v, false)}` : ''}</small></span><span class="hire">${v ? 'Przenieś' : 'Przypisz'}</span></button>`; };
+    return `<button class="${v ? 'used' : ''}" data-a="drvSet" data-id="${d.id}" data-v="${u.id}" ${full ? 'disabled' : ''}><span class="av">${esc(d.n.slice(0, 1))}</span><span class="grow"><b>${esc(d.n)}</b>${v ? `<span class="asg">${uIc(v, false)} przypisany: ${uName(v, false)}</span>` : ''}<small>${drvLvl(d)} · kat. ${katTxt(d)} · ${shTxt(d.sh)} · ${mIc(d.m)} ${Math.round(d.m)}%</small></span><span class="hire">${v ? 'Przenieś' : 'Przypisz'}</span></button>`; };
   const res = ok.filter(d => d.vid == null), oth = ok.filter(d => d.vid != null).sort((a, b) => km(drvLid(a), u.home) - km(drvLid(b), u.home)), no = all.filter(d => !katOk(d, u));
   m.innerHTML = `<div class="sheet bzDet drvS"><div class="row"><b class="grow" style="font-size:19px">Kierowca do: ${uIc(u, false)} ${uName(u, false)}</b><button class="btn s" data-a="close">Zamknij</button></div>
     <div class="mut small" style="margin:4px 0 10px">Wymagane prawo jazdy kat. <b>${KATN(VKAT[u.k])}</b> · ${drvsOf(S, u).length}/${DRV_MAX} kierowców${full ? ' — najpierw odepnij jednego' : ''}.</div>
-    ${res.length ? `<label class="f">Rezerwa</label><div class="drvK">${res.map(row).join('')}</div>` : ''}
-    ${oth.length ? `<label class="f" style="margin-top:10px">Z innych pojazdów</label><div class="drvK">${oth.map(row).join('')}</div>` : ''}
+    ${res.length ? `<label class="f">🪑 Rezerwa — wolni (${res.length})</label><div class="drvK">${res.map(row).join('')}</div>` : ''}
+    ${oth.length ? `<label class="f" style="margin-top:12px">🚛 Już przypisani do innych aut (${oth.length})</label><div class="drvK">${oth.map(row).join('')}</div>` : ''}
     ${!res.length && !oth.length ? '<div class="bzEmpty"><b>Nie masz wolnych kierowców z tą kategorią</b></div>' : ''}
     ${no.length ? `<div class="mut small" style="margin-top:8px">Bez wymaganej kategorii: ${no.map(d => esc(d.n)).join(', ')}</div>` : ''}
     <div class="btns" style="margin-top:12px"><button class="btn p" style="flex:1" data-a="drvEd" data-id="${u.id}">Zatrudnij nowego</button><button class="btn" style="flex:1" data-a="toPraca">praca.xyx</button></div></div>`;
