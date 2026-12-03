@@ -1617,7 +1617,7 @@ function wkSheet(lid, id) { // okno załogi zakładu: etat (zawsze) + agencja (n
     <h3>Płaca (na osobę)</h3>
     <div class="row" style="gap:8px"><input type="number" inputmode="decimal" step="0.1" min="${(mw * rate(cur)).toFixed(2)}" value="${(b.ww * rate(cur)).toFixed(2)}" data-in="wkW" style="flex:1"><span class="mut small">${cur}/h</span></div>
     <div class="chips">${[['minimalna', mw], ['rynkowa', ex], ['+10%', ex * 1.1], ['+25%', ex * 1.25]].map(([n, v]) => `<button data-a="wkWset" data-v="${v}">${n} · ${mL(v, lid)}</button>`).join('')}</div>
-    <div class="mut small" style="margin-top:4px">Oczekują ok. ${mL(ex, lid)}/h · minimalna (${flag(cc)} ${esc(cName(cc))}) ${mL(mw, lid)}/h · noc +25% · etat ${mL(wkHourCost(b) * 24, lid)} na dobę</div>
+    <div class="mut small" style="margin-top:4px">Oczekują ok. ${mL(ex, lid)}/h · minimalna (${flag(cc)} ${esc(cName(cc))}) ${mL(mw, lid)}/h · noc +25% · etat ${mL(wkHourCost(b) * 24, lid)} na dobę (1 osoba: zmiana 8 h ≈ ${mL(b.ww * 8 * (1 + NIGHT_K / 3), lid)})</div>
     <h3>Morale załogi</h3>
     <div class="row" style="gap:10px"><div class="mbar grow" style="margin:0"><i style="width:${b.wm}%"></i><b style="left:${t}%"></b></div><b class="mor ${b.wm < 30 ? 'bad' : b.wm < 50 ? 'mid' : ''}">${mIc(b.wm)} ${Math.round(b.wm)}%</b></div>
     <div class="mut small" style="margin-top:4px">${why.length ? why.join(' · ') : 'zadowoleni'}${Math.abs(t - b.wm) > 3 ? ` — ${t > b.wm ? 'rośnie' : 'spada'} do ${Math.round(t)}%` : ''}${b.wm < 40 ? ' · <span class="neg">ludzie odchodzą</span>' : ''}${b.wm < 25 && !b.strike ? ' · <span class="neg">grozi strajk!</span>' : ''}</div>
@@ -3137,12 +3137,15 @@ function finWages() { // płace teraz (bieżące stawki, nie średnia): kierowcy
   const dH = ds.reduce((a, d) => a + dayCost(d.w, d.sh), 0) / 24, wN = bs.reduce((a, x) => a + x.b.wk, 0), wH = bs.reduce((a, x) => a + wkHourCost(x.b), 0);
   const aN = bs.reduce((a, x) => a + (x.b.waU || 0), 0), aM = bs.reduce((a, x) => a + (x.b.wa || 0), 0), aH = bs.reduce((a, x) => a + agHourCost(x.b, x.b.waU || 0), 0), tot = dH + wH + aH, fmt = v => Math.round(v).toLocaleString('pl-PL');
   const top = bs.map(x => ({ ...x, c: wkHourCost(x.b) + agHourCost(x.b, x.b.waU || 0) })).filter(x => x.c > 0).sort((a, b) => b.c - a.c).slice(0, 6);
+  // stawki na osobę: każdy pracuje jedną 8-godzinną zmianę na dobę (3 zmiany), więc w danej godzinie płacisz za ~1/3 załogi
+  const wW = wN ? bs.reduce((a, x) => a + x.b.wk * x.b.ww, 0) / wN : 0, aW = aN ? bs.reduce((a, x) => a + (x.b.waU || 0) * agRate(x.b), 0) / aN : 0;
+  const dW = ds.length ? ds.reduce((a, d) => a + d.w, 0) / ds.length : 0, hNow = clockH(S), dOn = ds.filter(d => onSh(d, hNow)).length;
   const row = (ic, n, sub, v, a, attrs) => `<div class="fr wg" ${attrs || ''}><span class="grow">${ic} ${n}<small>${sub}</small></span><b class="neg">−${mH(v)}</b></div>`;
   return `<h3 style="margin:16px 0 8px">Płace teraz <span class="mut small" style="font-weight:500">na godzinę, według obecnych stawek</span></h3><div class="card fin">
-    ${ds.length ? row('👤', 'Kierowcy', `${ds.length} ${pl(ds.length, 'osoba', 'osoby', 'osób')} · zmiany z dodatkiem nocnym`, dH, 0, 'data-a="toKadry" role="button"') : ''}
-    ${bs.length ? row('🏭', 'Pracownicy zakładów — etat', `${fmt(wN)} ${pl(Math.round(wN), 'osoba', 'osoby', 'osób')} · płatni cały czas`, wH, 0, 'data-a="toKadry" data-v="zak" role="button"') : ''}
-    ${aM ? row('🏢', 'Agencja pracy', `teraz ${fmt(aN)} z ${fmt(aM)} · tylko przy zapotrzebowaniu`, aH, 0, 'data-a="toKadry" data-v="zak" role="button"') : ''}
-    <div class="fr tot"><span class="grow">Razem płace</span><b class="neg">−${mH(tot)}/h</b></div><div class="mut small" style="margin-top:2px">≈ ${mH(tot * 24)} na dobę</div>
+    ${ds.length ? row('👤', 'Kierowcy', `${ds.length} ${pl(ds.length, 'osoba', 'osoby', 'osób')} · na zmianie teraz ${dOn} · śr. ${mH(dW)}/h na osobę`, dH, 0, 'data-a="toKadry" role="button"') : ''}
+    ${bs.length ? row('🏭', 'Pracownicy zakładów — etat', `${fmt(wN)} ${pl(Math.round(wN), 'osoba', 'osoby', 'osób')} na 3 zmiany · na zmianie ~${fmt(wN / 3)} · śr. ${mH(wW)}/h na osobę`, wH, 0, 'data-a="toKadry" data-v="zak" role="button"') : ''}
+    ${aM ? row('🏢', 'Agencja pracy', `potrzebni ${fmt(aN)} z ${fmt(aM)} · na zmianie ~${fmt(aN / 3)} · ${mH(aW)}/h na osobę, tylko przy zapotrzebowaniu`, aH, 0, 'data-a="toKadry" data-v="zak" role="button"') : ''}
+    <div class="fr tot"><span class="grow">Razem płace</span><b class="neg">−${mH(tot)}/h</b></div><div class="mut small" style="margin-top:2px">≈ ${mH(tot * 24)} na dobę. Każdy pracuje jedną zmianę 8 h na dobę (nocka +25%), więc w danej godzinie płacisz za ok. 1/3 ludzi — np. etat: ${mH(wW)}/h × 8 h ≈ ${mH(wW * 8 * (1 + NIGHT_K / 3))} na osobę dziennie.</div>
     ${top.length ? `<div class="mut small" style="margin:10px 0 4px">Najdroższe załogi:</div>${top.map(x => `<div class="fr wg" data-a="wkOpen" data-l="${x.lid}" data-id="${x.b.id}" role="button"><span class="grow">${B[x.b.t].n} <span class="mut">poz. ${x.b.l}</span><small>${esc(LOC[x.lid].n)} · 👷 ${fmt(x.b.wk)}${x.b.wa ? ` + 🏢 ${fmt(x.b.waU || 0)}/${fmt(x.b.wa)}` : ''} · ${mIc(x.b.wm)} ${Math.round(x.b.wm)}%</small></span><b class="neg">−${mH(x.c)}/h</b></div>`).join('')}` : ''}</div>`;
 }
 function vFinanse() { // skąd zyski i straty: średnio na godzinę z ostatnich 24 h gry
