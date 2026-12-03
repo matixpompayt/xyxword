@@ -1091,7 +1091,7 @@ function addNews(s, t) { s.news.unshift({ h: s.hour, c: s.clock, t }); s.news.le
 function tstr(h) { const t = new Date((S && S.clock) || gNow()), d = Math.floor(h / 24) + 1; return `Dzień ${d}, ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`; }
 
 // ===== FINANSE: przychody i koszty wg kategorii (okno 24 h gry) =====
-const FIN = { plac: 'Płace kierowców', sprz: 'Sprzedaż towaru', zak: 'Zakup towaru', prod: 'Produkcja (płatna raz na dobę)', zakl: 'Utrzymanie zakładów (raz na dobę)', dz: 'Działki i magazyny',
+const FIN = { plac: 'Płace kierowców', placz: 'Płace w zakładach', sprz: 'Sprzedaż towaru', zak: 'Zakup towaru', prod: 'Produkcja (płatna raz na dobę)', zakl: 'Utrzymanie zakładów (raz na dobę)', dz: 'Działki i magazyny',
   gar: 'Garaże (raz na dobę)', port: 'Porty', poj: 'Przeglądy pojazdów (co 15 000 km)', trans: 'Paliwo, kierowcy, cło', kary: 'Kary z kontraktów', kred: 'Odsetki i kary kredytów', dot: 'Dotacje' };
 function fin(s, k, v) { if (v) { const c = s.fc || (s.fc = {}); c[k] = (c[k] || 0) + v; } }
 function fq(s, i, g, q) { if (q > 0 && G[g]) { const c = s.fc || (s.fc = {}), m = c.q || (c.q = {}), a = m[g] || (m[g] = [0, 0, 0, 0]); a[i] += q; } } // 0 wyprodukowane, 1 zużyte, 2 sprzedane, 3 kupione
@@ -1513,12 +1513,178 @@ function lgGo(k) {
   ui.lgT = setTimeout(() => { (ui.brIn = ui.brIn || {})[k] = 1; if (rem) { S.brAcc = S.brAcc || {}; (S.brAcc[k] = S.brAcc[k] || { mail: lgState(k).mail, t: Date.now() }).rem = 1; } ui.lgGo = null; ui.lgRun = null; toast(`Zalogowano na ${brSite(k).host}`); brLoad(550); save(); if (ui.tab === 'bazar') render(true); }, RM ? 0 : 950);
 }
 function lgOut(k) { if (ui.brIn) delete ui.brIn[k]; if (S.brAcc && S.brAcc[k]) delete S.brAcc[k].rem; ui.lgRun = null; toast(`Wylogowano z ${brSite(k).host}`); }
+// ===== ZAŁOGI ZAKŁADÓW: realistyczna liczba ludzi (3 zmiany 24/7), płaca, morale, rekrutacja, agencja pracy, strajki =====
+// [poz. 1, poz. 10] — cała załoga na 3 zmiany; poz. 10 ≈ największe zakłady na świecie
+const STAFF = {
+  farma: [4, 1500], pole_ziem: [6, 1500], pole_bur: [6, 1500], pole_rzep: [4, 900], sad: [8, 3000], winnica: [8, 2000], chmielnik: [6, 800], pl_baw: [10, 3000], pl_kak: [10, 3000],
+  kamien: [12, 400], kop_weg: [80, 2500], kop_rud: [150, 6000], szyb: [25, 5000], szyb_gaz: [15, 1500], kop_krz: [8, 300], kop_mie: [60, 4500], kop_bok: [40, 2500], kop_zlo: [60, 5000],
+  las: [8, 1500], pl_kau: [15, 3000], tartak: [12, 600], sklejka: [15, 900], meblarnia: [25, 6000],
+  huta: [250, 12000], huta_al: [120, 2000], kablownia: [25, 900], rafineria: [50, 1500], opakow: [15, 800], zabawki: [25, 4000], opony: [80, 5000],
+  raf_pal: [120, 3500], nawozy: [60, 1800], farby: [15, 500], leki: [40, 3000], celuloza: [60, 1500], papiernia: [40, 1200], kartonow: [20, 800], drukarnia: [10, 600],
+  przedz: [20, 1500], tkalnia: [20, 1500], garbarnia: [15, 1200], szwalnia: [20, 6000], obuwie: [25, 8000], jubiler: [8, 1500], paszarnia: [10, 300], paszarnia2: [10, 300],
+  obora: [4, 600], chlewnia: [4, 800], brojlery: [4, 1500], kurnik: [3, 600], ubojnia: [30, 4000], wedliny: [20, 1500], drobiarnia: [30, 4000],
+  mlyn: [10, 500], cukrownia: [60, 1200], tlocznia: [10, 300], piekarnia: [15, 2000], mleczarnia: [25, 2500], sokownia: [15, 900], browar: [20, 1500], winiarnia: [8, 500], gorzelnia: [10, 400],
+  czekol: [25, 2500], cukiernia: [15, 1200], lodziarnia: [10, 800], fab_chip: [300, 15000], fab_pc: [60, 20000], fab_tel: [100, 60000], fab_tv: [60, 15000],
+  fab_agd: [80, 8000], fab_row: [40, 3000], fab_trak: [60, 4000], fab_aut: [200, 15000]
+};
+const WK_AG_H = 30, WK_OVER = .5; // agencja: 30 h płacy za osobę; nadwyżka liczy się do +50% ludzi
+const staffBase = (t, l) => { const [a, b] = STAFF[t] || [10, 1000]; return a * Math.pow(b / a, (Math.min(LVMAX, Math.max(1, l)) - 1) / (LVMAX - 1)); };
+const staffNeed = b => Math.max(1, Math.round(staffBase(b.t, b.l) * (.3 + .7 * (b.pw || 1))));
+const wkCC = lid => (LOC[lid] && LOC[lid].cc) || 'PL';
+const wkExp = cc => minW(cc) * 1.1; // czego oczekuje pracownik fabryki
+const wkTgt = b => b.wt != null ? b.wt : staffNeed(b);
+function wkFix(b, lid) { if (b.wk == null) { b.wk = staffNeed(b); b.ww = minW(wkCC(lid)); b.wm = 70; } if (b.ww == null) b.ww = minW(wkCC(lid)); if (b.wm == null) b.wm = 70; return b; }
+const wkR = b => b.wk / staffNeed(b);
+function staffF(b) { // mnożnik produkcji od obsady i morale
+  if (b.strike) return 0; const r = wkR(b); if (r <= 0) return 0;
+  const base = r >= 1 ? 1 + Math.min(WK_OVER, r - 1) * .3 : Math.pow(r, 1.2);
+  return base * (1 + clamp(((b.wm ?? 70) - 70) / 300, -.15, .1));
+}
+function wkTarget(b, lid) {
+  const r = wkR(b), q = b.ww / wkExp(wkCC(lid));
+  return clamp(70 + clamp((q - 1) * 80, -50, 25) + (r < 1 ? -(1 - r) * 60 : Math.min(WK_OVER, r - 1) * 30) + (b.mbU && S && S.clock < b.mbU ? b.mb || 0 : 0), 0, 100);
+}
+function wkWhy(b, lid) {
+  const r = wkR(b), q = b.ww / wkExp(wkCC(lid)), o = [];
+  if (r < .98) o.push(`za mało ludzi (${Math.round(r * 100)}%) — pracują za innych`); else if (r > 1.02) o.push(`więcej ludzi (${Math.round(r * 100)}%) — lżejsza praca`);
+  if (q < .97) o.push(`płaca ${Math.round((1 - q) * 100)}% poniżej oczekiwań`); else if (q > 1.05) o.push(`dobra płaca (+${Math.round((q - 1) * 100)}%)`);
+  if (b.mbU && S && S.clock < b.mbU && b.mb) o.push('docenia Twoją decyzję');
+  if (b.strike) o.push('✊ strajk');
+  return o;
+}
+const wkRate = (b, lid) => Math.max(1, staffNeed(b) * .025) * clamp(Math.pow(b.ww / wkExp(wkCC(lid)), 2), .25, 3) * (b.nw && S && S.clock - b.nw < DAY ? 3 : 1); // ilu ludzi na godzinę
+const wkHourCost = b => b.wk * b.ww * (1 + NIGHT_K / 3) / 3; // 3 zmiany po 8 h, nocna +25%
+function allB(s) { const o = []; for (const lid in s.L) for (const b of s.L[lid].bld) if (B[b.t]) o.push({ lid, b: wkFix(b, lid) }); return o; }
+function wkHourly(s) { // płace, rekrutacja, morale, strajki
+  if (asleep(s)) return;
+  const pay = {}, ulga = (s.hour || 0) < START_H ? .5 : 1; // na starcie gry płace załóg o połowę (jak utrzymanie)
+  for (const { lid, b } of allB(s)) {
+    const c = curOf(lid), v = wkHourCost(b) * ulga; if (v > 0) pay[c] = (pay[c] || 0) + v;
+    const tg = wkTgt(b);
+    if (b.wk < tg) { b.wkF = (b.wkF || 0) + wkRate(b, lid); const n = Math.min(tg - b.wk, Math.floor(b.wkF)); if (n > 0) { b.wk += n; b.wkF -= n; } }
+    else { b.wkF = 0; if (b.wk > tg) b.wk = tg; }
+    b.wm = clamp(b.wm + (wkTarget(b, lid) - b.wm) * .03, 0, 100);
+    if (b.strike && b.wm >= 45) { b.strike = 0; addNews(s, `🤝 Koniec strajku: ${B[b.t].n} (${LOC[lid].n}) — załoga wraca do pracy`); }
+  }
+  for (const c in pay) { payC(s, c, pay[c]); fin(s, 'placz', -pay[c]); }
+}
+function wkDaily(s) { // kto ma dość — odchodzi
+  if (asleep(s)) return; let tot = 0; const ls = [];
+  for (const { lid, b } of allB(s)) if (b.wm < 40 && b.wk > 0) { const q = Math.min(b.wk, Math.max(1, Math.round(b.wk * (40 - b.wm) / 400))); b.wk -= q; tot += q; ls.push(`${B[b.t].n} −${q}`); }
+  if (tot) addNews(s, `😠 Z zakładów odeszło ${tot} ${pl(tot, 'osoba', 'osoby', 'osób')} (niskie morale): ${ls.slice(0, 4).join(', ')}${ls.length > 4 ? '…' : ''}`);
+}
+const agCost = (b, n) => n * b.ww * WK_AG_H;
+function wkAgency(lid, b, n) { // agencja pracy: ludzie od razu, za opłatą
+  n = Math.max(0, Math.round(n)); if (!n) return; const c = curOf(lid), fee = agCost(b, n);
+  if (!canC(S, c, fee)) { toast(`Za mało ${c} — agencja chce ${mL(fee, lid)}`); return false; }
+  payC(S, c, fee); fin(S, 'placz', -fee); b.wk += n; if (b.wt != null && b.wt < b.wk) b.wt = b.wk;
+  addNews(S, `🏢 Agencja pracy: +${n} ${pl(n, 'osoba', 'osoby', 'osób')} w ${B[b.t].n} (${LOC[lid].n}) — opłata ${mL(fee, lid)}`); toast(`+${n} ${pl(n, 'osoba', 'osoby', 'osób')} od razu`); return true;
+}
+function bldOf(lid, id) { const L = S.L[lid]; return L && L.bld.find(x => x.id == id); }
+function wkSheet(lid, id) { // okno załogi zakładu
+  const b = bldOf(lid, id), m = $('modal'); if (!b) { m.hidden = true; return; } wkFix(b, lid);
+  ui.wkSh = { lid, id: b.id }; keepScroll(m, 'wkS');
+  const cc = wkCC(lid), cur = curOf(lid), need = staffNeed(b), tg = wkTgt(b), r = wkR(b), mw = minW(cc), ex = wkExp(cc), t = wkTarget(b, lid), why = wkWhy(b, lid), sf = staffF(b), gap = Math.max(0, tg - b.wk), rt = wkRate(b, lid);
+  m.innerHTML = `<div class="sheet bzDet wkS"><div class="row"><b class="grow" style="font-size:19px">👷 Załoga — ${B[b.t].n}</b><button class="btn s" data-a="close">Zamknij</button></div>
+    <div class="mut small" style="margin:4px 0 10px">${esc(LOC[lid].n)} ${flag(cc)} · poz. ${b.l} · moc ${Math.round((b.pw || 1) * 100)}% · praca 24/7 na 3 zmiany${b.strike ? ' · <b class="neg">✊ STRAJK — zakład stoi</b>' : ''}</div>
+    <div class="wkBig"><div><b class="${r < .98 ? 'neg' : r > 1.02 ? 'pos' : ''}">${b.wk.toLocaleString('pl-PL')}</b><span>zatrudnionych</span></div><div><b>${need.toLocaleString('pl-PL')}</b><span>potrzeba</span></div><div><b class="${sf < .98 ? 'neg' : sf > 1.01 ? 'pos' : ''}">${Math.round(sf * 100)}%</b><span>produkcji</span></div></div>
+    <div class="wkBar"><i style="width:${Math.min(100, r / (1 + WK_OVER) * 100)}%" class="${r < .98 ? 'low' : r > 1.02 ? 'hi' : ''}"></i><b style="left:${100 / (1 + WK_OVER)}%"></b></div>
+    <div class="mut small" style="margin-top:4px">Za mało ludzi — produkcja słabsza i morale spada. Pełna obsada — morale stoi albo rośnie. Więcej ludzi (do +50%) — produkcja do +15% i morale rośnie, ale płacisz więcej.</div>
+    <h3>Ilu ludzi chcesz</h3>
+    <div class="row" style="gap:8px"><input type="number" inputmode="numeric" min="0" step="1" data-in="wkT" value="${tg}" style="flex:1"><span class="mut small">${b.wt == null ? 'tyle, ile potrzeba (auto)' : 'ustawione ręcznie'}</span></div>
+    <div class="chips">${[['potrzeba', null], ['+10%', 1.1], ['+25%', 1.25], ['+50%', 1.5], ['−10%', .9]].map(([n, k]) => `<button class="${(k == null && b.wt == null) ? 'on' : ''}" data-a="wkTset" data-v="${k == null ? '' : Math.round(need * k)}">${n}${k ? ` · ${Math.round(need * k)}` : ''}</button>`).join('')}</div>
+    <div class="mut small" style="margin-top:6px">${gap > 0 ? `🔎 Rekrutacja: brakuje ${gap} ${pl(gap, 'osoby', 'osób', 'osób')} — przychodzi ok. ${rt < 10 ? rt.toFixed(1).replace('.', ',') : Math.round(rt)}/h (wyższa płaca = szybciej), pełna obsada za ok. ${durTxt(gap / rt * HOUR)}.` : b.wk > tg ? '' : '✓ Obsada zgodna z planem.'}</div>
+    ${gap > 0 ? `<button class="btn p" style="width:100%;margin-top:8px" data-a="wkAg" data-v="${gap}">🏢 Agencja pracy: +${gap} od razu — ${mL(agCost(b, gap), lid)}</button>` : `<button class="btn" style="width:100%;margin-top:8px" data-a="wkAg" data-v="${Math.max(1, Math.round(need * .1))}">🏢 Agencja: +${Math.max(1, Math.round(need * .1))} os. od razu — ${mL(agCost(b, Math.max(1, Math.round(need * .1))), lid)}</button>`}
+    <h3>Płaca (na osobę)</h3>
+    <div class="row" style="gap:8px"><input type="number" inputmode="decimal" step="0.1" min="${(mw * rate(cur)).toFixed(2)}" value="${(b.ww * rate(cur)).toFixed(2)}" data-in="wkW" style="flex:1"><span class="mut small">${cur}/h</span></div>
+    <div class="chips">${[['minimalna', mw], ['rynkowa', ex], ['+10%', ex * 1.1], ['+25%', ex * 1.25]].map(([n, v]) => `<button data-a="wkWset" data-v="${v}">${n} · ${mL(v, lid)}</button>`).join('')}</div>
+    <div class="mut small" style="margin-top:4px">Oczekują ok. ${mL(ex, lid)}/h · minimalna (${flag(cc)} ${esc(cName(cc))}) ${mL(mw, lid)}/h · noc +25% · koszt załogi <b>${mL(wkHourCost(b), lid)}/h</b> (${mL(wkHourCost(b) * 24, lid)} na dobę)</div>
+    <h3>Morale załogi</h3>
+    <div class="row" style="gap:10px"><div class="mbar grow" style="margin:0"><i style="width:${b.wm}%"></i><b style="left:${t}%"></b></div><b class="mor ${b.wm < 30 ? 'bad' : b.wm < 50 ? 'mid' : ''}">${mIc(b.wm)} ${Math.round(b.wm)}%</b></div>
+    <div class="mut small" style="margin-top:4px">${why.length ? why.join(' · ') : 'zadowoleni'}${Math.abs(t - b.wm) > 3 ? ` — ${t > b.wm ? 'rośnie' : 'spada'} do ${Math.round(t)}%` : ''}${b.wm < 40 ? ' · <span class="neg">ludzie odchodzą</span>' : ''}${b.wm < 25 && !b.strike ? ' · <span class="neg">grozi strajk!</span>' : ''}</div>
+    <button class="btn" style="width:100%;margin-top:14px" data-a="toKadry" data-v="zak">🪪 Wszystkie zakłady — kadry.xyx</button></div>`;
+}
+function wkRow({ lid, b }) {
+  const need = staffNeed(b), r = b.wk / need, sf = staffF(b);
+  return `<div class="ktC kpR" data-a="wkOpen" data-l="${lid}" data-id="${b.id}" role="button" tabindex="0"><span class="av">🏭<i class="dot ${b.strike ? 'ot' : r < .9 ? 'res' : 'on'}"></i></span>
+    <div class="grow"><b>${B[b.t].n} <span class="mut small">poz. ${b.l}</span></b><small>${esc(LOC[lid].n)} · 👷 ${b.wk.toLocaleString('pl-PL')}/${need.toLocaleString('pl-PL')}${b.wk < wkTgt(b) ? ' · 🔎 rekrutacja' : ''}${b.strike ? ' · <span class="neg">✊ strajk</span>' : ''}</small>
+      <div class="wkBar s"><i style="width:${Math.min(100, r / (1 + WK_OVER) * 100)}%" class="${r < .98 ? 'low' : r > 1.02 ? 'hi' : ''}"></i><b style="left:${100 / (1 + WK_OVER)}%"></b></div></div>
+    <div class="ktP"><b>${Math.round(sf * 100)}%<span class="ktU"> prod.</span></b><small class="${b.wm < 30 ? 'neg' : b.wm < 50 ? 'yel' : 'pos'}">${mIc(b.wm)} ${Math.round(b.wm)}%</small><small>${mL(b.ww, lid)}/h</small></div></div>`;
+}
+function wkList() {
+  const all = allB(S); if (!all.length) return '<div class="bzEmpty"><b>Nie masz jeszcze zakładów</b></div>';
+  const tot = all.reduce((a, x) => a + x.b.wk, 0), need = all.reduce((a, x) => a + staffNeed(x.b), 0), cost = all.reduce((a, x) => a + wkHourCost(x.b), 0), low = all.filter(x => x.b.wk < staffNeed(x.b) * .98).length, st = all.filter(x => x.b.strike).length;
+  const so = ui.wkS || 'low', it = all.slice().sort(so === 'mor' ? (a, b) => a.b.wm - b.b.wm : so === 'size' ? (a, b) => b.b.wk - a.b.wk : (a, b) => a.b.wk / staffNeed(a.b) - b.b.wk / staffNeed(b.b));
+  return `<div class="kpSt">${[[tot.toLocaleString('pl-PL'), 'pracowników zakładów'], [need.toLocaleString('pl-PL'), 'potrzeba'], [low, 'zakładów z brakami', low ? 'neg' : ''], [st ? `✊ ${st}` : '0', 'strajki', st ? 'neg' : ''], [mH(cost * 24), 'płace na dobę']].slice(0, 4).map(([v, l, c]) => `<div><b class="${c || ''}">${v}</b><span>${l}</span></div>`).join('')}</div>
+    <div class="mut small" style="margin:-4px 0 8px">Płace załóg: ${mH(cost * 24)} na dobę. Każdy zakład pracuje 24/7 na 3 zmiany — liczba ludzi to cała załoga.</div>
+    <div class="bzBar"><b>${all.length} ${pl(all.length, 'zakład', 'zakłady', 'zakładów')}</b><select data-in="wkS" aria-label="Sortuj">${[['low', 'Największe braki'], ['mor', 'Najniższe morale'], ['size', 'Największa załoga']].map(([k, n]) => `<option value="${k}" ${k === so ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+    <div class="ktL">${it.map(wkRow).join('')}</div>`;
+}
+// ----- wiadomości od załóg zakładów (związek zawodowy, strajki) -----
+const r5 = v => Math.max(5, Math.round(v / 5) * 5);
+function msgCondB(s, lid, b) {
+  const r = wkR(b), q = b.ww / wkExp(wkCC(lid)), L = b.mT || {}, ok = t => !(L[t] > s.clock);
+  if (b.strike) return ok('zstrike') ? 'zstrike' : null;
+  if (ok('zstaff') && r < .85) return 'zstaff';
+  if (ok('zraise') && (q < .97 || (b.wm < 55 && q < 1.08 && Math.random() < .3))) return 'zraise';
+  if (ok('zthx') && b.wm >= 85 && Math.random() < .1) return 'zthx';
+  return null;
+}
+function msgMakeB(s, lid, b, t) {
+  const ex = wkExp(wkCC(lid)), need = staffNeed(b), gap = Math.max(0, need - b.wk), W = v => `${mL(v, lid)}/h`, m = { id: s.nid++, lid, bid: b.id, t, at: s.clock, st: 'new', p: {} };
+  if (t === 'zstrike') { const pct = clamp(r5((ex * 1.15 / b.ww - 1) * 100), 10, 40); m.p = { pct };
+    m.txt = `Związek zawodowy: ogłaszamy strajk, zakład stoi. Żądamy podwyżki o ${pct}% (do ${W(b.ww * (1 + pct / 100))})${gap ? ` i zatrudnienia brakujących ${gap} ${pl(gap, 'osoby', 'osób', 'osób')}` : ''}. Do tego czasu nie wracamy do pracy.`; }
+  else if (t === 'zraise') { const pct = b.ww / ex < .9 ? 10 : 5; m.p = { pct };
+    m.txt = rPick([`Związek zawodowy: płacicie ${W(b.ww)}, a w okolicy płacą ok. ${W(ex)}. Prosimy o podwyżkę o ${pct}% (do ${W(b.ww * (1 + pct / 100))}).`, `Załoga prosi o podwyżkę o ${pct}%. Ceny rosną, a od dawna nie było zmian w płacach.`]); }
+  else if (t === 'zstaff') { m.p = { gap }; m.txt = `Brakuje nas ${gap} ${pl(gap, 'osoby', 'osób', 'osób')} (${b.wk}/${need}). Pracujemy za innych i jesteśmy zmęczeni — zatrudnijcie ludzi!`; }
+  else m.txt = rPick(['Załoga dziękuje — dobre warunki i dobra atmosfera 👍', 'Dzięki za pełną obsadę i uczciwą płacę. Robota idzie jak trzeba!']);
+  return m;
+}
+function msgGenB(s) {
+  if (asleep(s)) return;
+  for (const { lid, b } of allB(s)) {
+    if (!b.strike && b.wm < 25 && Math.random() < .08) { b.strike = 1; addNews(s, `✊ Strajk: ${B[b.t].n} (${LOC[lid].n}) stoi — załoga ma dość (morale ${Math.round(b.wm)}%). Odpowiedz w kadry.xyx`); (b.mT = b.mT || {}).zstrike = 0; }
+    if (msgNew(s) >= 20 || s.msgs.some(m => m.bid === b.id && m.lid === lid && m.st === 'new')) continue;
+    if (!b.strike && (b.mNext > s.clock || Math.random() > .015)) continue;
+    const t = msgCondB(s, lid, b), m = t && msgMakeB(s, lid, b, t); if (!m) continue;
+    s.msgs.push(m); b.mNext = s.clock + DAY; (b.mT = b.mT || {})[t] = s.clock + (t === 'zstrike' ? 12 * HOUR : 3 * DAY);
+    if (t !== 'zstrike') addNews(s, `✉️ Załoga ${B[b.t].n} (${LOC[lid].n}): ${MSGT[t].s.toLowerCase()} — odpowiedz w kadry.xyx`);
+  }
+}
+function msgOptsB(m, b) {
+  const W = v => `${mL(v, m.lid)}/h`;
+  switch (m.t) {
+    case 'zstrike': return [['ok', `Spełnij: +${m.p.pct}%${m.p.pct ? ` (${W(b.ww * (1 + m.p.pct / 100))})` : ''}`, 'p'], ['half', `Negocjuj: +${m.p.pct / 2}%`], ['no', 'Odmów']];
+    case 'zraise': return [['ok', `Zgoda: +${m.p.pct}%`, 'p'], ['half', `+${m.p.pct / 2}%`], ['no', 'Odmów']];
+    case 'zstaff': { const g = Math.max(0, staffNeed(b) - b.wk); return [['ag', `Agencja: +${g} od razu (${mL(agCost(b, g), m.lid)})`, 'p'], ['ok', 'Ruszamy z rekrutacją'], ['no', 'Odmów']]; }
+    case 'zthx': return [['ok', 'Odpisz: dziękuję!', 'p']];
+  }
+  return [];
+}
+function msgAnsB(m, k) {
+  const b = bldOf(m.lid, m.bid); if (!b) { m.st = 'exp'; m.dm = 0; m.rt = S.clock; return; }
+  let dm = 0, r = '', mb = 0, mbD = 0;
+  switch (m.t + ':' + k) {
+    case 'zstrike:ok': b.ww *= 1 + m.p.pct / 100; b.strike = 0; if (b.wt != null && b.wt < staffNeed(b)) b.wt = null; dm = 15; mb = 6; mbD = 3; r = `Podwyżka +${m.p.pct}% — koniec strajku`; break;
+    case 'zstrike:half': b.ww *= 1 + m.p.pct / 200; if (Math.random() < .5) { b.strike = 0; dm = 5; r = `Porozumienie: +${m.p.pct / 2}% — koniec strajku`; } else { dm = -3; r = `+${m.p.pct / 2}% to za mało — strajk trwa`; } break;
+    case 'zraise:ok': b.ww *= 1 + m.p.pct / 100; dm = 8; mb = 4; mbD = 2; r = `Podwyżka +${m.p.pct}% (${mL(b.ww, m.lid)}/h)`; break;
+    case 'zraise:half': b.ww *= 1 + m.p.pct / 200; dm = 3; r = `Podwyżka +${m.p.pct / 2}% (${mL(b.ww, m.lid)}/h)`; break;
+    case 'zstaff:ag': { const g = Math.max(0, staffNeed(b) - b.wk); if (g && wkAgency(m.lid, b, g) === false) return; dm = 6; r = `Agencja: +${g} ${pl(g, 'osoba', 'osoby', 'osób')}`; break; }
+    case 'zstaff:ok': if (b.wt != null && b.wt < staffNeed(b)) b.wt = null; dm = 2; r = 'Rekrutacja do pełnej obsady'; break;
+    case 'zthx:ok': dm = 2; r = 'Odpisano'; break;
+    default: if (k !== 'no') return; dm = ({ zstrike: -5, zraise: -6, zstaff: -5 })[m.t] || -3; r = m.t === 'zstrike' ? 'Odmowa — strajk trwa' : 'Odmowa';
+  }
+  b.wm = clamp(b.wm + dm, 0, 100); if (mb) { b.mb = mb; b.mbU = S.clock + mbD * DAY; }
+  m.st = dm >= 0 ? 'ok' : 'no'; m.dm = dm; m.r = r; m.rt = S.clock;
+  toast(`Załoga ${B[b.t].n}: morale ${dm >= 0 ? '+' : ''}${dm}`);
+}
 // ----- wiadomości od pracowników (kadry.xyx › Wiadomości): prośby, odpowiedź zmienia morale -----
 const onLeave = d => !!(d.off && S && S.clock < d.off);
 const MSGT = {
   raise: { ic: '💰', s: 'Prośba o podwyżkę' }, short: { ic: '⏱️', s: 'Za długa zmiana' }, night: { ic: '🌙', s: 'Chcę jeździć w dzień' },
   ot: { ic: '🕐', s: 'Za dużo nadgodzin' }, leave: { ic: '🏖️', s: 'Prośba o urlop' }, tir: { ic: '🚛', s: 'Chcę jeździć TIR-em' },
-  idle: { ic: '🪑', s: 'Chcę wrócić za kierownicę' }, thx: { ic: '👍', s: 'Podziękowanie' }
+  idle: { ic: '🪑', s: 'Chcę wrócić za kierownicę' }, thx: { ic: '👍', s: 'Podziękowanie' },
+  zstrike: { ic: '✊', s: 'Strajk — żądania związku' }, zraise: { ic: '💰', s: 'Związek żąda podwyżki' }, zstaff: { ic: '👷', s: 'Za mało ludzi' }, zthx: { ic: '👍', s: 'Podziękowanie załogi' }
 };
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const msgNew = s => (s.msgs || []).filter(m => m.st === 'new').length;
@@ -1559,9 +1725,11 @@ function msgGen(s) { // co godzinę: nowe wiadomości, przeterminowane, powroty 
     if (d.vid == null && !d.resT) d.resT = s.clock; if (d.vid != null) d.resT = 0;
     if (d.off && s.clock >= d.off) { d.off = 0; addNews(s, `🏖️ ${d.n} wrócił z urlopu`); }
   }
-  for (const m of s.msgs) if (m.st === 'new' && s.clock - m.at > 2 * DAY) { m.st = 'exp'; m.dm = -4; m.rt = s.clock; const d = (s.drv || []).find(x => x.id === m.did); if (d) d.m = clamp(d.m - 4, 0, 100); }
+  for (const m of s.msgs) if (m.st === 'new' && m.t !== 'zstrike' && s.clock - m.at > 2 * DAY) { m.st = 'exp'; m.dm = -4; m.rt = s.clock; if (m.bid != null) { const b = bldOf(m.lid, m.bid); if (b) b.wm = clamp(b.wm - 4, 0, 100); } else { const d = (s.drv || []).find(x => x.id === m.did); if (d) d.m = clamp(d.m - 4, 0, 100); } }
+  for (const m of s.msgs) if (m.st === 'new' && m.t === 'zstrike') { const b = bldOf(m.lid, m.bid); if (!b || !b.strike) { m.st = 'ok'; m.dm = 0; m.r = 'Strajk się skończył'; m.rt = s.clock; } }
+  msgGenB(s);
   if (msgNew(s) < 15) for (const d of s.drv || []) {
-    if (d.mNext > s.clock || s.msgs.some(m => m.did === d.id && m.st === 'new') || Math.random() > .03) continue;
+    if (d.mNext > s.clock || s.msgs.some(m => m.did === d.id && m.bid == null && m.st === 'new') || Math.random() > .03) continue;
     const t = msgCond(s, d), m = t && msgMake(s, d, t); if (!m) continue;
     s.msgs.push(m); d.mNext = s.clock + DAY; (d.mT = d.mT || {})[t] = s.clock + 3 * DAY;
     addNews(s, `✉️ ${d.n}: ${MSGT[t].s.toLowerCase()} — odpowiedz w kadry.xyx`);
@@ -1584,7 +1752,8 @@ function msgOpts(m, d) {
   return [];
 }
 function msgAns(id, k) {
-  const m = (S.msgs || []).find(x => x.id == id), d = m && (S.drv || []).find(x => x.id === m.did); if (!m || m.st !== 'new') return;
+  const m0 = (S.msgs || []).find(x => x.id == id); if (m0 && m0.st === 'new' && m0.bid != null) { msgAnsB(m0, k); return; }
+  const m = m0, d = m && (S.drv || []).find(x => x.id === m.did); if (!m || m.st !== 'new') return;
   if (!d) { m.st = 'exp'; m.dm = 0; m.rt = S.clock; return; }
   const cur = curOfCC(d.cc), lid = drvLid(d); let dm = 0, r = '', mb = 0, mbD = 0;
   switch (m.t + ':' + k) {
@@ -1610,6 +1779,11 @@ function msgAns(id, k) {
   toast(`${d.n}: morale ${dm >= 0 ? '+' : ''}${dm}`);
 }
 function msgCard(m) {
+  if (m.bid != null) { const b = bldOf(m.lid, m.bid), T = MSGT[m.t] || { ic: '✉️', s: 'Wiadomość' }, nm = b ? `Załoga — ${B[b.t].n}` : 'Załoga (zakład sprzedany)';
+    return `<div class="msgC ${m.st} ${m.t === 'zstrike' && m.st === 'new' ? 'strike' : ''}"><div class="row msgH"><span class="av" ${b ? `data-a="wkOpen" data-l="${m.lid}" data-id="${b.id}" role="button"` : ''}>🏭</span><div class="grow"><b>${esc(nm)}</b><small>${esc(LOC[m.lid] ? LOC[m.lid].n : '')}${b ? ` · 👷 ${b.wk}/${staffNeed(b)} · ${mIc(b.wm)} ${Math.round(b.wm)}%` : ''} · ${durTxt(Math.max(0, S.clock - m.at))} temu</small></div><span class="msgI">${T.ic}</span></div>
+      <div class="msgS">${T.s}</div><div class="msgB">„${esc(m.txt || '')}”</div>
+      ${m.st === 'new' && b ? `<div class="msgO">${msgOptsB(m, b).map(([k, l, c]) => `<button class="btn s ${c || ''}" data-a="msgAns" data-id="${m.id}" data-v="${k}">${l}</button>`).join('')}</div><div class="mut small">${m.t === 'zstrike' ? 'Zakład stoi, dopóki się nie dogadacie (albo morale nie wzrośnie do 45%).' : `Bez odpowiedzi jeszcze ${durTxt(Math.max(0, 2 * DAY - (S.clock - m.at)))} — potem morale spadnie`}</div>`
+        : `<div class="msgR ${m.dm >= 0 ? 'pos' : 'neg'}">${m.st === 'exp' ? '⌛ Bez odpowiedzi' : `↩︎ ${esc(m.r || '')}`} · morale ${m.dm >= 0 ? '+' : ''}${m.dm || 0}</div>`}</div>`; }
   const d = (S.drv || []).find(x => x.id === m.did), T = MSGT[m.t] || { ic: '✉️', s: 'Wiadomość' }, u = d && S.veh.find(v => v.id === d.vid);
   const nm = d ? d.n : 'Były pracownik', left = 2 * DAY - (S.clock - m.at);
   return `<div class="msgC ${m.st}"><div class="row msgH"><span class="av" ${d ? `data-a="kpOpen" data-id="${d.id}" role="button"` : ''}>${esc(nm.slice(0, 1))}</span><div class="grow"><b>${esc(nm)}</b><small>${u ? `${uIc(u, false)} ${uName(u, false)}` : d ? '🪑 rezerwa' : ''}${d ? ` · ${mIc(d.m)} ${Math.round(d.m)}%` : ''} · ${durTxt(Math.max(0, S.clock - m.at))} temu</small></div><span class="msgI">${T.ic}</span></div>
@@ -1619,11 +1793,11 @@ function msgCard(m) {
 }
 function msgList() {
   const ms = (S.msgs || []).slice().reverse(), nw = ms.filter(m => m.st === 'new'), old = ms.filter(m => m.st !== 'new');
-  if (!ms.length) return `<div class="bzEmpty"><b>Brak wiadomości</b><span class="mut small">Pracownicy piszą, gdy coś im nie pasuje: płaca, długa zmiana, nocki, nadgodziny, urlop. Dobra odpowiedź podnosi morale, odmowa i brak odpowiedzi — obniżają.</span></div>`;
+  if (!ms.length) return `<div class="bzEmpty"><b>Brak wiadomości</b><span class="mut small">Kierowcy i załogi zakładów piszą, gdy coś im nie pasuje: płaca, długa zmiana, nocki, nadgodziny, urlop, braki ludzi. Dobra odpowiedź podnosi morale, odmowa i brak odpowiedzi — obniżają.</span></div>`;
   return `${nw.length ? `<div class="kpGs">✉️ Nowe (${nw.length})</div>${nw.map(msgCard).join('')}` : '<div class="mut small" style="margin:4px 0 10px">Brak nowych wiadomości 👍</div>'}${old.length ? `<div class="kpGs">Odpowiedziane</div>${old.map(msgCard).join('')}` : ''}`;
 }
 // ===== kadry.xyx — PANEL PRACOWNIKA (strona w przeglądarce) =====
-const KPCAT = [['all', 'Wszyscy', '👥'], ['msg', 'Wiadomości', '✉️'], ['on', 'W pracy', '🟢'], ['ot', 'Nadgodziny', '🕐'], ['res', 'Rezerwa', '🪑'], ['low', 'Niskie morale', '😟'], ['graf', 'Grafik zmian', '📅']];
+const KPCAT = [['all', 'Kierowcy', '👥'], ['msg', 'Wiadomości', '✉️'], ['zak', 'Zakłady', '🏭'], ['on', 'W pracy', '🟢'], ['ot', 'Nadgodziny', '🕐'], ['res', 'Rezerwa', '🪑'], ['low', 'Niskie morale', '😟'], ['graf', 'Grafik zmian', '📅']];
 const kpMail = () => `${slug(S.ceo || 'prezes').replace(/-/g, '.') || 'prezes'}@${slug(S.name || 'firma').replace(/-/g, '') || 'firma'}.xyx`;
 function drvStat(d) { // co teraz robi pracownik
   const u = S.veh.find(v => v.id === d.vid), h = clockH(S), on = onSh(d, h);
@@ -1668,10 +1842,11 @@ function vKadrySite() {
   const cost = ds.reduce((a, d) => a + dayCost(d.w, d.sh), 0), am = ds.length ? ds.reduce((a, d) => a + d.m, 0) / ds.length : 0, otH = ds.reduce((a, d) => a + (d.otD || 0), 0);
   let h = `<div class="bzTop"><div class="bzLogo">kadry<span>.xyx</span></div><button class="bzAdd" data-a="toPraca">+ Zatrudnij</button></div>
     <div class="kpCo">Panel pracownika · <b>${esc(S.name)}</b></div>
-    <div class="kpSt">${[[ds.length, 'pracowników'], [st.filter(x => x.k === 'run' || x.k === 'on').length, 'w pracy teraz'], [st.filter(x => x.k === 'res').length, 'w rezerwie'], [noD, 'aut bez kierowcy', noD ? 'neg' : ''], [mH(cost), 'płace na dobę'], [ds.length ? `${mIc(am)} ${Math.round(am)}%` : '—', 'średnie morale'], [`${otH} h`, 'nadgodziny dziś', otH ? 'yel' : ''], [`✉️ ${msgNew(S)}`, 'nowe wiadomości', msgNew(S) ? 'yel' : '']].map(([v, l, c]) => `<div><b class="${c || ''}">${v}</b><span>${l}</span></div>`).join('')}</div>
+    <div class="kpSt">${[[ds.length, 'kierowców'], [st.filter(x => x.k === 'run' || x.k === 'on').length, 'w pracy teraz'], [st.filter(x => x.k === 'res').length, 'w rezerwie'], [noD, 'aut bez kierowcy', noD ? 'neg' : ''], [mH(cost), 'płace na dobę'], [ds.length ? `${mIc(am)} ${Math.round(am)}%` : '—', 'średnie morale'], [`${otH} h`, 'nadgodziny dziś', otH ? 'yel' : ''], [`✉️ ${msgNew(S)}`, 'nowe wiadomości', msgNew(S) ? 'yel' : '']].map(([v, l, c]) => `<div><b class="${c || ''}">${v}</b><span>${l}</span></div>`).join('')}</div>
     <label class="bzSearch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3a7 7 0 0 1 5.6 11.2l5.1 5.1-1.4 1.4-5.1-5.1A7 7 0 1 1 10 3Zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z"/></svg><input data-kpq placeholder="Szukaj: imię, pojazd, miasto, kat." value="${esc(ui.kpQ || '')}" enterkeyhint="search"></label>
     <div class="bzCats">${KPCAT.map(([id, n, i]) => `<button class="${id === cat ? 'on' : ''}" data-a="kpC" data-v="${id}"><i>${i}${id === 'msg' && msgNew(S) ? `<sup class="brBadge">${msgNew(S)}</sup>` : ''}</i><span>${n}</span></button>`).join('')}</div>`;
   if (cat === 'msg') return h + msgList();
+  if (cat === 'zak') return h + wkList();
   if (cat === 'graf') return h + `<div class="mut small" style="margin:2px 0 8px">Kolorowe pola — godziny zmian kierowców (do 3 na auto: ranna, popołudniowa, nocna). Pojazd jeździ tylko w tych godzinach; ramka — teraz. Dotknij kierowcy, żeby zmienić jego zmianę.</div>` + kpGraf();
   const it = kpList();
   h += `<div class="bzBar"><b id="kpCnt">${kpCntTxt(it.length)}</b><select data-in="kpS" aria-label="Sortuj">${[['name', 'Imię'], ['veh', 'Pojazd'], ['mor', 'Najniższe morale'], ['exp', 'Doświadczenie'], ['pay', 'Najwyższa płaca']].map(([k, n]) => `<option value="${k}" ${k === (ui.kpS || 'name') ? 'selected' : ''}>${n}</option>`).join('')}</select></div>`;
@@ -2634,8 +2809,9 @@ function prod(s, dt) { // produkcja i koszty za dt godzin
       const d = B[b.t]; if (!d) continue; b.cr = 0;
       if (b.off) { b.st = 'Zatrzymany'; continue; }
       if (zzz) { b.st = 'Uśpiony — doba bez logowania'; continue; }
-      const pw = b.pw || 1, auto = b.auto !== false, ulga = (s.hour || 0) < START_H ? .5 : 1;
-      const k = capQ(b.t, b.l) * prodM * dt * pw, ox = OPEX(b.t) * capQ(b.t, b.l) * upkM * dt * pw * ulga, own = 'b' + b.id;
+      const pw = b.pw || 1, auto = b.auto !== false, ulga = (s.hour || 0) < START_H ? .5 : 1; wkFix(b, lid);
+      const sf = staffF(b); if (sf <= 1e-4) { b.st = b.strike ? '✊ Strajk załogi — zakład stoi (kadry.xyx › Wiadomości)' : 'Stoi — brak pracowników (zatrudnij załogę)'; continue; }
+      const k = capQ(b.t, b.l) * prodM * dt * pw * sf, ox = OPEX(b.t) * capQ(b.t, b.l) * upkM * dt * pw * ulga, own = 'b' + b.id;
       let f = 1, fa = 1; const miss = [];
       for (const g in d.in || {}) { const r = invOf(L, g) / (d.in[g] * k); if (r < 1) miss.push(G[g].n); f = Math.min(f, r); }
       if (f <= 1e-4) { b.st = 'Stoi — brak: ' + miss.join(', '); continue; }
@@ -2653,6 +2829,7 @@ function prod(s, dt) { // produkcja i koszty za dt godzin
       for (const g in d.in || {}) { takeL(L, g, d.in[g] * k * f, own); fq(s, 1, g, d.in[g] * k * f); }
       for (const g in d.out) { const q = d.out[g] * k * f * locF(s, lid, d, g); putL(L, g, q, own, auto && !nd); fq(s, 0, g, q); }
       L.pc = (L.pc || 0) + ox * f; fin(s, 'prod', -ox * f); b.cr = dt > 0 ? ox * f / dt : 0; // koszt produkcji narasta, płatny raz na dobę (daily)
+      if (f >= .995 && sf < .98) { b.st = `Praca ${Math.round(sf * pw * 100)}% — za mało ludzi (${b.wk}/${staffNeed(b)})`; continue; }
       b.st = f < .995 ? (lim ? `Praca ${Math.round(f * pw * 100)}% — pod zbyt, towar schodzi wolniej` : `Praca ${Math.round(f * pw * 100)}% — mało: ${miss.join(', ')}`) : '';
     }
     if (L.port) { const x = PORT_UPK * upkM * dt; u += x; fin(s, 'port', -x); }
@@ -2677,8 +2854,8 @@ const svcCost = u => Math.round(SVC[u.k] * (1 + .1 * (vLv(u) - 1)));
 function hourly(s) { // raz na godzinę: rynki, kursy, AI, wydarzenia, kontrakty, sezon
   s.hour++;
   s.upk = (s.upkA || 0) + (s.upkD || 0) / 24; s.upkA = 0;
-  drvHourly(s); jobsHourly(s);
-  if (s.hour % 24 === 0) { daily(s); loanDaily(s); drvDaily(s); }
+  drvHourly(s); wkHourly(s); jobsHourly(s);
+  if (s.hour % 24 === 0) { daily(s); loanDaily(s); drvDaily(s); wkDaily(s); }
   if ((s.vg || []).length) grpTick(s);
   grantTick(s);
   s.fx = s.fx || {}; s.fxp = s.fxp || {};
@@ -3622,6 +3799,7 @@ function vBudowa() {
     h += `<div class="card"><div class="row"><div class="grow"><span class="tier t${d.t}">${TIER[d.t]}</span><span class="bname">${d.n}</span> <span class="mut">poz. ${b.l}/${LVMAX}</span></div></div>
       <div class="lvbar"><i style="width:${b.l / LVMAX * 100}%"></i></div>
       <div class="flow">${flowTxt(d, k * (b.pw || 1), lid)}</div>${b.st ? `<div class="warn">${esc(b.st)}</div>` : ''}
+      ${(() => { wkFix(b, lid); const need = staffNeed(b), r = b.wk / need; return `<button class="wkLine ${b.strike ? 'strike' : r < .98 ? 'low' : ''}" data-a="wkOpen" data-l="${lid}" data-id="${b.id}"><span>👷 <b>${b.wk.toLocaleString('pl-PL')}</b>/${need.toLocaleString('pl-PL')}</span><span>${mIc(b.wm)} ${Math.round(b.wm)}%</span><span>${mL(b.ww, lid)}/h</span><span class="grow"></span><span class="go">${b.strike ? '✊ strajk' : b.wk < wkTgt(b) ? '🔎 rekrutacja ›' : 'Załoga ›'}</span></button>`; })()}
       <div class="pwrow"><span class="mut small">Moc</span><div class="seg4">${PWS.map(v => `<button class="${(b.pw || 1) === v ? 'on' : ''}" data-a="bPw" data-l="${lid}" data-id="${b.id}" data-v="${v}">${v * 100}%</button>`).join('')}</div>
         <button class="toggle ${b.auto !== false ? 'on' : ''}" data-a="bAuto" data-l="${lid}" data-id="${b.id}" title="Zwalnia, gdy towar nie schodzi">${b.auto !== false ? '✓ ' : ''}Pod zbyt</button></div>
       <div class="btns">${b.l < LVMAX ? `<button class="btn s g" data-a="up" data-l="${lid}" data-id="${b.id}" ${!canL(lid, uc) ? 'disabled' : ''}>Ulepsz do ${uq(capQ(b.t, b.l + 1), mg)}/h — ${mL(uc, lid)}</button>` : '<span class="pos small" style="align-self:center">Maksymalny poziom</span>'}
@@ -4639,7 +4817,7 @@ function act(a, d) {
       const def = B[d.b], L = S.L[d.l], p = pickPlot(L, d.b, d.p || ui.plot), cost = def.cost;
       if (!hasLic(d.l) || !canL(d.l, cost)) return;
       if (!p) { toast(`Potrzebna ${PSZ[REQ(d.b)].n.toLowerCase()} działka z wolnym miejscem`); return; }
-      const id = S.nid++, b = { id, t: d.b, l: 1, st: '', p: p.id };
+      const id = S.nid++, b = { id, t: d.b, l: 1, st: '', p: p.id }; b.ww = wkExp(wkCC(d.l)); b.wm = 72; b.nw = S.clock; b.wk = S.tut && S.tut.step < TUT.length ? staffNeed(b) : Math.ceil(staffNeed(b) * .25); // pierwsza ekipa, reszta w rekrutacji
       payC(S, curOf(d.l), cost); L.bld.push(b); toast(`${def.n} — ${pName(p).toLowerCase()}, ${LOC[d.l].n}`);
       if (S.tut && S.tut.step < TUT.length && !S.tut['g' + d.b] && (d.b === 'farma' || d.b === 'mlyn')) { S.tut['g' + d.b] = 1; b.inv = { [d.b === 'farma' ? 'zboze' : 'maka']: d.b === 'farma' ? 4 : 3 }; } // pierwsza partia na start
       break;
@@ -4703,6 +4881,10 @@ function act(a, d) {
     case 'drvStd': { const u = S.veh.find(v => v.id == d.id); if (!u) return; drvsOf(S, u).sort((a, b) => ((a.sh[0] - 6 + 24) % 24) - ((b.sh[0] - 6 + 24) % 24)).forEach((x, i) => { x.sh = [...SH_STD[Math.min(i, 2)]]; });
       if (u.st === 'idle' && u.r) routeNext(S, u, false); toast('Zmiany ułożone'); save(); drvSheet(u.id); render(false); return; }
     case 'msgAns': msgAns(d.id, d.v); break;
+    case 'wkOpen': wkSheet(d.l, d.id); return;
+    case 'wkTset': case 'wkWset': case 'wkAg': { const o = ui.wkSh || {}, b = bldOf(o.lid, o.id); if (!b) return;
+      if (a === 'wkTset') b.wt = d.v === '' ? null : Math.max(0, +d.v); else if (a === 'wkWset') b.ww = Math.max(minW(wkCC(o.lid)), +d.v); else wkAgency(o.lid, b, +d.v);
+      save(); wkSheet(o.lid, o.id); render(false); return; }
     case 'toKadry': if (ui.tab !== 'bazar') { ui.tab = 'bazar'; ui.brOpen = Date.now(); } brNav({ s: 'kp', c: d.v || ui.kpC || 'all', err: null, id: d.id != null && d.id !== '' ? +d.id : null }, 650); break;
     case 'kpC': brNav({ s: 'kp', c: d.v, err: null, id: null }, 380); break;
     case 'kpOpen': ui.drvFire = null; if (ui.tab !== 'bazar') { ui.tab = 'bazar'; ui.brOpen = Date.now(); } brNav({ s: 'kp', c: ui.kpC || 'all', err: null, id: +d.id }, 400); break;
@@ -4967,6 +5149,11 @@ document.addEventListener('change', e => {
     else { const u = t.value ? S.veh.find(v => v.id == t.value) : null, e = drvAssign(S, dd, u); toast(e || (u ? `${dd.n} → ${uName(u, false)}` : `${dd.n} → rezerwa`)); }
     save(); t.blur(); render(true); return; }
   else if (k === 'kpS') ui.kpS = t.value;
+  else if (k === 'wkS') ui.wkS = t.value;
+  else if (k === 'wkT' || k === 'wkW') { const o = ui.wkSh || {}, b = bldOf(o.lid, o.id); if (!b) return;
+    if (k === 'wkT') { const v = Math.max(0, Math.round(+t.value || 0)); b.wt = v === staffNeed(b) ? null : v; }
+    else { const cc = wkCC(o.lid), v = (+String(t.value).replace(',', '.') || 0) / rate(curOf(o.lid)); if (v < minW(cc) - 1e-9) toast(`Nie można płacić mniej niż minimalna krajowa (${mL(minW(cc), o.lid)}/h)`); b.ww = Math.max(minW(cc), v); }
+    save(); t.blur(); wkSheet(o.lid, o.id); render(false); return; }
   else if (k === 'drvV') { const dd = (S.drv || []).find(x => x.id == t.dataset.id); if (!dd) return; const u = t.value ? S.veh.find(v => v.id == t.value) : null, e = drvAssign(S, dd, u); if (e) toast(e); else toast(u ? `${dd.n} → ${uName(u, false)}` : `${dd.n} → rezerwa`); save(); drvOne(dd.id); render(false); return; }
   else if (k === 'prS') ui.prS = t.value;
   else if (['cvV', 'cvH0', 'cvLen', 'cvW'].includes(k)) { const N = ui.cv; if (!N) return; if (k === 'cvV') { N.vid = t.value; N.w = null; const u = t.value && S.veh.find(v => v.id == t.value); if (u) { const x = nextSh(S, u); N.h0 = x[0]; N.len = 8; } } else if (k === 'cvH0') N.h0 = +t.value; else if (k === 'cvLen') N.len = +t.value; else N.w = t.value; cvOpen(N.id, N.s); return; }
@@ -5621,7 +5808,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { save(); cloudSave(true); }
   else if (S.setup) { advance(S, gNow()); save(); render(true); }
 });
-if (VERSION === 'dev') window.__xyx = { get S() { return S; }, get ui() { return ui; }, drvHourly, ktSync, processPend, recvDeliv, ktAi, get KT() { return KT; }, grpTick, drvOn, drvsOf, drvTarget, minW, drvDaily, drvF, sellNPC, ensureL, ctMag, notifPlan, mkOthers, mkFlush, MK, MKP, asleep, firmById, NET, sessClaim, netSet, onUser, planTimes, estRoute, loadMin, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = ui.ktUnsub = ui.prUnsub = null; listenBz(); listenAuc(); listenKt(); listenPr(); }, drvPool, jobsHourly, drvAutoAssign, get PR() { return PR; }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
+if (VERSION === 'dev') window.__xyx = { get S() { return S; }, get ui() { return ui; }, staffNeed, wkHourly, drvHourly, ktSync, processPend, recvDeliv, ktAi, get KT() { return KT; }, grpTick, drvOn, drvsOf, drvTarget, minW, drvDaily, drvF, sellNPC, ensureL, ctMag, notifPlan, mkOthers, mkFlush, MK, MKP, asleep, firmById, NET, sessClaim, netSet, onUser, planTimes, estRoute, loadMin, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = ui.ktUnsub = ui.prUnsub = null; listenBz(); listenAuc(); listenKt(); listenPr(); }, drvPool, jobsHourly, drvAutoAssign, get PR() { return PR; }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
 registerCustom(null);
 if (FB) { au.mode = 'wait'; renderAuth(); firebase.auth().onAuthStateChanged(onUser); listenPlaces(); listenBld(); listenOrders(); listenOffers(); listenTime(); listenAuc(); listenBz(); listenKt(); listenPr(); }
 else renderAuth();

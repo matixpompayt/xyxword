@@ -1002,3 +1002,25 @@ body.brw .toast{top:calc(var(--safe-t) + 118px)}
 .msgDot{font-size:13px}
 .kpR .dot.lv{background:var(--sec)}
 .cvHero small.kpS.lv{color:var(--sec)}
+/* załogi zakładów */
+.wkLine{display:flex;align-items:center;gap:10px;width:100%;margin:8px 0 2px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--surf2);color:var(--ink);font-size:13px;text-align:left}
+.wkLine b{font-weight:800}
+.wkLine .grow{flex:1}
+.wkLine .go{color:var(--acc);font-weight:700}
+.wkLine.low{border-color:var(--yel)}
+.wkLine.strike{border-color:var(--bad);background:var(--bad-soft)}
+.wkLine.strike .go{color:var(--bad)}
+.wkBig{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:4px 0 10px}
+.wkBig div{background:var(--surf2);border-radius:12px;padding:10px 6px;text-align:center}
+.wkBig b{display:block;font:800 24px/1.1 BarlowC,Barlow,sans-serif}
+.wkBig b.neg{color:var(--bad)}.wkBig b.pos{color:var(--ok)}
+.wkBig span{font-size:11.5px;color:var(--mut)}
+.wkBar{position:relative;height:10px;border-radius:5px;background:var(--surf2);overflow:visible}
+.wkBar i{display:block;height:100%;border-radius:5px;background:var(--ok)}
+.wkBar i.low{background:var(--yel)}.wkBar i.hi{background:var(--sec)}
+.wkBar b{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink);opacity:.7}
+.wkBar.s{height:6px;margin-top:5px}
+.wkS select,.wkS input{width:100%}
+.wkS .row input{width:auto;flex:1}
+.wkS .chips button.on{border-color:var(--acc);color:var(--acc)}
+.msgC.strike{border-color:var(--bad);box-shadow:0 0 0 1px var(--bad) inset;background:var(--bad-soft)}
