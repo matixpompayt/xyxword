@@ -1091,7 +1091,7 @@ function addNews(s, t) { s.news.unshift({ h: s.hour, c: s.clock, t }); s.news.le
 function tstr(h) { const t = new Date((S && S.clock) || gNow()), d = Math.floor(h / 24) + 1; return `Dzień ${d}, ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`; }
 
 // ===== FINANSE: przychody i koszty wg kategorii (okno 24 h gry) =====
-const FIN = { plac: 'Płace kierowców', placz: 'Płace w zakładach (etat)', placa: 'Agencja pracy (godziny)', sprz: 'Sprzedaż towaru', zak: 'Zakup towaru', prod: 'Produkcja (płatna raz na dobę)', zakl: 'Utrzymanie zakładów (raz na dobę)', dz: 'Działki i magazyny',
+const FIN = { plac: 'Płace kierowców', placz: 'Płace pracowników zakładów (etat)', placa: 'Agencja pracy w zakładach', sprz: 'Sprzedaż towaru', zak: 'Zakup towaru', prod: 'Produkcja (płatna raz na dobę)', zakl: 'Utrzymanie zakładów (raz na dobę)', dz: 'Działki i magazyny',
   gar: 'Garaże (raz na dobę)', port: 'Porty', poj: 'Przeglądy pojazdów (co 15 000 km)', trans: 'Paliwo, kierowcy, cło', kary: 'Kary z kontraktów', kred: 'Odsetki i kary kredytów', dot: 'Dotacje' };
 function fin(s, k, v) { if (v) { const c = s.fc || (s.fc = {}); c[k] = (c[k] || 0) + v; } }
 function fq(s, i, g, q) { if (q > 0 && G[g]) { const c = s.fc || (s.fc = {}), m = c.q || (c.q = {}), a = m[g] || (m[g] = [0, 0, 0, 0]); a[i] += q; } } // 0 wyprodukowane, 1 zużyte, 2 sprzedane, 3 kupione
@@ -3089,12 +3089,27 @@ function locChips(list, sel, act) {
 }
 const bldCount = () => Object.values(S.L).reduce((a, L) => a + L.bld.length, 0);
 
+function finWages() { // płace teraz (bieżące stawki, nie średnia): kierowcy, etat w zakładach, agencja
+  const ds = S.drv || [], bs = allB(S); if (!ds.length && !bs.length) return '';
+  const dH = ds.reduce((a, d) => a + dayCost(d.w, d.sh), 0) / 24, wN = bs.reduce((a, x) => a + x.b.wk, 0), wH = bs.reduce((a, x) => a + wkHourCost(x.b), 0);
+  const aN = bs.reduce((a, x) => a + (x.b.waU || 0), 0), aM = bs.reduce((a, x) => a + (x.b.wa || 0), 0), aH = bs.reduce((a, x) => a + agHourCost(x.b, x.b.waU || 0), 0), tot = dH + wH + aH, fmt = v => Math.round(v).toLocaleString('pl-PL');
+  const top = bs.map(x => ({ ...x, c: wkHourCost(x.b) + agHourCost(x.b, x.b.waU || 0) })).filter(x => x.c > 0).sort((a, b) => b.c - a.c).slice(0, 6);
+  const row = (ic, n, sub, v, a, attrs) => `<div class="fr wg" ${attrs || ''}><span class="grow">${ic} ${n}<small>${sub}</small></span><b class="neg">−${mH(v)}</b></div>`;
+  return `<h3 style="margin:16px 0 8px">Płace teraz <span class="mut small" style="font-weight:500">na godzinę, według obecnych stawek</span></h3><div class="card fin">
+    ${ds.length ? row('👤', 'Kierowcy', `${ds.length} ${pl(ds.length, 'osoba', 'osoby', 'osób')} · zmiany z dodatkiem nocnym`, dH, 0, 'data-a="toKadry" role="button"') : ''}
+    ${bs.length ? row('🏭', 'Pracownicy zakładów — etat', `${fmt(wN)} ${pl(Math.round(wN), 'osoba', 'osoby', 'osób')} · płatni cały czas`, wH, 0, 'data-a="toKadry" data-v="zak" role="button"') : ''}
+    ${aM ? row('🏢', 'Agencja pracy', `teraz ${fmt(aN)} z ${fmt(aM)} · tylko przy zapotrzebowaniu`, aH, 0, 'data-a="toKadry" data-v="zak" role="button"') : ''}
+    <div class="fr tot"><span class="grow">Razem płace</span><b class="neg">−${mH(tot)}/h</b></div><div class="mut small" style="margin-top:2px">≈ ${mH(tot * 24)} na dobę</div>
+    ${top.length ? `<div class="mut small" style="margin:10px 0 4px">Najdroższe załogi:</div>${top.map(x => `<div class="fr wg" data-a="wkOpen" data-l="${x.lid}" data-id="${x.b.id}" role="button"><span class="grow">${B[x.b.t].n} <span class="mut">poz. ${x.b.l}</span><small>${esc(LOC[x.lid].n)} · 👷 ${fmt(x.b.wk)}${x.b.wa ? ` + 🏢 ${fmt(x.b.waU || 0)}/${fmt(x.b.wa)}` : ''} · ${mIc(x.b.wm)} ${Math.round(x.b.wm)}%</small></span><b class="neg">−${mH(x.c)}/h</b></div>`).join('')}` : ''}</div>`;
+}
 function vFinanse() { // skąd zyski i straty: średnio na godzinę z ostatnich 24 h gry
   const F = finSum(S); if (!F.H) return `<h2>Finanse</h2><div class="card mut small">Zestawienie pojawi się za chwilę, gdy ruszy zegar gry.</div>`;
-  const rows = Object.entries(FIN).map(([k, n]) => [k, n, F.r[k] || 0]).filter(x => Math.abs(x[2]) >= .5).sort((a, b) => b[2] - a[2]), mx = Math.max(1, ...rows.map(x => Math.abs(x[2])));
+  const hasW = { plac: (S.drv || []).length > 0, placz: allB(S).some(x => x.b.wk > 0), placa: allB(S).some(x => x.b.wa > 0) }; // płace pokazuj zawsze, gdy ktoś pracuje
+  const rows = Object.entries(FIN).map(([k, n]) => [k, n, F.r[k] || 0]).filter(x => Math.abs(x[2]) >= .5 || hasW[x[0]]).sort((a, b) => b[2] - a[2]), mx = Math.max(1, ...rows.map(x => Math.abs(x[2])));
   let h = `<h2>Finanse <span class="mut small" style="font-family:Barlow;font-weight:500">średnio na godzinę, ${F.H < 1 ? `ostatnie ${Math.max(1, Math.round(F.H * 60))} min gry` : `ostatnie ${Math.round(F.H)} h gry`}</span></h2><div class="card fin">`;
   h += rows.map(([k, n, v]) => `<div class="fr"><span class="grow">${n}</span><span class="fb"><i class="${v >= 0 ? 'p' : 'n'}" style="width:${Math.abs(v) / mx * 100}%"></i></span><b class="${v >= 0 ? 'pos' : 'neg'}">${v >= 0 ? '+' : ''}${mH(v)}</b></div>`).join('') || '<div class="mut small">Brak ruchu.</div>';
   h += `<div class="fr tot"><span class="grow">Wynik operacyjny</span><b class="${F.op >= 0 ? 'pos' : 'neg'}">${F.op >= 0 ? '+' : ''}${mH(F.op)}/h</b></div><div class="mut small" style="margin-top:4px">Bez inwestycji (zakup działek, budowa, pojazdy).</div></div>`;
+  h += finWages();
   // towar, który zalega w składach (produkcja + zakupy większe niż zużycie + sprzedaż)
   const lag = Object.entries(F.q).map(([g, a]) => [g, a[0] + a[3], a[1] + a[2]]).filter(([g, inp, out]) => inp > 1e-6 && inp - out > inp * .1).sort((a, b) => (b[1] - b[2]) * G[b[0]].p - (a[1] - a[2]) * G[a[0]].p);
   const fixed = -((F.r.dz || 0) + (F.r.gar || 0) + (F.r.port || 0) + (F.r.poj || 0) + (F.r.zakl || 0));

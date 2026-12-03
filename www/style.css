@@ -1030,3 +1030,6 @@ body.brw .toast{top:calc(var(--safe-t) + 118px)}
 .wkBig b.sec{color:var(--sec)}
 .wkBar u{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(45deg,var(--sec) 0 5px,transparent 5px 9px);border-radius:0 5px 5px 0}
 .wkS h3{font-size:16px}
+.fin .fr.wg{cursor:pointer;align-items:center}
+.fin .fr.wg small{display:block;font-size:12px;color:var(--mut);margin-top:1px}
+.fin .fr.wg:active{background:var(--surf2)}
