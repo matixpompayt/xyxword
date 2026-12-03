@@ -838,6 +838,15 @@ function buy(s, lid, g, q) {
 const taxOf = lid => TIERS[tierOf(LOC[lid].cc)].tax * (typeof S !== 'undefined' && S && sseOn(S, LOC[lid].rg) ? .5 : 1); // strefa ekonomiczna: połowa podatku
 const landOf = lid => Math.round(T(lid).land * TIERS[tierOf(LOC[lid].cc)].land);
 const hasLic = lid => !!(S && S.lic && S.lic[LOC[lid].cc]);
+// ----- BIURA: w każdym państwie (poza krajem siedziby) potrzebne biuro, żeby kupić działkę i budować -----
+const homeCC = () => (S && LOC[S.hl] && LOC[S.hl].cc) || '';
+const offOf = cc => cc === homeCC() ? { lid: S.hl, hq: 1 } : (S && S.off && S.off[cc]) || null;
+const hasOff = lid => !!offOf(LOC[lid].cc);
+const canOp = lid => hasLic(lid) && hasOff(lid); // licencja + biuro
+const opWhy = lid => !hasLic(lid) ? `Potrzebna licencja: ${cName(LOC[lid].cc)}` : !hasOff(lid) ? `Potrzebne biuro w państwie: ${cName(LOC[lid].cc)}` : '';
+const offF = lid => { const l = LOC[lid]; return l.t === 'w' ? .6 : clamp(.8 + Math.log10(Math.max(l.pop || 1e4, 1e4) / 1e5) * .4, .8, 1.8); }; // wieś taniej, wielkie miasto drożej
+const offCost = lid => Math.round(licCost(LOC[lid].cc) * .04 * offF(lid) / 100) * 100;
+const offRent = lid => Math.round(licCost(LOC[lid].cc) * .002 * offF(lid) / 10) * 10; // na dobę: czynsz + 3 osoby w biurze
 function resF(s, lid, g) { // państwo × region × wydarzenia na kontynencie
   const l = LOC[lid]; let f = (cRes(l.cc)[g] || 1) * (rRes(l.rg)[g] || 1);
   for (const e of s.ev) if (e.c === l.c && e.g === g) f *= e.f;
@@ -1091,7 +1100,7 @@ function addNews(s, t) { s.news.unshift({ h: s.hour, c: s.clock, t }); s.news.le
 function tstr(h) { const t = new Date((S && S.clock) || gNow()), d = Math.floor(h / 24) + 1; return `Dzień ${d}, ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`; }
 
 // ===== FINANSE: przychody i koszty wg kategorii (okno 24 h gry) =====
-const FIN = { plac: 'Płace kierowców', placz: 'Płace pracowników zakładów (etat)', placa: 'Agencja pracy w zakładach', sprz: 'Sprzedaż towaru', zak: 'Zakup towaru', prod: 'Produkcja (płatna raz na dobę)', zakl: 'Utrzymanie zakładów (raz na dobę)', dz: 'Działki i magazyny',
+const FIN = { biuro: 'Biura w państwach (czynsz, otwarcie)', plac: 'Płace kierowców', placz: 'Płace pracowników zakładów (etat)', placa: 'Agencja pracy w zakładach', sprz: 'Sprzedaż towaru', zak: 'Zakup towaru', prod: 'Produkcja (płatna raz na dobę)', zakl: 'Utrzymanie zakładów (raz na dobę)', dz: 'Działki i magazyny',
   gar: 'Garaże (raz na dobę)', port: 'Porty', poj: 'Przeglądy pojazdów (co 15 000 km)', trans: 'Paliwo, kierowcy, cło', kary: 'Kary z kontraktów', kred: 'Odsetki i kary kredytów', dot: 'Dotacje' };
 function fin(s, k, v) { if (v) { const c = s.fc || (s.fc = {}); c[k] = (c[k] || 0) + v; } }
 function fq(s, i, g, q) { if (q > 0 && G[g]) { const c = s.fc || (s.fc = {}), m = c.q || (c.q = {}), a = m[g] || (m[g] = [0, 0, 0, 0]); a[i] += q; } } // 0 wyprodukowane, 1 zużyte, 2 sprzedane, 3 kupione
@@ -1209,7 +1218,7 @@ const aucPrice = a => a.p0 * Math.max(.3, 1 - .1 * Math.floor(Math.max(0, gNow()
 const aucGar = a => Object.keys(S.L).filter(l => S.L[l].gar && LOC[l].ld === LOC[a.lid].ld && garUsed(S, l) < garCap(S, l) && garCls(S, l) >= VCLS[a.d.k]).sort((x, y) => km(x, a.lid) - km(y, a.lid))[0];
 function aucCan(a, pr = aucPrice(a)) { // '' albo powód, dla którego nie da się kupić
   if (!LOC[a.lid] || !a.d) return 'Nieznana miejscowość';
-  if (a.k === 'plot') { if (!hasLic(a.lid)) return `Potrzebna licencja: ${cName(LOC[a.lid].cc)}`; if (pCount(S.L[a.lid], a.d.p.sz) >= PLIM[LOC[a.lid].t][a.d.p.sz]) return 'Limit działek w tej miejscowości'; }
+  if (a.k === 'plot') { if (!canOp(a.lid)) return opWhy(a.lid); if (pCount(S.L[a.lid], a.d.p.sz) >= PLIM[LOC[a.lid].t][a.d.p.sz]) return 'Limit działek w tej miejscowości'; }
   if (a.k === 'veh' && !aucGar(a)) return `Potrzebny wolny garaż na tym lądzie${VCLS[a.d.k] ? ` (na ${['małej', 'średniej', 'dużej'][VCLS[a.d.k]]} działce)` : ''}`;
   if (!canL(a.lid, pr)) return `Za mało ${curOf(a.lid)}`;
   return '';
@@ -2874,6 +2883,7 @@ function prod(s, dt) { // produkcja i koszty za dt godzin
 }
 function daily(s) { // raz na dobę gry: produkcja z całej doby (suma faktycznej produkcji), utrzymanie zakładów i garaży (kwota jak wcześniej za godzinę)
   const upkM = Math.max(.3, 1 - .07 * s.perk.upk); let tot = 0, prd = 0;
+  if (!asleep(s)) for (const cc in s.off || {}) { const o = s.off[cc]; if (!o || !LOC[o.lid]) continue; const r = offRent(o.lid); payC(s, curOf(o.lid), r); fin(s, 'biuro', -r); } // czynsz biur
   for (const lid in s.L) {
     const L = s.L[lid], z = asleep(s) ? 0 : L.bld.reduce((a, b) => a + (B[b.t] ? cumCost(b.t, b.l) * .0002 * upkM : 0), 0), /* uśpione fabryki bez utrzymania */ g = L.gar ? GAR_UPK * L.gar * upkM : 0, pc = L.pc || 0;
     L.pc = 0;
@@ -3116,6 +3126,12 @@ function locChips(list, sel, act) {
 }
 const bldCount = () => Object.values(S.L).reduce((a, L) => a + L.bld.length, 0);
 
+function offList() { // licencje i biura w państwach
+  const ccs = Object.keys(S.lic || {}); if (!ccs.length) return '';
+  const hc = homeCC(), rows = ccs.sort((a, b) => (b === hc) - (a === hc) || cName(a).localeCompare(cName(b), 'pl')).map(cc => { const o = offOf(cc);
+    return `<div class="fr wg" ${o ? `data-a="bGo" data-l="${o.lid}"` : ''} role="button"><span class="grow">${flag(cc)} ${esc(cName(cc))}<small>${o ? (o.hq ? `🏠 siedziba: ${esc(LOC[o.lid].n)}` : `🏢 biuro: ${esc(LOC[o.lid].n)}`) : '<span class="neg">brak biura — nie kupisz działki (otwórz w dowolnej miejscowości)</span>'}</small></span>${o && !o.hq ? `<b class="neg">−${mL(offRent(o.lid), o.lid)}/dobę</b>` : ''}</div>`; }).join('');
+  return `<h3 style="margin:16px 0 8px">Licencje i biura</h3><div class="card fin">${rows}<div class="mut small" style="margin-top:6px">Działkę w innym państwie kupisz, gdy masz tam licencję i biuro.</div></div>`;
+}
 function finWages() { // płace teraz (bieżące stawki, nie średnia): kierowcy, etat w zakładach, agencja
   const ds = S.drv || [], bs = allB(S); if (!ds.length && !bs.length) return '';
   const dH = ds.reduce((a, d) => a + dayCost(d.w, d.sh), 0) / 24, wN = bs.reduce((a, x) => a + x.b.wk, 0), wH = bs.reduce((a, x) => a + wkHourCost(x.b), 0);
@@ -3136,7 +3152,7 @@ function vFinanse() { // skąd zyski i straty: średnio na godzinę z ostatnich 
   let h = `<h2>Finanse <span class="mut small" style="font-family:Barlow;font-weight:500">średnio na godzinę, ${F.H < 1 ? `ostatnie ${Math.max(1, Math.round(F.H * 60))} min gry` : `ostatnie ${Math.round(F.H)} h gry`}</span></h2><div class="card fin">`;
   h += rows.map(([k, n, v]) => `<div class="fr"><span class="grow">${n}</span><span class="fb"><i class="${v >= 0 ? 'p' : 'n'}" style="width:${Math.abs(v) / mx * 100}%"></i></span><b class="${v >= 0 ? 'pos' : 'neg'}">${v >= 0 ? '+' : ''}${mH(v)}</b></div>`).join('') || '<div class="mut small">Brak ruchu.</div>';
   h += `<div class="fr tot"><span class="grow">Wynik operacyjny</span><b class="${F.op >= 0 ? 'pos' : 'neg'}">${F.op >= 0 ? '+' : ''}${mH(F.op)}/h</b></div><div class="mut small" style="margin-top:4px">Bez inwestycji (zakup działek, budowa, pojazdy).</div></div>`;
-  h += finWages();
+  h += finWages(); h += offList();
   // towar, który zalega w składach (produkcja + zakupy większe niż zużycie + sprzedaż)
   const lag = Object.entries(F.q).map(([g, a]) => [g, a[0] + a[3], a[1] + a[2]]).filter(([g, inp, out]) => inp > 1e-6 && inp - out > inp * .1).sort((a, b) => (b[1] - b[2]) * G[b[0]].p - (a[1] - a[2]) * G[a[0]].p);
   const fixed = -((F.r.dz || 0) + (F.r.gar || 0) + (F.r.port || 0) + (F.r.poj || 0) + (F.r.zakl || 0));
@@ -3773,6 +3789,16 @@ function drawLM() {
   try { map.getSource('xy-rad').setData({ type: 'FeatureCollection', features: pl ? [circleGeo(pl.la, pl.lo, townR(pl))] : [] }); } catch (e) {}
 }
 
+function offBox(lid) { // biuro w państwie: brak → otwórz tutaj; jest gdzie indziej → informacja i przeniesienie
+  const l = LOC[lid], o = offOf(l.cc), c = offCost(lid), r = offRent(lid);
+  if (o && o.hq) return '';
+  if (o && o.lid === lid) return `<div class="lic ok"><div class="grow"><b>🏢 Twoje biuro: ${flag(l.cc)} ${cName(l.cc)}</b><div class="mut small">Działa tutaj. Czynsz ${mL(r, lid)}/dobę. Dzięki niemu kupujesz działki i budujesz w całym państwie.</div></div></div>`;
+  if (o) return `<div class="lic ok"><div class="grow"><b>🏢 Biuro w państwie: ${esc(LOC[o.lid] ? LOC[o.lid].n : '?')}</b><div class="mut small">Możesz tu kupować działki i budować. Przeniesienie biura tutaj: ${mL(c, lid)}, czynsz ${mL(r, lid)}/dobę.</div></div>
+    <button class="btn s" data-a="offOpen" data-l="${lid}" ${!canL(lid, c) ? 'disabled' : ''}>Przenieś tutaj</button></div>`;
+  return `<div class="lic"><div class="grow"><b>Brak biura: ${flag(l.cc)} ${cName(l.cc)}</b><div class="mut small">Masz licencję, ale żeby kupić działkę i budować, musisz otworzyć biuro w tym państwie — w dowolnej miejscowości (na wsi taniej, w dużym mieście drożej). Jedno biuro wystarczy na całe państwo.</div></div>
+    <button class="btn p" data-a="offOpen" data-l="${lid}" ${!canL(lid, c) ? 'disabled' : ''}>🏢 Otwórz biuro tutaj — ${mL(c, lid)}</button>
+    <div class="mut small" style="flex-basis:100%">Czynsz i 3 osoby w biurze: ${mL(r, lid)}/dobę.${!canL(lid, c) ? ` Masz ${fmtC(wal(S, curOf(lid)), curOf(lid))} — wymień w kantorze (Rynek).` : ''}</div></div>`;
+}
 function ctryList(cid) { // państwa kontynentu: Twoje licencje najpierw, potem wg liczby miejscowości
   const m = {}; for (const l of BYC[cid]) if (l.cc) m[l.cc] = (m[l.cc] || 0) + 1;
   return Object.keys(m).sort((a, b) => (!!S.lic[b] - !!S.lic[a]) || m[b] - m[a]);
@@ -3809,7 +3835,7 @@ function vBudowa() {
   const cid = ui.bc, c = CN[cid];
   let h = contChips(cid);
   if (!LOC[ui.bl] || LOC[ui.bl].c !== cid) ui.bl = Object.keys(S.L).find(l => LOC[l] && LOC[l].c === cid) || CAP[cid];
-  const lid = ui.bl, l = LOC[lid], t = TYPE[l.t], L = S.L[lid] || newLoc(), lic = hasLic(lid), lim = PLIM[l.t];
+  const lid = ui.bl, l = LOC[lid], t = TYPE[l.t], L = S.L[lid] || newLoc(), lic = hasLic(lid), op = canOp(lid), lim = PLIM[l.t];
   const cl = ctryList(cid), rl = regList(l.cc, cid);
   h += `<div class="grid2 ctry"><div><label class="f">Państwo</label><select data-in="bcc">${cl.map(cc => `<option value="${cc}" ${cc === l.cc ? 'selected' : ''}>${flag(cc)} ${cName(cc)}${S.lic[cc] ? ' ✓' : ''}</option>`).join('')}</select></div>
     <div><label class="f">Region</label><select data-in="brg"><option value="">— cały kraj —</option>${rl.map(r => `<option value="${r}" ${r === l.rg && ui.rgSel ? 'selected' : ''}>${esc(REG[r][0])}</option>`).join('')}</select></div></div>`;
@@ -3820,12 +3846,12 @@ function vBudowa() {
     + (lmapOn() ? '' : locMap(cid, lid))
     + `<div class="lsearch"><input id="locQ" data-q="1" type="search" placeholder="Szukaj wśród ${nC.toLocaleString('pl-PL')} miejscowości…" value="${esc(ui.locQ || '')}" autocomplete="off">
        </div><div id="locRes">${locRes(cid, lid)}</div>`;
-  h += `<div class="card"><div class="row"><div class="grow"><span class="bname">${esc(l.n)}</span> ${tag(l)}${l.port ? ' <span class="ltag p">Wybrzeże</span>' : ''}${l.u ? ' <span class="ltag u">Twoja osada</span>' : ''}${l.g ? ' <span class="ltag g">Nowa</span>' : ''}
+  h += `<div class="card"><div class="row"><div class="grow"><span class="bname">${esc(l.n)}</span> ${tag(l)}${l.port ? ' <span class="ltag p">Wybrzeże</span>' : ''}${l.u ? ' <span class="ltag u">Twoja osada</span>' : ''}${l.g ? ' <span class="ltag g">Nowa</span>' : ''}${(offOf(l.cc) || {}).lid === lid ? ` <span class="ltag o">🏢 ${offOf(l.cc).hq ? 'Siedziba' : 'Twoje biuro'}</span>` : ''}
       <div class="flow">${flag(l.cc)} ${cName(l.cc)}${rName(l) ? ' · ' + esc(rName(l)) : ''}${l.pop ? ` · ${popTxt(l.pop)} mieszk.` : ''}</div>
       <div class="flow">${t.d}</div>
       <div class="flow">Bonusy: państwo ${bonList(cRes(l.cc))} · region ${bonList(rRes(l.rg))}</div>
       <div class="flow">Podatek od sprzedaży ${Math.round(taxOf(lid) * 100)}%${EU.has(l.cc) ? ' · UE (bez cła)' : ''} · waluta: <b>${curOf(lid)}</b> (masz ${fmtC(wal(S, curOf(lid)), curOf(lid))})</div></div></div>
-    ${lic ? '' : `<div class="lic"><div class="grow"><b>Brak licencji: ${flag(l.cc)} ${cName(l.cc)}</b><div class="mut small">Państwo ${TIERS[tierOf(l.cc)].n} — bez licencji nie zbudujesz tu nic.</div></div>
+    ${lic ? offBox(lid) : `<div class="lic"><div class="grow"><b>Brak licencji: ${flag(l.cc)} ${cName(l.cc)}</b><div class="mut small">Państwo ${TIERS[tierOf(l.cc)].n} — bez licencji nie zbudujesz tu nic.</div></div>
       <button class="btn p" data-a="lic" data-cc="${l.cc}" ${!canC(S, curOfCC(l.cc), licCost(l.cc)) ? 'disabled' : ''}>Kup licencję — ${mC(licCost(l.cc), curOfCC(l.cc))}</button>
       ${!canC(S, curOfCC(l.cc), licCost(l.cc)) ? `<div class="mut small" style="flex-basis:100%">Płacisz w walucie: ${curName(curOfCC(l.cc))}. Masz ${fmtC(wal(S, curOfCC(l.cc)), curOfCC(l.cc))} — wymień w kantorze (Rynek).</div>` : ''}</div>`}
     <div class="plots"><div class="row"><b class="grow">Twoje działki tutaj (${plots(L).length})</b></div>
@@ -3838,9 +3864,9 @@ function vBudowa() {
         <button class="btn s" data-a="pInfo" data-l="${lid}" data-p="${p.id}">Więcej</button></div></div>`; }).join('') || '<div class="mut small" style="margin:4px 0">Nie masz tu działki. Kup ją, żeby coś zbudować.</div>'}
     <div class="mut small" style="margin:10px 0 6px">Kup działkę ${lmapOn() ? '(potem dotknij mapy)' : ''}:</div>
     <div class="pbuy">${PSZ.map((z, sz) => { const n = pCount(L, sz), c = plotCost(lid, sz), full = n >= lim[sz];
-      return `<button class="btn s ${sz === 1 ? 'p' : ''}" data-a="${lmapOn() ? 'plotPick' : 'plotBuy'}" data-l="${lid}" data-sz="${sz}" ${!lic || full || !canL(lid, c) ? 'disabled' : ''}><b>${z.n}</b><small>${full ? 'limit' : mL(c, lid)} · ${n}/${lim[sz]}</small></button>`; }).join('')}</div></div>
+      return `<button class="btn s ${sz === 1 ? 'p' : ''}" data-a="${lmapOn() ? 'plotPick' : 'plotBuy'}" data-l="${lid}" data-sz="${sz}" ${!op || full || !canL(lid, c) ? 'disabled' : ''}><b>${z.n}</b><small>${full ? 'limit' : mL(c, lid)} · ${n}/${lim[sz]}</small></button>`; }).join('')}</div></div>
     ${l.port ? `<div class="row" style="margin-top:8px"><div class="grow">Port: ${L.port ? '<b class="pos">czynny</b>' : '<span class="mut">brak</span>'}</div>
-      ${L.port ? '' : `<button class="btn s p" data-a="port" data-l="${lid}" ${!canL(lid, PORT_COST) || !lic ? 'disabled' : ''}>Zbuduj — ${mL(PORT_COST, lid)}</button>`}</div>` : ''}</div>`;
+      ${L.port ? '' : `<button class="btn s p" data-a="port" data-l="${lid}" ${!canL(lid, PORT_COST) || !op ? 'disabled' : ''}>Zbuduj — ${mL(PORT_COST, lid)}</button>`}</div>` : ''}</div>`;
   h += `<h2>Zakłady — ${l.n}</h2>`;
   if (!L.bld.length) h += `<div class="card mut">Brak zakładów. Zbuduj coś poniżej.</div>`;
   for (const b of L.bld) {
@@ -3870,7 +3896,7 @@ function vBudowa() {
     const ti = d.t, cost = d.cost, bon = d.in ? t.fac : t.raw, tp = pickPlot(L, id, ui.plot), r = REQ(id);
     const rb = !d.in ? Object.keys(d.out).map(g => resF(S, lid, g)).reduce((a, b) => Math.max(a, b), 0) : 1, tot = bon * rb;
     h += `<div class="card rise"><div class="row"><div class="grow"><span class="tier t${ti}">${TIER[ti]}</span><span class="bname">${d.n}</span>${Math.abs(tot - 1) > .005 ? ` <span class="${tot > 1 ? 'pos' : 'neg'} small">${tot > 1 ? '+' : '−'}${Math.round(Math.abs(tot - 1) * 100)}%</span>` : ''}</div>
-      <button class="btn s p" data-a="build" data-l="${lid}" data-b="${id}" data-p="${tp ? tp.id : ''}" ${!canL(lid, cost) || !tp || !lic ? 'disabled' : ''}>${mL(cost, lid)}</button></div>
+      <button class="btn s p" data-a="build" data-l="${lid}" data-b="${id}" data-p="${tp ? tp.id : ''}" ${!canL(lid, cost) || !tp || !op ? 'disabled' : ''}>${mL(cost, lid)}</button></div>
       <div class="flow">${flowTxt(d, capQ(id, 1) * (1 + .08 * S.perk.prod), lid)}</div><div class="mut small" style="margin-top:4px">Poziomy 1–${LVMAX}: ${uq(d.c[0], mainG(id))} → ${uq(d.c[1], mainG(id))} /h · <span class="psz s${r}"></span> ${PSZ[r].n} działka${r < 2 ? ' lub większa' : ''}${tp ? '' : ' — <span class="neg">brak wolnego miejsca</span>'}</div></div>`;
   }
   return h;
@@ -4811,6 +4837,10 @@ function act(a, d) {
       const c = licCost(d.cc), cu = curOfCC(d.cc); if (S.lic[d.cc] || !canC(S, cu, c)) return;
       payC(S, cu, c); S.lic[d.cc] = true; S.c[LOC[ui.bl].c] = {}; addNews(S, `Licencja: ${cName(d.cc)}`); toast(`${flag(d.cc)} Licencja na ${cName(d.cc)}!`); break;
     }
+    case 'offOpen': { const cc = LOC[d.l].cc, c = offCost(d.l), o = offOf(cc); if (!hasLic(d.l) || (o && o.lid === d.l) || (o && o.hq)) return;
+      if (!canL(d.l, c)) { toast(`Za mało ${curOf(d.l)}`); return; }
+      payC(S, curOf(d.l), c); fin(S, 'biuro', -c); (S.off = S.off || {})[cc] = { lid: d.l, t: S.clock };
+      addNews(S, `🏢 ${o ? 'Przeniesiono biuro' : 'Otwarto biuro'}: ${LOC[d.l].n} (${cName(cc)}) — ${mL(c, d.l)}, czynsz ${mL(offRent(d.l), d.l)}/dobę`); toast(`🏢 Biuro w ${LOC[d.l].n} — możesz kupować działki w: ${cName(cc)}`); break; }
     case 'plotPick': ui.placeB = { k: 'plot', lid: d.l, sz: +d.sz }; ui.flyB = d.l; break;
     case 'pMove': $('modal').hidden = true; ui.bc = LOC[d.l].c; ui.bl = d.l; ui.tab = 'budowa'; ui.placeB = { k: 'mvp', lid: d.l, id: +d.p }; ui.flyB = d.l; window.scrollTo({ top: 0, behavior: 'smooth' }); break;
     case 'bGo': $('modal').hidden = true; ui.bc = LOC[d.l].c; ui.bl = d.l; ui.tab = 'budowa'; ui.panTo = true; break;
@@ -4818,7 +4848,7 @@ function act(a, d) {
     case 'pbAuto': { const p = ui.placeB; ui.placeB = null; if (!p || p.k !== 'plot') break; act('plotBuy', { l: p.lid, sz: p.sz }); return; }
     case 'plotBuy': {
       const sz = +d.sz, l = LOC[d.l], L0 = S.L[d.l], c = plotCost(d.l, sz);
-      if (!hasLic(d.l)) return;
+      if (!canOp(d.l)) { toast(opWhy(d.l)); return; }
       if (pCount(L0, sz) >= PLIM[l.t][sz]) { toast(`Limit działek (${PSZ[sz].n.toLowerCase()}) w: ${l.n}`); return; }
       if (!canL(d.l, c)) { toast(`Za mało ${curOf(d.l)}`); return; }
       let pos = isFinite(d.la) && isFinite(d.lo) ? [+d.la, +d.lo] : findSpot(d.l, PSZ[sz].m);
@@ -4864,7 +4894,7 @@ function act(a, d) {
     }
     case 'build': {
       const def = B[d.b], L = S.L[d.l], p = pickPlot(L, d.b, d.p || ui.plot), cost = def.cost;
-      if (!hasLic(d.l) || !canL(d.l, cost)) return;
+      if (!canOp(d.l)) { toast(opWhy(d.l)); return; } if (!canL(d.l, cost)) return;
       if (!p) { toast(`Potrzebna ${PSZ[REQ(d.b)].n.toLowerCase()} działka z wolnym miejscem`); return; }
       const id = S.nid++, b = { id, t: d.b, l: 1, st: '', p: p.id }; b.ww = wkExp(wkCC(d.l)); b.wm = 72; b.nw = S.clock; b.wk = S.tut && S.tut.step < TUT.length ? staffNeed(b) : Math.ceil(staffNeed(b) * .25); // pierwsza ekipa, reszta w rekrutacji
       payC(S, curOf(d.l), cost); L.bld.push(b); toast(`${def.n} — ${pName(p).toLowerCase()}, ${LOC[d.l].n}`);
@@ -4894,7 +4924,7 @@ function act(a, d) {
       const q = Math.max(.001, fl(+ui.buyQ || 1)), c = buy(S, d.l, ui.buyG, q);
       toast(c ? `Kupiono ${uq(q, ui.buyG)} ${G[ui.buyG].n} za ${mL(c, d.l)}` : `Za mało ${curOf(d.l)} — wymień w kantorze`); break;
     }
-    case 'port': if (!canL(d.l, PORT_COST) || !hasLic(d.l)) return; payC(S, curOf(d.l), PORT_COST); ensureL(S, d.l).port = true; addNews(S, `Port otwarty: ${LOC[d.l].n}`); break;
+    case 'port': if (!canL(d.l, PORT_COST) || !canOp(d.l)) return; payC(S, curOf(d.l), PORT_COST); ensureL(S, d.l).port = true; addNews(S, `Port otwarty: ${LOC[d.l].n}`); break;
     case 'ship':
       if (!ui.shipAt || !canL(ui.shipAt, SHIP_COST)) return;
       payC(S, curOf(ui.shipAt), SHIP_COST); S.ships.push({ id: S.nid++, st: 'idle', at: ui.shipAt, to: null, from: null, g: null, q: 0, eta: 0, dur: 1 }); toast('Nowy statek w porcie'); break;
@@ -5485,6 +5515,9 @@ function startGame(s) {
   ui.bc = S.hq; ui.bl = ui.ml = S.hl; ui.tab = 'firma';
   if (S.setup) {
     timeSync(S); if (S.act == null) S.act = S.clock || gNow();
+    if (!S.mig74) { S.mig74 = 1; S.off = S.off || {}; const hc = homeCC(), made = [];
+      for (const lid in S.L) { const cc = LOC[lid] && LOC[lid].cc, L = S.L[lid]; if (!cc || cc === hc || S.off[cc] || !(plots(L).length || (L.bld || []).length)) continue; S.off[cc] = { lid, t: S.clock, auto: 1 }; made.push(`${LOC[lid].n} (${cName(cc)})`); }
+      if (made.length) addNews(S, `🏢 Nowość: biura. Żeby kupić działkę w innym państwie, potrzebna licencja i biuro. Tam, gdzie już działasz, biura otwarto za darmo: ${made.join(', ')}.`); }
     if (!S.mig72) { S.mig72 = 1; for (const d of S.drv || []) d.rot = true; } // rotacja zmian u wszystkich (domyślnie)
     if (!S.mig58) { S.mig58 = 1; for (const d of S.drv || []) { if (!d.kat) d.kat = 'CE'; if (!d.age) d.age = 24 + (hashS('a' + d.id) % 30); if (!d.lid) { const u = S.veh.find(v => v.id === d.vid); d.lid = u ? u.home : S.hl; } }
       if ((S.drv || []).length) addNews(S, '👥 Nowość: Transport › Kierowcy — przypisujesz kierowców do aut, a na praca.xyx (Ogłoszenia) szukasz nowych i dajesz ogłoszenia o pracę.'); }
@@ -5863,7 +5896,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { save(); cloudSave(true); }
   else if (S.setup) { advance(S, gNow()); save(); render(true); }
 });
-if (VERSION === 'dev') window.__xyx = { get S() { return S; }, get ui() { return ui; }, staffNeed, wkHourly, drvHourly, ktSync, processPend, recvDeliv, ktAi, get KT() { return KT; }, grpTick, drvOn, drvsOf, drvTarget, minW, drvDaily, drvF, sellNPC, ensureL, ctMag, notifPlan, mkOthers, mkFlush, MK, MKP, asleep, firmById, NET, sessClaim, netSet, onUser, planTimes, estRoute, loadMin, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = ui.ktUnsub = ui.prUnsub = null; listenBz(); listenAuc(); listenKt(); listenPr(); }, drvPool, jobsHourly, drvAutoAssign, get PR() { return PR; }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
+if (VERSION === 'dev') window.__xyx = { get S() { return S; }, get ui() { return ui; }, staffNeed, save, offCost, offRent, wkHourly, drvHourly, ktSync, processPend, recvDeliv, ktAi, get KT() { return KT; }, grpTick, drvOn, drvsOf, drvTarget, minW, drvDaily, drvF, sellNPC, ensureL, ctMag, notifPlan, mkOthers, mkFlush, MK, MKP, asleep, firmById, NET, sessClaim, netSet, onUser, planTimes, estRoute, loadMin, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = ui.ktUnsub = ui.prUnsub = null; listenBz(); listenAuc(); listenKt(); listenPr(); }, drvPool, jobsHourly, drvAutoAssign, get PR() { return PR; }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
 registerCustom(null);
 if (FB) { au.mode = 'wait'; renderAuth(); firebase.auth().onAuthStateChanged(onUser); listenPlaces(); listenBld(); listenOrders(); listenOffers(); listenTime(); listenAuc(); listenBz(); listenKt(); listenPr(); }
 else renderAuth();

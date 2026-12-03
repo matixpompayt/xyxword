@@ -1043,3 +1043,5 @@ body.brw .toast{top:calc(var(--safe-t) + 118px)}
 .rotB .sw i{position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .2s}
 .rotB.on .sw{background:var(--sec)}
 .rotB.on .sw i{left:19px}
+.lic.ok{background:var(--ok-soft);border-color:var(--ok)}
+.ltag.o{background:var(--sec-soft);color:var(--ink)}
