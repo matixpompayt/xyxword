@@ -1010,6 +1010,8 @@ function doPick(s, u, ship) { // odbiór w punkcie: swój skład / zakup u firmy
   if (pk.k === 'st') { const L = s.L[pk.lid], full = u.r && u.r.full && !(u.r.mag && pk.lid === u.r.mag.lid && pk.id === u.r.mag.id); const one = pkOnly(u.r, pk); got = !L ? 0 : full && (one ? stQ(L, pk.id, g) : invOf(L, g)) < want - 1e-6 ? 0 : fl(one ? takeSt(L, pk.id, g, want) : takeL(L, g, want, pk.id)); } // trasa „pełny ładunek”: nie bierze mniej
   else if (pk.k === 'f') { const f = firmById(pk.lid, pk.id); got = f ? buyFrom(s, f, g, want) : 0; if (got) addNews(s, `${uName(u, ship)}: kupiono ${uq(got, g)} ${G[g].n} — ${f.n}`); }
   else if (pk.k === 'of') { (s.pend = s.pend || []).push({ t: 'of', vid: u.id, ship, oid: pk.id, g, q: want, lid: pk.lid }); u.wait = 'rozliczenie z graczem…'; u.pend = 1; return 'async'; }
+  else if (pk.k === 'imp') { const x = (s.imp || []).find(y => y.id === pk.id && y.st === 'term'); got = x ? fl(Math.min(want, x.left)) : 0;
+    if (got > 0) { x.left = fl(x.left - got); addNews(s, `${uName(u, ship)}: odebrano ${uq(got, g)} ${G[g].n} z terminalu ${LOC[x.to].n}`); if (x.left <= 1e-6) { s.imp = s.imp.filter(y => y !== x); imEnd(s, x.id, u); } } }
   if (got > 0) { u.g = g; u.q = got; }
   return got;
 }
@@ -1122,6 +1124,7 @@ function takeSt(L, id, g, q) { const st = stById(L, id); if (!st) return 0; cons
 function routeNext(s, u, ship) { // trasa w kółko: odbiór → dostawa → odbiór …
   if (u.rNext !== undefined && !(u.q > 0) && u.st === 'idle' && !u.pend) { u.r = u.rNext; delete u.rNext; if (!u.r) { delete u.r; return goHome(s, u); } } // grupa: nowa trasa z harmonogramu
   const r = u.r; if (!r || !r.pk || !G[r.g]) { delete u.r; return; }
+  if (r.pk.k === 'imp' && !(s.imp || []).some(y => y.id === r.pk.id && y.left > 1e-6)) { imEnd(s, r.pk.id); if (u.r === r) { delete u.r; delete u.rNext; if (u.st === 'idle' && !(u.q > 0)) goHome(s, u); } return; } // import już odebrany
   if (!ship && !drvOn(s, u)) { if (drvHome(s, u)) return; u.wait = drvWait(s, u); return; } // pojazd jeździ tylko z kierowcą na zmianie; po zmianie wraca do bazy
   if (u.st !== 'idle' || (u.pend)) return;
   let want = fl(Math.min(r.want || Infinity, uCap(u, ship) / G[r.g].w)), pk = r.pk, full = r.full;
@@ -1164,7 +1167,7 @@ function addNews(s, t) { s.news.unshift({ h: s.hour, c: s.clock, t }); s.news.le
 function tstr(h) { const t = new Date((S && S.clock) || gNow()), d = Math.floor(h / 24) + 1; return `Dzień ${d}, ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`; }
 
 // ===== FINANSE: przychody i koszty wg kategorii (okno 24 h gry) =====
-const FIN = { wewn: 'Przewóz między działkami (wózek zakładu)', biuro: 'Biura w państwach (czynsz, otwarcie)', plac: 'Płace kierowców', placz: 'Płace pracowników zakładów (etat)', placa: 'Agencja pracy w zakładach', sprz: 'Sprzedaż towaru', zak: 'Zakup towaru', prod: 'Produkcja (płatna raz na dobę)', zakl: 'Utrzymanie zakładów (raz na dobę)', dz: 'Działki i magazyny',
+const FIN = { imp: 'Import: fracht, cło, terminal', wewn: 'Przewóz między działkami (wózek zakładu)', biuro: 'Biura w państwach (czynsz, otwarcie)', plac: 'Płace kierowców', placz: 'Płace pracowników zakładów (etat)', placa: 'Agencja pracy w zakładach', sprz: 'Sprzedaż towaru', zak: 'Zakup towaru', prod: 'Produkcja (płatna raz na dobę)', zakl: 'Utrzymanie zakładów (raz na dobę)', dz: 'Działki i magazyny',
   gar: 'Garaże (raz na dobę)', port: 'Porty', poj: 'Przeglądy pojazdów (co 15 000 km)', trans: 'Paliwo, kierowcy, cło', kary: 'Kary z kontraktów', kred: 'Odsetki i kary kredytów', dot: 'Dotacje' };
 function fin(s, k, v) { if (v) { const c = s.fc || (s.fc = {}); c[k] = (c[k] || 0) + v; } }
 function fq(s, i, g, q) { if (q > 0 && G[g]) { const c = s.fc || (s.fc = {}), m = c.q || (c.q = {}), a = m[g] || (m[g] = [0, 0, 0, 0]); a[i] += q; } } // 0 wyprodukowane, 1 zużyte, 2 sprzedane, 3 kupione
@@ -2437,7 +2440,7 @@ function grpNext(gr, s) { // następna zmiana okna (dla opisu)
   for (let k = 1; k <= 24; k++) { const hh = (Math.floor(h) + k) % 24, a = slotAt(gr, h), b = slotAt(gr, hh); if (a !== b) return { at: hh, i: b }; }
   return null;
 }
-const rIc = t => t && t.pk && (t.pk.k === 'f' || t.pk.k === 'of') ? '🛒' : t && t.dr && t.dr.k === 'st' ? '📥' : '📤'; // zakupy / przywóz do swojego składu / wywóz
+const rIc = t => t && t.pk && t.pk.k === 'imp' ? '🌍' : t && t.pk && (t.pk.k === 'f' || t.pk.k === 'of') ? '🛒' : t && t.dr && t.dr.k === 'st' ? '📥' : '📤'; // zakupy / przywóz do swojego składu / wywóz
 const rTxt = t => t ? `${G[t.g].n} · ${stripN(t.pk)} → ${t.auto ? 'najlepszy odbiorca' : stripN(t.dr)}` : 'brak trasy';
 function vGroups() { // sekcja „Grupy” w Transporcie
   const gs = S.vg || [];
@@ -2972,7 +2975,8 @@ function hourly(s) { // raz na godzinę: rynki, kursy, AI, wydarzenia, kontrakty
   s.hour++;
   s.upk = (s.upkA || 0) + (s.upkD || 0) / 24; s.upkA = 0;
   drvHourly(s); wkHourly(s); jobsHourly(s);
-  if (s.hour % 24 === 0) { daily(s); loanDaily(s); drvDaily(s); wkDaily(s); }
+  imTick(s);
+  if (s.hour % 24 === 0) { daily(s); loanDaily(s); drvDaily(s); wkDaily(s); imStor(s); }
   if ((s.vg || []).length) grpTick(s);
   grantTick(s);
   s.fx = s.fx || {}; s.fxp = s.fxp || {};
@@ -3175,6 +3179,7 @@ document.addEventListener('input', e => {
   if (t.dataset.kq !== undefined) { ui.ktQ = t.value; { const ub = document.querySelector('[data-url]'); if (ub && document.activeElement !== ub) ub.value = brUrl(); } const r = $('ktRes'), n = $('ktCnt'); if (r) { const it = ktList(); r.innerHTML = it.slice(0, 40).map(ktRow).join('') || '<div class="bzEmpty"><b>Nic nie pasuje</b></div>'; if (n) n.textContent = ktCntTxt(it.length); } }
   if (t.dataset.bq !== undefined) { ui.bzQ = t.value; { const ub = document.querySelector('[data-url]'); if (ub && document.activeElement !== ub) ub.value = brUrl(); } const r = $('bzRes'), n = $('bzCnt'); if (r) { const it = bzList(); r.innerHTML = bzGrid(it); if (n) n.textContent = bzCntTxt(it.length); } }
   if (t.dataset.bzn && ui.bzN) ui.bzN[t.dataset.bzn] = t.value;
+  if (t.dataset.in === 'imQ' && ui.im) { ui.im.q = Math.max(0, +t.value || 0); const e = $('imSum'); if (e) e.innerHTML = imSum(); }
   if (t.dataset.in === 'dpIqX' && ui.dp) { ui.dp.iqX = Math.max(0, +t.value || 0); const P = dpPlan(), h = $('iqHint'), st = P && stById(S.L[P.drop.lid], P.drop.id); if (P && h && st) h.innerHTML = iqHint(ui.dp, P, st.cap / G[P.g].w, st.inv[P.g] || 0); }
   if (t.dataset.in === 'dpQ' && ui.dp && G[ui.dp.g]) { const q = fl(+t.value), o = $('dpQv'); t.style.setProperty('--p', (+t.max ? q / +t.max * 100 : 0) + '%'); if (o) o.textContent = uq(q, ui.dp.g); }
 });
@@ -4201,6 +4206,148 @@ function dpSources(g) { // Twoje składy z towarem i pojazdy z ładunkiem (dla g
 function iqHint(d, P, cap, have) { const g = P.g, x = +d.iqX || 0, who = d.grp ? 'Grupa' : 'Pojazd';
   return d.iqM === 'tot' ? `${who} przywiezie łącznie ${uq(x, g)} (ok. ${Math.max(1, Math.ceil(x / Math.max(1e-9, P.mx)))} ${pl(Math.ceil(x / Math.max(1e-9, P.mx)), 'kurs', 'kursy', 'kursów')} po ${uq(P.mx, g)}), potem trasa się kończy, a pojazdy wracają do garażu.${x > cap - have + 1e-6 ? ` <span class="neg">W magazynie zmieści się jeszcze tylko ${uq(Math.max(0, cap - have), g)}.</span>` : ''}`
     : `Gdy w magazynie jest mniej niż ${uq(x, g)}, ${who.toLowerCase()} dowozi brakującą ilość. Teraz jest ${uq(have, g)}, pojemność ${uq(cap, g)}.${x > cap + 1e-6 ? ` <span class="neg">To więcej, niż mieści magazyn.</span>` : ''}`; }
+// ===== IMPORT z całego świata: statek, pociąg, samolot albo TIR przewoźnika — bez własnych statków i samolotów =====
+// czasy morskie, kolejowe i lotnicze skrócone ×10 (statek Chiny→Polska ~3 doby gry zamiast ~30 dni); TIR jedzie jak Twoje ciężarówki
+const IMK = 10, IM_FREE_D = 2, IM_STOR = 1.5; // terminal: 2 doby za darmo, potem $1,5 za tonę na dobę
+const IMM = {
+  sea: { n: 'Statek kontenerowy', ic: '🚢', tn: 'port', d: 'najtaniej, najwolniej; port → port' },
+  rail: { n: 'Pociąg towarowy', ic: '🚆', tn: 'terminal kolejowy', d: 'szybciej niż statek, taniej niż samolot; ten sam kontynent, od 1500 km' },
+  air: { n: 'Samolot cargo', ic: '✈️', tn: 'lotnisko cargo', d: 'najszybciej, płacisz za każdy kilogram' },
+  road: { n: 'TIR przewoźnika', ic: '🚛', tn: 'pod Twój magazyn', d: 'od drzwi do drzwi, ten sam ląd, do 6000 km' } };
+const IMC = {};
+const imAll = (k, f) => IMC[k] || (IMC[k] = LOCS.filter(f));
+const imPorts = () => imAll('p', l => l.port && (l.pop || 0) >= 30000), imAirs = () => imAll('a', l => (l.pop || 0) >= 250000), imRails = () => imAll('r', l => (l.pop || 0) >= 150000);
+const imSrcC = () => imAll('s', l => (l.pop || 0) >= 300000); // miasta, w których szukamy sprzedawców
+const gcL = (a, b) => kmLL(a.la, a.lo, b.la, b.lo);
+const landG = ld => ld === 'eu:L0' || ld === 'as:L0' ? 'EA' : ld; // Europa i Azja kontynentalna — jeden ląd (pociąg Chiny–Europa, TIR)
+const imBan = (c, to) => ['KP', 'IR', 'SY'].includes(c) || (EU.has(to) && ['RU', 'BY'].includes(c)); // sankcje
+function imNear(list, A, ld) { let b = null, bd = Infinity; for (const l of list) { if (ld != null && l.ld !== ld) continue; const d = gcL(A, l); if (d < bd) { bd = d; b = l; } } return b; }
+function imTerms(m, cc) { // terminale w kraju docelowym
+  const top = (f, n) => LOCS.filter(l => l.cc === cc && f(l)).sort((a, b) => (b.pop || 0) - (a.pop || 0)).slice(0, n);
+  if (m === 'sea') return top(l => l.port && (l.pop || 0) >= 30000, 8);
+  if (m === 'air') { const r = top(l => (l.pop || 0) >= 250000, 8); return r.length ? r : top(() => true, 2); }
+  if (m === 'rail') { const r = top(l => (l.pop || 0) >= 150000, 8); return r.length ? r : top(() => true, 2); }
+  return [];
+}
+function imQuote(o, m, to, q, g) { // koszt i czas importu: o = { lid, f } sprzedawca, to = miasto terminalu (TIR: miasto magazynu)
+  const A = LOC[o.lid], Z = LOC[to]; if (!A || !Z || !o.f || !(q > 0)) return { ok: 0, why: '—' };
+  const tn = q * G[g].w; let km = 0, pre = 0, h = 0, perT = 0, mn = 0, via = '';
+  if (m === 'sea') { if (!Z.port) return { ok: 0, why: 'to nie jest port' }; const op = imNear(imPorts(), A, A.ld) || imNear(imPorts(), A); if (!op || gcL(A, op) > 2500) return { ok: 0, why: 'brak portu w pobliżu sprzedawcy' };
+    if (op.id === Z.id) return { ok: 0, why: 'ten sam port' }; pre = gcL(A, op) * 1.25; km = gcL(op, Z) * 1.7; h = (km / 550 + 5 + pre / 600) * 24 / IMK; perT = 30 + .006 * km + .06 * pre; mn = 500; via = `${op.n} → ${Z.n}`; }
+  else if (m === 'rail') { if (landG(A.ld) !== landG(Z.ld)) return { ok: 0, why: 'inny kontynent' }; if (gcL(A, Z) < 1500) return { ok: 0, why: 'poniżej 1500 km — taniej TIR-em' };
+    const oh = (A.pop || 0) >= 150000 ? A : imNear(imRails(), A, A.ld) || A; pre = gcL(A, oh) * 1.25; km = gcL(oh, Z) * 1.25; h = (km / 650 + 3 + pre / 600) * 24 / IMK; perT = 60 + .028 * km + .06 * pre; mn = 800; via = `${oh.n} → ${Z.n}`; }
+  else if (m === 'air') { const oa = (A.pop || 0) >= 250000 ? A : imNear(imAirs(), A, A.ld) || imNear(imAirs(), A); if (oa.id === Z.id) return { ok: 0, why: 'to samo miasto' };
+    pre = gcL(A, oa) * 1.25; km = gcL(oa, Z); h = (km / 800 + 36 + pre / 70) / IMK; perT = 500 + .4 * km + .06 * pre; mn = 250; via = `${oa.n} → ${Z.n}`; }
+  else { if (landG(A.ld) !== landG(Z.ld)) return { ok: 0, why: 'inny kontynent — nie dojedzie' }; km = gcL(A, Z) * 1.25; if (km > 6000) return { ok: 0, why: 'ponad 6000 km — za daleko na TIR' };
+    h = km / 70 + 6; perT = 20 + .06 * km; mn = 300; via = `${A.n} → ${Z.n}`; }
+  const pu = fPrice(S, o.f, g, -q / 2) * 1.15, buy = pu * q, fr = Math.max(mn, perT * tn), duty = dutyOf(o.lid, to, g, q), cus = A.cc !== Z.cc && !(EU.has(A.cc) && EU.has(Z.cc)) ? 120 : 0, ins = buy * .003;
+  return { ok: 1, h, t: h * HOUR, km, fr, duty, cus, ins, buy, pu, tot: buy + fr + duty + cus + ins, via };
+}
+function imOffers(g, cc) { // najtańsi sprzedawcy na świecie (najwyżej 2 miasta z kraju), bez kraju docelowego
+  const k = g + cc + S.hour; if (ui.imOC && ui.imOC.k === k) return ui.imOC.r;
+  const res = [], per = {};
+  for (const l of imSrcC()) { if (l.cc === cc || imBan(l.cc, cc)) continue; let best = null, bp = Infinity;
+    for (const f of firmsOf(l.id)) if (f.k !== 'hurtw' && f.gs.includes(g)) { const p = fPrice(S, f, g) * 1.15; if (p < bp) { bp = p; best = f; } }
+    if (best) res.push({ lid: l.id, f: best, pu: bp }); }
+  res.sort((a, b) => a.pu - b.pu); const out = [];
+  for (const o of res) { const c = LOC[o.lid].cc; if ((per[c] || 0) >= 2) continue; per[c] = (per[c] || 0) + 1; out.push(o); if (out.length >= 30) break; }
+  ui.imOC = { k, r: out }; return out;
+}
+const imMags = cc => { const r = []; for (const lid in S.L) if (LOC[lid].cc === cc) for (const st of stores(S.L[lid])) if (st.k === 'm') r.push({ lid, st }); return r; };
+function imBest(o, g, q, cc, tp) { // najtańszy dostępny transport do kraju cc (terminal najbliżej punktu tp)
+  let b = null;
+  for (const m of ['sea', 'rail', 'road', 'air']) { const to = m === 'road' ? (imMags(cc)[0] || {}).lid : (imTerms(m, cc).sort((x, y) => gcL(tp, x) - gcL(tp, y))[0] || {}).id; if (!to) continue;
+    const Q = imQuote(o, m, to, q, g); if (Q.ok && (!b || Q.tot < b.Q.tot)) b = { m, to, Q }; }
+  return b;
+}
+function imOpen(g, lid) { // planer importu; lid — miejscowość magazynu, do którego towar ma trafić
+  const tl = lid && S.L[lid] ? lid : (Object.keys(S.L).find(l => imMags(LOC[l].cc).length) || S.hl);
+  ui.im = { g: g || null, cc: LOC[tl].cc, tl, o: null, m: null, to: null, mid: null, q: 0 }; imSheet();
+}
+function imSheet() {
+  const I = ui.im, m = $('modal'); if (!I) { m.hidden = true; return; } m.hidden = false;
+  const ccs = [...new Set(Object.keys(S.L).map(l => LOC[l].cc))], tp = LOC[I.tl] || LOC[S.hl], g = I.g;
+  let h = `<div class="sheet imS"><div class="row"><b class="grow" style="font-size:18px">🌍 Import z zagranicy</b><button class="btn s" data-a="close">Zamknij</button></div>
+    <div class="mut small" style="margin:2px 0 10px">Kupujesz u firmy na drugim końcu świata, a przewoźnik dowozi towar statkiem, pociągiem, samolotem albo TIR-em — nie potrzebujesz własnych. Towar czeka w terminalu w Twoim kraju, a Twoje ciężarówki odbierają go przez Przywóz.</div>
+    <div class="row" style="gap:8px"><div class="grow"><label class="f">Towar</label><select data-in="imG"><option value="">— wybierz —</option>${DEP.map(dp => `<optgroup label="${dp.n}">${GK.filter(x => GDEP(x) === dp.id).map(x => `<option value="${x}" ${x === g ? 'selected' : ''}>${G[x].n}</option>`).join('')}</optgroup>`).join('')}</select></div>
+      <div style="flex:0 0 40%"><label class="f">Do kraju</label><select data-in="imCc">${ccs.map(c => `<option value="${c}" ${c === I.cc ? 'selected' : ''}>${flag(c)} ${esc(cName(c))}</option>`).join('')}</select></div></div>`;
+  if (!g) { m.innerHTML = h + '<div class="card mut" style="margin-top:12px">Wybierz towar, a pokażę, gdzie na świecie jest najtańszy i ile kosztuje transport.</div></div>'; return; }
+  const offs = imOffers(g, I.cc), w = G[g].w, cur = curOf(I.tl), cash = wal(S, cur) / rate(cur, S);
+  if (!(I.q > 0)) { const p0 = offs[0] ? offs[0].pu : price(g); I.q = fl(Math.max(Math.min(24 / w, cash * .1 / Math.max(1e-9, p0)), Math.min(1 / w, 24 / w))); }
+  const ranked = offs.map(o => ({ o, b: imBest(o, g, I.q, I.cc, tp) })).filter(x => x.b).sort((a, b) => a.b.Q.tot - b.b.Q.tot).slice(0, 10);
+  h += `<label class="f">Ile (${esc(G[g].u)})</label><div class="iqRow"><input type="number" min="0" step="any" inputmode="decimal" data-in="imQ" value="${+I.q.toFixed(3)}" aria-label="Ilość"><span>≈ ${qty(I.q * w)} t</span>
+      ${[[1, '1 t'], [5, '5 t'], [24, 'TIR 24 t'], [26, 'kontener 26 t']].map(([t, n]) => `<button data-a="imQk" data-v="${t / w}">${n}</button>`).join('')}</div>`;
+  h += `<h2>Skąd kupić <span class="mut small">· z transportem do: ${flag(I.cc)} ${esc(cName(I.cc))}</span></h2>`;
+  if (!ranked.length) h += `<div class="card mut">Nikt na świecie nie sprzedaje teraz tego towaru albo nie da się go tu dowieźć.</div>`;
+  h += ranked.map(({ o, b }) => { const l = LOC[o.lid], on = I.o && I.o.lid === o.lid && I.o.fid === o.f.id;
+    return `<button class="imO ${on ? 'on' : ''}" data-a="imO" data-l="${o.lid}" data-id="${esc(o.f.id)}"><span class="grow"><b>${flag(l.cc)} ${esc(l.n)}</b><small>${esc(o.f.n)} · ${esc(cName(l.cc))} · ${mH(o.pu)} za ${esc(G[g].u)}</small></span>
+      <span class="imOr"><b>${mH(b.Q.tot / I.q)}</b><small>z transportem · ${IMM[b.m].ic} ${durTxt(b.Q.t)}</small></span></button>`; }).join('');
+  const sel = I.o && offs.find(o => o.lid === I.o.lid && o.f.id === I.o.fid);
+  if (sel) {
+    const opts = ['sea', 'rail', 'air', 'road'].map(md => { let to = null, Q;
+      if (md === 'road') { const mg = imMags(I.cc); const x = (I.m === 'road' && I.mid && mg.find(y => y.st.id === I.mid && y.lid === I.to)) || mg.sort((a, b) => gcL(tp, LOC[a.lid]) - gcL(tp, LOC[b.lid]))[0]; to = x ? x.lid : null; Q = to ? imQuote(sel, md, to, I.q, g) : { ok: 0, why: 'nie masz magazynu w tym kraju' }; }
+      else { const ts = imTerms(md, I.cc).sort((a, b) => gcL(tp, a) - gcL(tp, b)); to = I.m === md && I.to && ts.some(t => t.id === I.to) ? I.to : ts[0] ? ts[0].id : null; Q = to ? imQuote(sel, md, to, I.q, g) : { ok: 0, why: `brak: ${IMM[md].tn}` }; }
+      return { md, to, Q }; });
+    if (!I.m || !opts.find(x => x.md === I.m && x.Q.ok)) { const c = opts.filter(x => x.Q.ok).sort((a, b) => a.Q.tot - b.Q.tot)[0]; if (c) { I.m = c.md; I.to = c.to; } }
+    h += `<h2>Transport</h2><div class="imM">${opts.map(x => `<button class="${I.m === x.md ? 'on' : ''}" data-a="imM" data-v="${x.md}" ${x.Q.ok ? '' : 'disabled'}><span>${IMM[x.md].ic}</span><b>${IMM[x.md].n}</b>
+      <small>${x.Q.ok ? `${durTxt(x.Q.t)} · ${mH(x.Q.fr)}` : esc(x.Q.why)}</small></button>`).join('')}</div>`;
+    const cur1 = opts.find(x => x.md === I.m && x.Q.ok);
+    if (cur1) {
+      if (I.m === 'road') { const mg = imMags(I.cc); if (!I.mid || !mg.some(y => y.st.id === I.mid)) { const x = mg.find(y => y.lid === cur1.to) || mg[0]; I.mid = x.st.id; I.to = x.lid; }
+        h += `<label class="f">Do magazynu</label><select data-in="imMag">${mg.map(y => `<option value="${y.lid}|${y.st.id}" ${y.st.id === I.mid && y.lid === I.to ? 'selected' : ''}>${esc(LOC[y.lid].n)} — ${esc(y.st.n)} (wolne ${qty(stFreeOf(y.st))} t)</option>`).join('')}</select>`; }
+      else { I.to = cur1.to; const ts = imTerms(I.m, I.cc).sort((a, b) => gcL(tp, a) - gcL(tp, b));
+        h += `<label class="f">${IMM[I.m].tn[0].toUpperCase() + IMM[I.m].tn.slice(1)} — tu odbiorą Twoje ciężarówki</label><select data-in="imTo">${ts.map(t => `<option value="${t.id}" ${t.id === I.to ? 'selected' : ''}>${esc(t.n)} · ${kmTxt(gcL(tp, t))} od ${esc(tp.n)}</option>`).join('')}</select>`; }
+      h += `<div id="imSum">${imSum()}</div>`;
+    }
+  }
+  m.innerHTML = h + '</div>';
+}
+function imSum() { // podsumowanie zamówienia (aktualizowane przy wpisywaniu ilości)
+  const I = ui.im, g = I && I.g, o = I && I.o && imOffers(g, I.cc).find(x => x.lid === I.o.lid && x.f.id === I.o.fid); if (!o || !I.m || !I.to) return '';
+  const Q = imQuote(o, I.m, I.to, I.q, g); if (!Q.ok) return `<div class="warn">${esc(Q.why)}</div>`;
+  const cur = curOf(I.to), ok = canL(I.to, Q.tot), eta = S.clock + Q.t;
+  return `<div class="card imSumC"><div class="v2Mr"><span>Towar: ${uq(I.q, g)} × ${mH(Q.pu)}</span><b>${mH(Q.buy)}</b></div>
+    <div class="v2Mr"><span>Fracht ${IMM[I.m].ic} ${esc(Q.via)} (${kmTxt(Q.km)})</span><b>${mH(Q.fr)}</b></div>
+    ${Q.duty ? `<div class="v2Mr"><span>Cło</span><b>${mH(Q.duty)}</b></div>` : ''}<div class="v2Mr"><span>Ubezpieczenie${Q.cus ? ' i odprawa celna' : ''}</span><b>${mH(Q.ins + Q.cus)}</b></div>
+    <div class="v2Mr" style="border-top:1px solid var(--line);margin-top:4px;padding-top:8px"><span><b>Razem</b> (płacisz w ${cur})</span><b>${mH(Q.tot)}</b></div>
+    <div class="mut small" style="margin-top:6px">Dotrze: dzień ${Math.floor((S.hour + Q.t / HOUR) / 24) + 1}, ${new Date(eta).toTimeString().slice(0, 5)} — za ${durTxt(Q.t)}${I.m === 'road' ? ', prosto do magazynu' : `. Potem 2 doby w terminalu za darmo, dalej ${mH(IM_STOR)} za tonę na dobę. Odbierasz ciężarówkami: Transport → Przywóz → Skąd: terminal`}.</div>
+    ${ok ? '' : `<div class="warn" style="margin-top:8px">Za mało ${cur} — wymień w kantorze (Rynek).</div>`}</div>
+    <button class="btn p fbSend" data-a="imBuy" ${ok && I.q > 0 ? '' : 'disabled'}>Zamów import — ${mH(Q.tot)}</button>`;
+}
+function imBuy() {
+  const I = ui.im, g = I && I.g, o = I && I.o && imOffers(g, I.cc).find(x => x.lid === I.o.lid && x.f.id === I.o.fid); if (!o || !I.m || !I.to || !(I.q > 0)) return;
+  const Q = imQuote(o, I.m, I.to, I.q, g); if (!Q.ok) { toast(Q.why); return; }
+  if (!canL(I.to, Q.tot)) { toast(`Za mało ${curOf(I.to)} — wymień w kantorze`); return; }
+  payC(S, curOf(I.to), Q.tot); fin(S, 'zak', -Q.buy); fin(S, 'imp', -(Q.fr + Q.duty + Q.cus + Q.ins));
+  fq(S, 3, g, I.q); const fm = (S.fm = S.fm || {})[o.f.id] || (S.fm[o.f.id] = {}); fm[g] = (fm[g] || 0) - I.q; if (S.m[g]) S.m[g].sat -= I.q * .02; mkAdd(o.f, g, -I.q);
+  (S.imp = S.imp || []).push({ id: 'im' + S.nid++, g, q: I.q, left: I.q, m: I.m, from: o.lid, fn: o.f.n, to: I.to, mid: I.m === 'road' ? I.mid : null, t0: S.clock, t1: S.clock + Q.t, st: 'go', tot: Q.tot });
+  addNews(S, `🌍 Import: ${uq(I.q, g)} ${G[g].n} z ${LOC[o.lid].n} (${cName(LOC[o.lid].cc)}) — ${IMM[I.m].ic} ${IMM[I.m].n}, dotrze za ${durTxt(Q.t)} do: ${LOC[I.to].n}`);
+  toast(`🌍 Zamówiono — ${IMM[I.m].ic} dotrze za ${durTxt(Q.t)}`); ui.im = null; $('modal').hidden = true; save(); render(true);
+}
+function imEnd(s, id, skip) { // import odebrany do końca: trasy, które z niego brały, kończą się
+  for (const gr of s.vg || []) for (const x of gr.sch) if (x.r && x.r.pk && x.r.pk.k === 'imp' && x.r.pk.id === id) x.r = null;
+  for (const v of [...s.veh, ...s.ships]) { if (v.rNext && v.rNext.pk && v.rNext.pk.k === 'imp' && v.rNext.pk.id === id) v.rNext = null;
+    if (v.r && v.r.pk && v.r.pk.k === 'imp' && v.r.pk.id === id) { v.rNext = null; if (v !== skip && v.st === 'idle' && !v.pend && !(v.q > 0)) routeNext(s, v, !v.k); } }
+}
+function imTick(s) { // co godzinę: dotarcie do terminalu (TIR: rozładunek w magazynie)
+  if (!s.imp || !s.imp.length) return;
+  for (const x of s.imp) { if (x.st !== 'go' || s.clock < x.t1 || !G[x.g]) continue; x.st = 'term'; x.freeT = s.clock + IM_FREE_D * DAY;
+    if (x.m === 'road' && s.L[x.to]) { const put = fl(putL(s.L[x.to], x.g, x.left, x.mid)); x.left = fl(x.left - put);
+      addNews(s, `🚛 Import dojechał: ${uq(put, x.g)} ${G[x.g].n} w magazynie (${LOC[x.to].n})${x.left > 1e-6 ? ` — ${uq(x.left, x.g)} nie zmieściło się i czeka przy magazynie` : ''}`); }
+    else addNews(s, `📦 ${IMM[x.m].ic} Dotarło do terminalu ${LOC[x.to].n}: ${uq(x.left, x.g)} ${G[x.g].n}. Odbierz ciężarówkami: Transport → Przywóz. Za darmo przez ${IM_FREE_D} doby.`); }
+  const gone = s.imp.filter(x => x.st === 'term' && x.left <= 1e-6); if (gone.length) { s.imp = s.imp.filter(x => !gone.includes(x)); gone.forEach(x => imEnd(s, x.id)); }
+}
+function imStor(s) { // raz na dobę: składowe w terminalu po darmowych 2 dobach
+  for (const x of s.imp || []) if (x.st === 'term' && x.left > 1e-6 && s.clock > (x.freeT || 0) && LOC[x.to]) { const f = Math.max(20, IM_STOR * x.left * G[x.g].w); payC(s, curOf(x.to), f); fin(s, 'imp', -f); }
+}
+function vImports() { // Transport: importy w drodze i w terminalach
+  const L = S.imp || []; if (!L.length) return `<div class="imBar"><span class="grow"><b>🌍 Import z zagranicy</b><small>statek, pociąg, samolot albo TIR — bez własnych</small></span><button class="btn s" data-a="imOpen">Nowy import</button></div>`;
+  return `<h2 style="display:flex;align-items:center;gap:8px"><span class="grow">🌍 Import</span><button class="btn s" data-a="imOpen">Nowy import</button></h2>${L.map(x => { const k = clamp((S.clock - x.t0) / Math.max(1, x.t1 - x.t0), 0, 1), fr = x.st === 'term' ? Math.max(0, (x.freeT || 0) - S.clock) : 0;
+    return `<div class="card imC"><div class="row"><span class="grow"><b>${IMM[x.m].ic} ${uq(x.st === 'term' ? x.left : x.q, x.g)} ${G[x.g].n}</b><small class="mut" style="display:block">${esc(LOC[x.from] ? LOC[x.from].n : '?')} → ${esc(LOC[x.to] ? LOC[x.to].n : '?')} · ${esc(x.fn)}</small></span>
+      ${x.st === 'term' ? `<button class="btn s p" data-a="dpNew" data-v="in">Odbierz</button>` : `<span class="mut small">za ${durTxt(x.t1 - S.clock)}</span>`}</div>
+      ${x.st === 'go' ? `<div class="wkBar" style="margin-top:8px"><i style="width:${(k * 100).toFixed(1)}%"></i></div>` : `<div class="mut small" style="margin-top:6px">W terminalu${x.m === 'road' ? ' przy magazynie' : ''} — ${fr > 0 ? `składowanie za darmo jeszcze ${durTxt(fr)}` : `<span class="neg">składowe ${mH(Math.max(20, IM_STOR * x.left * G[x.g].w))}/dobę</span>`}</div>`}</div>`; }).join('')}`;
+}
+
 function dpTargets() { // przywóz: tylko Twoje magazyny; najpierw te na działce z zakładem, który coś zużywa (wsad od razu)
   const res = [];
   for (const lid in S.L) { const L = S.L[lid]; for (const st of stores(L)) { if (st.k !== 'm') continue;
@@ -4213,7 +4360,9 @@ function dpInSrc(g, drop) { // przywóz: Twoje składy z tym towarem (dla grupy 
   const ld = LOC[drop.lid].ld, dk = x => kmLL(drop.la, drop.lo, x.la, x.lo);
   const own = dpSources(g).filter(x => x.k === 'st' && !(x.lid === drop.lid && x.id === drop.id) && LOC[x.lid].ld === ld)
     .map(x => ({ ...x, g, q: (x.gs.find(y => y[0] === g) || [g, 0])[1], d: dk(x), own: 1 })).sort((a, b) => a.d - b.d);
-  return [...own, ...dpSellers(g).filter(x => LOC[x.lid].ld === ld).map(x => ({ ...x, d: dk(x) }))];
+  const imps = (S.imp || []).filter(x => x.st === 'term' && x.left > 1e-6 && x.g === g && LOC[x.to] && LOC[x.to].ld === ld).map(x => { const l = LOC[x.to];
+    return { k: 'imp', lid: x.to, id: x.id, la: l.la, lo: l.lo, g, have: x.left, q: x.left, n: `Terminal ${l.n} (${IMM[x.m].n.toLowerCase()})`, n2: `${IMM[x.m].ic} Terminal: ${l.n}`, ic: IMM[x.m].ic, own: 1, imp: 1, d: dk({ la: l.la, lo: l.lo }) }; });
+  return [...imps, ...own, ...dpSellers(g).filter(x => LOC[x.lid].ld === ld).map(x => ({ ...x, d: dk(x) }))];
 }
 function dpVehs(pick) { // wolne pojazdy: ten sam ląd (statki — w porcie tej miejscowości), najbliższe najpierw
   if (pick.k === 'veh') { const u = uFind(pick.vid, pick.ship); return u ? [[u, !!pick.ship]] : []; }
@@ -4276,7 +4425,7 @@ function dpPlan() { // pełny plan kursu: dojazd, odbiór, jazda, rozładunek, k
   const [u, ship] = x, here = uHere(u), pick = adjSp(d.pick, ship), drop = adjSp(d.drop, ship);
   let have = Infinity;
   if (pick.k === 'st') { const st = stById(S.L[pick.lid], pick.id); have = st ? st.inv[d.g] || 0 : 0; }
-  else if (pick.k === 'veh') have = u.q; else if (pick.k === 'of') have = pick.have;
+  else if (pick.k === 'veh') have = u.q; else if (pick.k === 'of') have = pick.have; else if (pick.k === 'imp') { const x = (S.imp || []).find(y => y.id === pick.id); have = x ? x.left : 0; }
   const mx = fl(Math.min(uCap(u, ship) / G[d.g].w, d.rt && pick.k === 'st' ? Infinity : have)), q = clamp(fl(d.q ?? mx), 0, mx), pp = spPos(pick), dp = spPos(drop);
   const leg0 = pick.k !== 'veh' && !(ship ? u.at === pick.lid : near(here, pp));
   const r0 = leg0 ? rtGet(rkey(here, pp)) : null, r1 = rtGet(rkey(pp, dp));
@@ -4355,10 +4504,11 @@ function vDispatch() {
     body += src.map((x, i) => { const on = d.pick && sameSp(d.pick, x);
       if (x.own) { x.sub = `${esc(LOC[x.lid].n)} · ${kmTxt(x.d)}${x.q > 1e-3 ? ` · jest ${uq(x.q, d.g)}` : ' · wytwarza (teraz pusto)'}`; pts.push({ la: x.la, lo: x.lo, c: pinC.me, t: x.n, i, on: on ? 1 : 0 }); }
       else { const v = mx > mn ? 1 - (x.pr - mn) / (mx - mn) : .5; x.v = v; x.sub = `${esc(LOC[x.lid].n)} · ${kmTxt(x.d)}${x.have ? ` · ma ${uq(x.have, d.g)}` : ''}`; pts.push({ la: x.la, lo: x.lo, c: x.pl ? pinC.pl : priceCol(v), t: x.n, i, on: on ? 1 : 0 }); }
-      return `${i === 0 && nOwn ? '<div class="lblrow"><label class="f">Z Twoich składów</label></div>' : ''}${i === nOwn && sl.length ? `<div class="lblrow" style="margin-top:8px"><label class="f">Kup od (${sl.length})</label></div>` : ''}`
-        + dpRow(x, i, on, x.own ? `<small>Twój skład</small>` : `<b class="${x.v > .66 ? 'ok' : ''}">${mL(x.pr, x.lid)}</b><small>za ${G[d.g].u}</small>`); }).join('')
+      return `${i === 0 && nOwn ? '<div class="lblrow"><label class="f">Twoje składy i importy</label></div>' : ''}${i === nOwn && sl.length ? `<div class="lblrow" style="margin-top:8px"><label class="f">Kup od (${sl.length})</label></div>` : ''}`
+        + dpRow(x, i, on, x.own ? `<small>${x.imp ? 'Twój import' : 'Twój skład'}</small>` : `<b class="${x.v > .66 ? 'ok' : ''}">${mL(x.pr, x.lid)}</b><small>za ${G[d.g].u}</small>`); }).join('')
       || `<div class="card mut">Nie masz tego towaru na tym lądzie i nikt w okolicy go nie sprzedaje. Wybierz inny towar.</div>`;
     if (d.pick && !dpU()) body += `<div class="warn">Brak wolnego pojazdu na tym lądzie.</div>`;
+    body += `<button class="btn imBtn" data-a="imOpen" data-g="${d.g}" data-l="${d.drop.lid}">🌍 Sprowadź z zagranicy — statek, pociąg, samolot, TIR</button>`;
   } else if (d.st === 2) { // --- czym i dokąd ---
     const x = dpU();
     fixPt(d.pick, stripN(d.pick));
@@ -4531,6 +4681,7 @@ function vLogistyka() {
   const all = allU(), mv = all.filter(([u]) => u.st !== 'idle').length, nr = all.filter(([u]) => u.r).length;
   let h = lseg + `<div class="fstat"><div class="live"><b>${mv}</b><span>w trasie</span></div><div><b>${all.length - mv}</b><span>wolne</span></div><div><b>${nr}</b><span>trasy w kółko</span></div></div>`;
   h += `<div class="fab"><button class="btn p" data-a="dpNew" data-v="send">🚚 Wyślij</button><button class="btn" data-a="dpNew" data-v="in">📥 Przywóz</button><button class="btn b" data-a="dpNew" data-v="buy">🛒 Zakupy</button></div>`;
+  h += vImports();
   if (S.veh.length) h += vGroups();
   if (!all.length) h += `<div class="card"><b>Nie masz jeszcze pojazdów</b><div class="mut small" style="margin-top:4px">Pojazdy wożą towar do firm, kupują surowce i jeżdżą po prawdziwych drogach. Kup pierwszy dostawczak w garażu poniżej.</div></div>`;
   const homes = [...new Set(S.veh.map(u => u.home))].sort((a, b) => (LOC[a] ? LOC[a].n : '').localeCompare(LOC[b] ? LOC[b].n : '', 'pl'));
@@ -4679,11 +4830,13 @@ function v2Todo() { // co wymaga uwagi — od najpilniejszego
   const vw = allU().filter(([u]) => u.st === 'idle' && u.wait && /brak|pieniędzy|nie ma |za mało/i.test(u.wait));
   if (vw.length) T.push({ s: 't', ic: '🚚', t: `${vw.length} ${pl(vw.length, 'pojazd czeka', 'pojazdy czekają', 'pojazdów czeka')}`, d: `${uName(vw[0][0], vw[0][1])}: ${vw[0][0].wait}`, tab: 'logistyka', b: 'Transport' });
   for (const cc in S.lic || {}) if (!offOf(cc)) T.push({ s: 'p', ic: '🏢', t: `Brak biura: ${cName(cc)}`, d: 'Masz licencję, ale bez biura nie kupisz tam działki', tab: 'budowa', b: 'Budowa' });
+  for (const x of (S.imp || []).filter(y => y.st === 'term' && y.left > 1e-6).slice(0, 3)) { const fr = (x.freeT || 0) - S.clock;
+    T.push({ s: 't', ic: '📦', t: `W terminalu czeka: ${uq(x.left, x.g)} ${G[x.g].n}`, d: `${LOC[x.to] ? LOC[x.to].n : ''} · ${fr > 0 ? `składowanie za darmo jeszcze ${durTxt(fr)}` : 'płacisz składowe za każdą dobę'}`, a: 'dpNew', v: 'in', b: 'Odbierz' }); }
   if (fbUnread()) T.push({ s: 'd', ic: '📬', t: 'Odpowiedź na Twoje zgłoszenie', d: 'Twórca gry odpisał albo zmienił status', a: 'fbMine', b: 'Otwórz' });
   if (!Object.values(S.L).some(L => L.bld.length)) T.push({ s: 'p', ic: '🏗️', t: 'Postaw pierwszy zakład', d: 'Kup działkę w Produkcji i zbuduj farmę albo kopalnię', tab: 'budowa', b: 'Zacznij' });
   return T;
 }
-const v2At = r => r.a ? `data-a="${r.a}"${r.l ? ` data-l="${r.l}"` : ''}` : r.go ? `data-a="v2Go" data-v="${r.go}"` : `data-tab="${r.tab}"`;
+const v2At = r => r.a ? `data-a="${r.a}"${r.l ? ` data-l="${r.l}"` : ''}${r.v ? ` data-v="${r.v}"` : ''}` : r.go ? `data-a="v2Go" data-v="${r.go}"` : `data-tab="${r.tab}"`;
 function vPulpit() {
   const T = v2Todo(), F = finSum(S), R = F.r || {}, all = allU(), mv = all.filter(([u]) => u.st !== 'idle').length;
   const bs = []; for (const lid in S.L) for (const b of S.L[lid].bld) if (B[b.t]) bs.push(b);
@@ -4711,7 +4864,8 @@ function vPulpit() {
     <button data-sec="h" data-a="dpNew" data-v="buy"><span>🛒</span><b>Kup towar</b><small>od firmy w okolicy</small></button>
     <button data-sec="p" data-tab="budowa"><span>🏗️</span><b>Buduj</b><small>działki i zakłady</small></button>
     <button data-sec="t" data-a="v2Go" data-v="pr"><span>🧑‍✈️</span><b>Zatrudnij</b><small>kierowców na praca.xyx</small></button>
-    <button data-sec="d" data-a="v2Go" data-v="kp:all"><span>👥</span><b>Pracownicy</b><small>grafik, płace, morale</small></button></div>`;
+    <button data-sec="d" data-a="v2Go" data-v="kp:all"><span>👥</span><b>Pracownicy</b><small>grafik, płace, morale</small></button>
+    <button data-sec="h" data-a="imOpen"><span>🌍</span><b>Import z zagranicy</b><small>statek, pociąg, samolot, TIR — bez własnych</small></button></div>`;
   return h;
 }
 function vWiecej() {
@@ -5026,6 +5180,11 @@ function act(a, d) {
     case 'admTk': { const k = +String(($('admK') || {}).value || '').replace(',', '.'); if (!(k >= 0 && k <= 3600)) { toast('Podaj tempo od 0 do 3600'); return; } ADM.tsel = { m: 'fast', k }; renderAdmin(); return; }
     case 'admTset': admSetTime(ADM.tsel); return;
     case 'fbOpen': fbOpen(d.v); return;
+    case 'imOpen': imOpen(d.g || null, d.l || (ui.dp && ui.dp.drop && ui.dp.drop.lid) || null); return;
+    case 'imO': if (ui.im) { ui.im.o = { lid: d.l, fid: d.id }; ui.im.m = null; ui.im.to = null; imSheet(); } return;
+    case 'imM': if (ui.im) { ui.im.m = d.v; ui.im.to = null; imSheet(); } return;
+    case 'imQk': if (ui.im) { ui.im.q = fl(+d.v); imSheet(); } return;
+    case 'imBuy': imBuy(); return;
     case 'ui2': { UI2 = d.v === '0' ? false : d.v === '1' ? true : !UI2; try { localStorage.setItem('xyx_ui2', UI2 ? '1' : '0'); } catch (e) {} applyUI2(UI2); ui.tab = UI2 ? 'pulpit' : 'firma';
       $('modal').hidden = true; $('view').scrollTop = 0; render(true); toast(UI2 ? 'Nowy interfejs (beta) włączony — wrócisz w Więcej albo w Ustawieniach' : 'Przywrócono stary interfejs'); return; }
     case 'ui2Sch': SCH = d.v; try { localStorage.setItem('xyx_sch', SCH); } catch (e) {} applyUI2(true); render(true); settings(); return;
@@ -5486,6 +5645,11 @@ document.addEventListener('change', e => {
   else if (['ktD', 'ktG', 'ktPer', 'ktDays', 'ktPr'].includes(k)) { const N = ui.ktN || (ui.ktN = {});
     if (k === 'ktD') { const [l, sid] = t.value.split('|'); N.lid = l; N.sid = sid; N.pr = null; } else if (k === 'ktG') { N.g = t.value; N.pr = null; } else if (k === 'ktPer') N.per = t.value; else if (k === 'ktDays') N.days = +t.value; else N.pr = t.value;
     ktNewSheet(); return; }
+  else if (k === 'imG') { if (ui.im) { ui.im.g = t.value || null; ui.im.o = null; ui.im.m = null; ui.im.q = 0; imSheet(); } return; }
+  else if (k === 'imCc') { if (ui.im) { ui.im.cc = t.value; const l = Object.keys(S.L).find(x => LOC[x].cc === t.value && imMags(t.value).some(y => y.lid === x)) || Object.keys(S.L).find(x => LOC[x].cc === t.value); if (l) ui.im.tl = l; ui.im.o = null; ui.im.m = null; ui.im.to = null; imSheet(); } return; }
+  else if (k === 'imTo') { if (ui.im) { ui.im.to = t.value; imSheet(); } return; }
+  else if (k === 'imMag') { if (ui.im) { const [l, id] = t.value.split('|'); ui.im.to = l; ui.im.mid = id; imSheet(); } return; }
+  else if (k === 'imQ') { if (ui.im) ui.im.q = Math.max(0, +t.value || 0); return; }
   else if (k === 'dpIqX') { if (ui.dp) ui.dp.iqX = Math.max(0, +t.value || 0); return; } // bez przerysowania — inaczej przycisk „Zapisz” znika spod palca
   else if (k === 'dpRt') { if (ui.dp) ui.dp.rt = t.checked; }
   else if (k === 'dpAuto') { if (ui.dp) ui.dp.auto = t.checked; }
@@ -6311,7 +6475,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { save(); cloudSave(true); }
   else if (S.setup) { advance(S, gNow()); save(); render(true); }
 });
-if (VERSION === 'dev') window.__xyx = { get S() { return S; }, onUser, AUP, get au() { return au; }, get ui() { return ui; }, staffNeed, save, offCost, offRent, wkHourly, drvHourly, ktSync, processPend, recvDeliv, ktAi, get KT() { return KT; }, grpTick, drvOn, drvsOf, drvTarget, minW, drvDaily, drvF, sellNPC, ensureL, ctMag, notifPlan, mkOthers, mkFlush, MK, MKP, asleep, firmById, NET, sessClaim, netSet, onUser, planTimes, estRoute, loadMin, get ADM() { return ADM; }, FBMY, openAdmin, listenMyFb, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = ui.ktUnsub = ui.prUnsub = null; listenBz(); listenAuc(); listenKt(); listenPr(); }, drvPool, jobsHourly, drvAutoAssign, get PR() { return PR; }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
+if (VERSION === 'dev') window.__xyx = { get S() { return S; }, imOffers, imQuote, imTick, imBest, onUser, AUP, get au() { return au; }, get ui() { return ui; }, staffNeed, save, offCost, offRent, wkHourly, drvHourly, ktSync, processPend, recvDeliv, ktAi, get KT() { return KT; }, grpTick, drvOn, drvsOf, drvTarget, minW, drvDaily, drvF, sellNPC, ensureL, ctMag, notifPlan, mkOthers, mkFlush, MK, MKP, asleep, firmById, NET, sessClaim, netSet, onUser, planTimes, estRoute, loadMin, get ADM() { return ADM; }, FBMY, openAdmin, listenMyFb, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = ui.ktUnsub = ui.prUnsub = null; listenBz(); listenAuc(); listenKt(); listenPr(); }, drvPool, jobsHourly, drvAutoAssign, get PR() { return PR; }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
 registerCustom(null);
 let LISTEN = false; // ciężkie nasłuchy dopiero po wczytaniu firmy — żeby pobranie zapisu z chmury nie stało w kolejce
 function bootListen() { if (LISTEN || !FB) return; LISTEN = true; listenBld(); listenOrders(); listenOffers(); listenAuc(); listenBz(); listenKt(); listenPr(); }
