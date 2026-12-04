@@ -83,7 +83,6 @@ service cloud.firestore {
       allow create: if request.auth != null && request.resource.data.from == request.auth.uid;
       allow read, delete: if request.auth != null && resource.data.to == request.auth.uid;
     }
-    // dostawy: tworzy dostawca, czyta i usuwa odbiorca
     // zgłoszenia błędów i pomysły: wysyła każdy (gość bez konta jako 'gosc'), czyta admin i autor, zmienia/usuwa tylko admin
     match /zgloszenia/{id} {
       allow create: if request.resource.data.k in ['bug', 'upg', 'new'] && request.resource.data.st == 'new'
@@ -99,6 +98,7 @@ service cloud.firestore {
       allow read: if isAdmin() || (request.auth != null && resource.data.uid == request.auth.uid);
       allow delete: if isAdmin();
     }
+    // dostawy: tworzy dostawca, czyta i usuwa odbiorca
     match /deliveries/{id} {
       allow create: if request.auth != null && request.resource.data.from == request.auth.uid;
       allow read, delete: if request.auth != null && resource.data.to == request.auth.uid;
