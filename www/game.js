@@ -823,8 +823,19 @@ function sellNPC(s, f, g, q) { // sprzedaż do firmy; najpierw kontrakt (stała 
   rev *= (1 + .04 * s.perk.sell) * (1 - taxOf(f.lid));
   earnC(s, curOf(f.lid), rev); fin(s, 'sprz', rev); fq(s, 2, g, q); if (s.tut) s.tut.sold = true; return rev;
 }
+function fxAuto(s, c, usd, why) { // tylko zakupy za granicą: brakującą walutę sprzedawcy wymienia z waluty siedziby (potem z innych), prowizja jak w kantorze
+  let need = usd * rate(c, s) - wal(s, c); if (need <= 1e-6) return 0; const hc = homeCur(s), got0 = need;
+  const src = Object.keys(s.w).filter(x => x !== c && wal(s, x) > 0).sort((a, b) => (b === hc) - (a === hc) || wal(s, b) / rate(b, s) - wal(s, a) / rate(a, s)), used = [];
+  for (const x of src) { if (need <= 1e-6) break; const per = rate(x, s) / rate(c, s) / (1 - SPREAD), take = Math.min(wal(s, x), need * per); if (take <= 0) continue;
+    s.w[x] = wal(s, x) - take; const g2 = take / per; s.w[c] = wal(s, c) + g2; need -= g2; used.push(fmtC(take, x)); }
+  if (used.length) addNews(s, `💱 Automatyczna wymiana: ${used.join(' + ')} → ${fmtC(got0 - Math.max(0, need), c)} (prowizja ${String(SPREAD * 100).replace('.', ',')}%)${why ? ' — ' + why : ''}`);
+  return got0 - Math.max(0, need);
+}
+const fxCan = (s, c, usd) => totUSD(s) * (1 - SPREAD) + 1e-6 >= usd; // starczy po wymianie wszystkich walut
 function buyFrom(s, f, g, q) { // zakup od firmy (hurt, marża 15%); zwraca kupioną ilość
-  const c = curOf(f.lid), pu = fPrice(s, f, g, -q / 2) * 1.15, can = wal(s, c) / rate(c, s) / pu;
+  const c = curOf(f.lid), pu = fPrice(s, f, g, -q / 2) * 1.15;
+  if (c !== homeCur(s)) fxAuto(s, c, pu * q, `zakup: ${f.n} (${LOC[f.lid].n})`);
+  const can = wal(s, c) / rate(c, s) / pu;
   q = fl(Math.min(q, can)); if (q <= 0) return 0;
   payC(s, c, pu * q); fin(s, 'zak', -pu * q); fq(s, 3, g, q); const fm = (s.fm = s.fm || {})[f.id] || (s.fm[f.id] = {}); fm[g] = (fm[g] || 0) - q; s.m[g].sat -= q * .02; mkAdd(f, g, -q); return q;
 }
@@ -4596,7 +4607,9 @@ function vDispatch() {
       if (ctD) body += `<div class="ctNorm" style="margin:10px 0 4px"><span>📄 Trasa na kontrakt: wozi dokładnie dzienną normę</span></div><label class="f">Po wykonaniu dziennej normy</label><div class="seg3">${CT_AFTER.map(([k2, n]) => `<button class="${(d.after || 'best') === k2 ? 'on' : ''}" data-a="dpAfter" data-v="${k2}">${n}</button>`).join('')}</div><div class="mut small" style="margin:4px 0 6px">${CT_AFTER.find(x => x[0] === (d.after || 'best'))[2]}.</div>`;
       const canAuto = canRt && d.rt && !ctD && P.drop.k === 'f' && !String(P.drop.id).startsWith('o:');
       if (canAuto) body += `<label class="chk"><input type="checkbox" data-in="dpAuto" ${d.auto !== false ? 'checked' : ''}> Sprzedawaj tam, gdzie w okolicy płacą najwięcej</label><div class="mut small" style="margin:2px 0 0 32px">Gdy jedna firma ma za dużo towaru i obniża cenę, pojazd sam pojedzie do innej.</div>`;
-      if (P.buyC && !canL(P.pick.lid, P.buyC)) body += `<div class="warn">Masz za mało ${curOf(P.pick.lid)} na cały zakup — pojazd kupi tyle, na ile starczy. Wymień walutę w kantorze (Rynek).</div>`;
+      if (P.buyC && !canL(P.pick.lid, P.buyC)) { const c = curOf(P.pick.lid);
+        body += c !== homeCur() && fxCan(S, c, P.buyC) ? `<div class="flow" style="margin-top:8px">💱 Płacisz w ${c} (${esc(curName(c))}). Brakującą kwotę gra wymieni sama przy zakupie — z ${homeCur()}, prowizja ${String(SPREAD * 100).replace('.', ',')}%.</div>`
+          : `<div class="warn">Masz za mało ${c} na cały zakup — pojazd kupi tyle, na ile starczy. Wymień walutę w kantorze (Rynek).</div>`; }
       if (d.grp) { const gr = (S.vg || []).find(x => x.id === d.grp.id), x = gr && gr.sch[d.grp.i];
         body += `<div class="mut small" style="margin:8px 0 0">Ilość ${P.q >= P.mx - 1e-9 ? 'na pełną ładowność każdego pojazdu' : `${qty(P.q * G[P.g].w)} t na pojazd (najwyżej jego ładowność)`}. Liczby wyżej — dla ${uName(u, false)}.</div>
           <button class="btn p go" data-a="dpGrpSave" ${canRt && P.q > 0 ? '' : 'disabled'}>👥 Zapisz trasę dla grupy „${esc(gr ? gr.n : '')}”${x ? ` · ${winTxt(x)}` : ''}</button>`;
@@ -6494,7 +6507,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { save(); cloudSave(true); }
   else if (S.setup) { advance(S, gNow()); save(); render(true); }
 });
-if (VERSION === 'dev') window.__xyx = { get S() { return S; }, imOffers, imQuote, imTick, imBest, onUser, AUP, get au() { return au; }, get ui() { return ui; }, staffNeed, save, offCost, offRent, wkHourly, drvHourly, ktSync, processPend, recvDeliv, ktAi, get KT() { return KT; }, grpTick, drvOn, drvsOf, drvTarget, minW, drvDaily, drvF, sellNPC, ensureL, ctMag, notifPlan, mkOthers, mkFlush, MK, MKP, asleep, firmById, NET, sessClaim, netSet, onUser, planTimes, estRoute, loadMin, get ADM() { return ADM; }, FBMY, openAdmin, listenMyFb, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = ui.ktUnsub = ui.prUnsub = null; listenBz(); listenAuc(); listenKt(); listenPr(); }, drvPool, jobsHourly, drvAutoAssign, get PR() { return PR; }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
+if (VERSION === 'dev') window.__xyx = { get S() { return S; }, fxAuto, buyFrom, firmsOf, imOffers, imQuote, imTick, imBest, onUser, AUP, get au() { return au; }, get ui() { return ui; }, staffNeed, save, offCost, offRent, wkHourly, drvHourly, ktSync, processPend, recvDeliv, ktAi, get KT() { return KT; }, grpTick, drvOn, drvsOf, drvTarget, minW, drvDaily, drvF, sellNPC, ensureL, ctMag, notifPlan, mkOthers, mkFlush, MK, MKP, asleep, firmById, NET, sessClaim, netSet, onUser, planTimes, estRoute, loadMin, get ADM() { return ADM; }, FBMY, openAdmin, listenMyFb, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = ui.ktUnsub = ui.prUnsub = null; listenBz(); listenAuc(); listenKt(); listenPr(); }, drvPool, jobsHourly, drvAutoAssign, get PR() { return PR; }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
 registerCustom(null);
 let LISTEN = false; // ciężkie nasłuchy dopiero po wczytaniu firmy — żeby pobranie zapisu z chmury nie stało w kolejce
 function bootListen() { if (LISTEN || !FB) return; LISTEN = true; listenBld(); listenOrders(); listenOffers(); listenAuc(); listenBz(); listenKt(); listenPr(); }
