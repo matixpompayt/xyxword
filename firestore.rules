@@ -84,6 +84,21 @@ service cloud.firestore {
       allow read, delete: if request.auth != null && resource.data.to == request.auth.uid;
     }
     // dostawy: tworzy dostawca, czyta i usuwa odbiorca
+    // zgłoszenia błędów i pomysły: wysyła każdy (gość bez konta jako 'gosc'), czyta admin i autor, zmienia/usuwa tylko admin
+    match /zgloszenia/{id} {
+      allow create: if request.resource.data.k in ['bug', 'upg', 'new'] && request.resource.data.st == 'new'
+        && request.resource.data.txt is string && request.resource.data.txt.size() >= 5 && request.resource.data.txt.size() <= 3000
+        && request.resource.data.ni is int && request.resource.data.ni >= 0 && request.resource.data.ni <= 3
+        && ((request.auth != null && request.resource.data.uid == request.auth.uid) || (request.auth == null && request.resource.data.uid == 'gosc'));
+      allow read: if isAdmin() || (request.auth != null && resource.data.uid == request.auth.uid);
+      allow update, delete: if isAdmin();
+    }
+    match /zglImg/{id} {
+      allow create: if request.resource.data.imgs is list && request.resource.data.imgs.size() >= 1 && request.resource.data.imgs.size() <= 3
+        && ((request.auth != null && request.resource.data.uid == request.auth.uid) || (request.auth == null && request.resource.data.uid == 'gosc'));
+      allow read: if isAdmin() || (request.auth != null && resource.data.uid == request.auth.uid);
+      allow delete: if isAdmin();
+    }
     match /deliveries/{id} {
       allow create: if request.auth != null && request.resource.data.from == request.auth.uid;
       allow read, delete: if request.auth != null && resource.data.to == request.auth.uid;

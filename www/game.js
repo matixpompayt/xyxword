@@ -3084,6 +3084,7 @@ function renderWiz() {
 }
 document.addEventListener('input', e => {
   const t = e.target, k = t.dataset.wz; if (k) wz[k] = t.value;
+  if (t.dataset.fb && ui.fb) { ui.fb.txt = t.value; const c = $('fbCnt'), b = document.querySelector('[data-a=fbSend]'); if (c) c.textContent = t.value.length; if (b) b.disabled = ui.fb.busy || ui.fb.load || t.value.trim().length < 5; }
   if (t.dataset.rq) { ui.rq = t.value; clearTimeout(ui.rqT); ui.rqT = setTimeout(openRecipes, 250); }
   if (t.dataset.exa && ui.ex) { ui.ex.amt = t.value; const o = $('exOut'); if (o) o.innerHTML = exPreview(); }
   if (t.dataset.wzq) { wz.q = t.value; const r = $('wzList'); if (r) r.innerHTML = wzList(); }
@@ -4739,6 +4740,10 @@ function settings() {
     <h2>Konto</h2><div class="card"><div class="row"><div class="grow">${USER ? `<b>${isAdmin() ? 'admin <span class="ltag g">ADMIN</span>' : esc(USER.email)}</b><div class="mut small">Zapis w chmurze${cloudAt ? ': ' + new Date(cloudAt).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' }) : ' włączony'}</div>`
       : '<b>Gość</b><div class="mut small">Gra zapisana tylko na tym telefonie</div>'}</div>
       ${USER ? '<button class="btn" data-a="logout">Wyloguj</button>' : `<button class="btn p" data-a="toLogin" ${FB ? '' : 'disabled'}>Załóż konto</button>`}</div></div>
+    <h2>Zgłoszenia i pomysły</h2><div class="fbHub">
+      <button class="fbB" data-a="fbOpen" data-v="bug"><span class="fbIc">🐞</span><span class="grow"><b>Zgłoś błąd</b><small>Coś nie działa albo liczy się źle — opisz i dodaj zrzut ekranu</small></span><span class="mut">›</span></button>
+      <button class="fbB" data-a="fbOpen" data-v="upg"><span class="fbIc">💡</span><span class="grow"><b>Zaproponuj ulepszenie lub nową funkcję</b><small>Co dodać do gry albo zrobić lepiej</small></span><span class="mut">›</span></button>
+      ${USER ? `<button class="fbB" data-a="fbMine"><span class="fbIc">📬</span><span class="grow"><b>Moje zgłoszenia</b><small>${FBMY.list.length ? `${FBMY.list.length} ${pl(FBMY.list.length, 'wysłane', 'wysłane', 'wysłanych')} · status i odpowiedzi twórcy` : 'Status i odpowiedzi twórcy'}</small></span>${fbUnread() ? `<span class="brBadge">${fbUnread()}</span>` : ''}<span class="mut">›</span></button>` : ''}</div>
     ${LN() ? `<h2>Powiadomienia</h2><div class="card"><label class="chk"><input type="checkbox" data-in="notif" ${S.notif !== false ? 'checked' : ''}> Powiadomienia, gdy nie grasz</label>
       <div class="mut small" style="margin:4px 0 0 32px">Fabryki zasną za godzinę, pojazd dojechał, brakuje na kontrakt albo ratę, koniec sezonu.</div></div>` : ''}
     <h2>Wygląd</h2><div class="themes">${Object.entries(THEMES).map(([k, t]) => `<button class="theme ${theme() === k ? 'on' : ''}" data-a="theme" data-v="${k}"><div class="tv" style="background:${t.pv[0]}"><u style="background:${t.pv[2]}"></u><i style="background:${t.pv[1]};border:1px solid ${t.pv[3]}"></i></div><b>${t.n}</b></button>`).join('')}</div>
@@ -4791,6 +4796,20 @@ function act(a, d) {
     case 'admTsel': ADM.tsel = d.m ? { m: d.m, k: +d.k } : null; renderAdmin(); return;
     case 'admTk': { const k = +String(($('admK') || {}).value || '').replace(',', '.'); if (!(k >= 0 && k <= 3600)) { toast('Podaj tempo od 0 do 3600'); return; } ADM.tsel = { m: 'fast', k }; renderAdmin(); return; }
     case 'admTset': admSetTime(ADM.tsel); return;
+    case 'fbOpen': fbOpen(d.v); return;
+    case 'fbK': if (ui.fb) { ui.fb.k = d.v; fbSheet(); } return;
+    case 'fbSend': fbSend(); return;
+    case 'fbImDel': if (ui.fb) { ui.fb.imgs.splice(+d.i, 1); fbSheet(); } return;
+    case 'fbView': if (ui.fb && ui.fb.imgs[+d.i]) fbView(ui.fb.imgs[+d.i]); return;
+    case 'fbViewX': if (ADM.on && !ui.fbBack) { $('modal').hidden = true; return; } if (ui.fbBack === 'mine') fbMineSheet(); else if (ui.fbBack === 'fb') fbSheet(); else $('modal').hidden = true; return;
+    case 'fbMine': fbMineSheet(); return;
+    case 'admFbF': ADM.fbF = d.v; renderAdmin(); return;
+    case 'admFbSt': { const x = (ADM.fb || []).find(y => y.id === d.id); if (!x || x.st === d.v) return; admFbUpd(d.id, { st: d.v, up: Date.now() }, `Status: ${FB_ST[d.v][0]}`); return; }
+    case 'admFbRe': { const t = ($('fbRe_' + d.id) || {}).value, x = (ADM.fb || []).find(y => y.id === d.id); if (!x || !t || !t.trim()) { toast('Wpisz odpowiedź'); return; }
+      const now = Date.now(); admFbUpd(d.id, { re: t.trim().slice(0, 2000), rt: now, up: now, st: x.st === 'new' ? 'wip' : x.st }, 'Odpowiedź wysłana — gracz zobaczy ją w grze'); return; }
+    case 'admFbDel': if (ADM.fbDel !== d.id) { ADM.fbDel = d.id; renderAdmin(); return; } ADM.fbDel = null;
+      if (DB && isAdmin()) { DB.collection('zgloszenia').doc(d.id).delete().then(() => toast('Usunięto zgłoszenie')).catch(e => toast('Błąd: ' + (e.code || e.message))); DB.collection('zglImg').doc(d.id).delete().catch(() => {}); } return;
+    case 'admFbView': { const im = (ADM.fbImg || {})[d.id]; ui.fbBack = ''; if (Array.isArray(im) && im[+d.i]) { const m = $('modal'); m.hidden = false; m.innerHTML = `<div class="imgV" data-a="fbViewX"><img src="${im[+d.i]}" alt="Zdjęcie"><button class="btn s" data-a="fbViewX">Zamknij</button></div>`; } return; }
     case 'admTab': ADM.tab = d.v; if (d.v !== 'miejsca') ui.place = false; renderAdmin(); return;
     case 'admCont': ADM.cid = d.c; renderAdmin(); return;
     case 'admPl': admPlayer(d.id); return;
@@ -5146,7 +5165,7 @@ function act(a, d) {
     case 'ordNew': { const g = d.g, pr = +($('ordP_' + g) || {}).value, q = +($('ordQ_' + g) || {}).value; ordCreate(d.l, d.id, g, pr / rate(curOf(d.l)), q); return; }
     case 'ordDel': ordCancel(d.id, d.l, d.b); return;
     case 'perk': { const c = S.perk[d.k] + 1; if (S.pp < c || S.perk[d.k] >= 10) return; S.pp -= c; S.perk[d.k]++; break; }
-    case 'settings': ui.resetArm = false; settings(); return;
+    case 'settings': ui.resetArm = false; ui.fbMine = false; settings(); return;
     case 'close': $('modal').hidden = true; return;
     case 'name': { const v = $('nm').value.trim().slice(0, 24), c = $('ceo').value.trim().slice(0, 20); if (v) S.name = v; S.ceo = c; $('modal').hidden = true; break; }
     case 'tutAgain': S.tut.step = 0; ui.tab = 'firma'; $('modal').hidden = true; break;
@@ -5466,7 +5485,7 @@ async function onUser(user) {
   if (!user) { if (!S) { au.mode = au.mode === 'wait' ? 'login' : au.mode; renderAuth(); } return; }
   if (S && SAVE_KEY === SAVE + '_' + user.uid) return;
   if (user.email === ADMIN_EMAIL) { S = null; $('wiz').hidden = true; openAdmin(); return; }
-  setTimeout(() => { listenDeliv(); listenPay(); }, 1500);
+  setTimeout(() => { listenDeliv(); listenPay(); listenMyFb(); }, 1500);
   au.mode = 'wait'; renderAuth();
   SAVE_KEY = SAVE + '_' + user.uid;
   let local = load(), cloud = null;
@@ -5548,7 +5567,8 @@ function startGame(s) {
 function logout() {
   notifClear();
   if (NET.unsub) { NET.unsub(); NET.unsub = null; } if (NET.kick) { NET.kick = false; S = null; } netView();
-  if (ADM.on) { ADM.on = false; if (ADM.unsub) ADM.unsub(); ADM.unsub = null; $('adm').hidden = true; ui.place = false; }
+  if (ADM.on) { ADM.on = false; if (ADM.unsub) ADM.unsub(); ADM.unsub = null; if (ADM.fbUnsub) ADM.fbUnsub(); ADM.fbUnsub = null; ADM.fb = []; $('adm').hidden = true; ui.place = false; }
+  fbStop();
   if (USER) { save(); cloudSave(true); }
   S = null; SAVE_KEY = SAVE; $('modal').hidden = true; $('wiz').hidden = true;
   au.mode = 'login'; au.err = ''; au.info = '';
@@ -5714,6 +5734,121 @@ function listenPlaces() {
   }, () => {});
 }
 
+// ================== ZGŁOSZENIA: błędy i pomysły (Ustawienia → panel admina) ==================
+const FB_K = { bug: { ic: '🐞', n: 'Błąd' }, upg: { ic: '💡', n: 'Ulepszenie' }, new: { ic: '✨', n: 'Nowa funkcja' } };
+const FB_ST = { new: ['Nowe', 'u'], wip: ['W trakcie', 'p'], done: ['Zrobione', 'g'], no: ['Odrzucone', 'w'] };
+const FB_IMG = 3, FB_IMG_MAX = 880000; // zdjęcia: max 3, razem < ~0,9 MB (limit dokumentu Firestore 1 MB)
+const FBMY = { list: [], unsub: null, newsed: {} };
+const fbTot = a => a.reduce((x, s) => x + s.length, 0);
+const imgShrink = (src, max, q) => new Promise((ok, no) => { // zmniejsza zdjęcie (dłuższy bok max px) i zapisuje jako JPEG
+  const go = url => { const im = new Image(); im.onload = () => { const k = Math.min(1, max / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k));
+    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height); ok(c.toDataURL('image/jpeg', q)); }; im.onerror = no; im.src = url; };
+  if (typeof src === 'string') go(src); else { const r = new FileReader(); r.onload = () => go(r.result); r.onerror = no; r.readAsDataURL(src); }
+});
+function fbOpen(k) { ui.fbMine = false; if (!ui.fb || ui.fb.done || (ui.fb.k === 'bug') !== (k === 'bug')) ui.fb = { k, txt: '', imgs: [], busy: false, done: false, err: '' }; fbSheet(); }
+function fbSheet() {
+  const f = ui.fb, m = $('modal'), bug = f.k === 'bug'; m.hidden = false;
+  const head = t => `<div class="row fbHd"><button class="btn s" data-a="settings">‹ Wstecz</button><b class="grow">${t}</b></div>`;
+  if (f.done) { m.innerHTML = `<div class="sheet fbS">${head(bug ? '🐞 Zgłoś błąd' : '💡 Twój pomysł')}<div class="fbOk"><div class="fbOkI">✓</div><b>${bug ? 'Zgłoszenie wysłane' : 'Pomysł wysłany'}</b>
+      <div class="mut small">${f.queued ? 'Brak internetu — wyślemy automatycznie, gdy połączenie wróci. ' : ''}Trafiło prosto do twórcy gry. ${USER ? 'Status i odpowiedź zobaczysz w Ustawieniach → Moje zgłoszenia.' : 'Gość nie dostaje odpowiedzi — załóż konto, żeby widzieć status.'}</div></div>
+      <div class="btns">${USER ? '<button class="btn" data-a="fbMine">Moje zgłoszenia</button>' : ''}<button class="btn p" data-a="settings">Gotowe</button></div></div>`; return; }
+  const ph = bug ? 'Np. W Budowie po kliknięciu „Kup działkę” nic się nie dzieje. Wcześniej zmieniłem miejscowość na Seelow.' : f.k === 'upg' ? 'Np. W Transporcie chciałbym sortować pojazdy po zysku na godzinę.' : 'Np. Giełda paliw, na której gracze sprzedają sobie nawzajem.';
+  m.innerHTML = `<div class="sheet fbS">${head(bug ? '🐞 Zgłoś błąd' : '💡 Twój pomysł')}
+    ${bug ? '' : `<div class="btns fbSeg">${['upg', 'new'].map(k => `<button class="toggle ${f.k === k ? 'on' : ''}" data-a="fbK" data-v="${k}">${FB_K[k].ic} ${k === 'upg' ? 'Ulepszenie' : 'Nowa funkcja'}</button>`).join('')}</div>`}
+    <label class="f" for="fbT">${bug ? 'Co się stało? Co robiłeś chwilę wcześniej?' : f.k === 'upg' ? 'Co ulepszyć i jak?' : 'Jaka funkcja i jak ma działać?'}</label>
+    <textarea id="fbT" class="fbTa" data-fb="txt" rows="6" maxlength="3000" placeholder="${esc(ph)}">${esc(f.txt)}</textarea>
+    <div class="mut small fbCnt"><span id="fbCnt">${f.txt.length}</span>/3000</div>
+    <label class="f">Zdjęcia ${bug ? '— zrzut ekranu bardzo pomaga' : '(opcjonalnie)'} · do ${FB_IMG}</label>
+    <div class="fbImgs">${f.imgs.map((src, i) => `<div class="fbIm"><img src="${src}" alt="Zdjęcie ${i + 1}" data-a="fbView" data-i="${i}"><button data-a="fbImDel" data-i="${i}" aria-label="Usuń zdjęcie">✕</button></div>`).join('')}
+      ${f.imgs.length < FB_IMG ? `<label class="fbAdd ${f.load ? 'ld' : ''}"><b>${f.load ? '…' : '＋'}</b><span>${f.load ? 'Wczytuję' : 'Dodaj zdjęcie'}</span><input type="file" accept="image/*" multiple data-fbimg="1" hidden></label>` : ''}</div>
+    <div class="mut small" style="margin-top:10px">Razem ze zgłoszeniem wyślemy wersję gry (${esc(VERSION)}), model telefonu, rozmiar ekranu i dzień gry — to pomaga znaleźć błąd.</div>
+    ${f.err ? `<div class="warn" style="margin-top:8px">${esc(f.err)}</div>` : ''}
+    <button class="btn p fbSend" data-a="fbSend" ${f.busy || f.load || f.txt.trim().length < 5 ? 'disabled' : ''}>${f.busy ? 'Wysyłanie…' : bug ? 'Wyślij zgłoszenie' : 'Wyślij pomysł'}</button></div>`;
+}
+async function fbAddImgs(files) {
+  const f = ui.fb; if (!f || !files || !files.length) return; f.load = true; f.err = ''; fbSheet();
+  for (const file of [...files].slice(0, FB_IMG - f.imgs.length)) { try { f.imgs.push(await imgShrink(file, 1280, .72)); } catch (e) { f.err = 'Nie udało się wczytać zdjęcia — wybierz inne.'; } }
+  let mx = 1280, q = .72; while (fbTot(f.imgs) > FB_IMG_MAX && mx > 400) { mx = Math.round(mx * .8); q = Math.max(.5, q - .05); try { f.imgs = await Promise.all(f.imgs.map(x => imgShrink(x, mx, q))); } catch (e) { break; } }
+  f.load = false; if (ui.fb === f && !$('modal').hidden && !ui.fbMine) fbSheet();
+}
+function fbSend() {
+  const f = ui.fb; if (!f || f.busy || f.load) return; const txt = f.txt.trim();
+  if (txt.length < 5) { toast('Opisz to trochę dokładniej'); return; }
+  if (!DB) { f.err = 'Brak połączenia z serwerem gry — spróbuj później.'; fbSheet(); return; }
+  if (Date.now() - (ui.fbLast || 0) < 30e3) { f.err = 'Poczekaj chwilę przed wysłaniem kolejnego zgłoszenia.'; fbSheet(); return; }
+  f.busy = true; f.err = ''; fbSheet();
+  const now = Date.now(), ref = DB.collection('zgloszenia').doc(), b = DB.batch(), uid = USER ? USER.uid : 'gosc';
+  b.set(ref, { k: f.k, txt, st: 'new', ts: now, uid, email: USER ? USER.email || '' : '', name: S ? S.name : '', ceo: S ? S.ceo : '', ni: f.imgs.length,
+    d: { v: VERSION, plat: IS_WEB() ? 'web' : 'android', ua: navigator.userAgent.slice(0, 200), scr: `${innerWidth}×${innerHeight} @${Math.round(devicePixelRatio * 100) / 100}x`, tab: ui.tab || '', day: S ? Math.floor((S.hour || 0) / 24) + 1 : 0, hl: S && LOC[S.hl] ? LOC[S.hl].n : '', worth: S ? Math.round(worth()) : 0, th: theme() } });
+  if (f.imgs.length) b.set(DB.collection('zglImg').doc(ref.id), { uid, imgs: f.imgs, ts: now });
+  let fin = false; const ok = queued => { if (fin) return; fin = true; ui.fbLast = Date.now(); f.busy = false; f.done = true; f.queued = queued; if (ui.fb === f && !$('modal').hidden && !ui.fbMine) fbSheet(); toast(f.k === 'bug' ? '🐞 Zgłoszenie wysłane — dzięki!' : '💡 Pomysł wysłany — dzięki!'); };
+  setTimeout(() => ok(true), 15000); // offline: Firestore wyśle, gdy wróci internet
+  b.commit().then(() => ok(false)).catch(e => { if (fin) return; fin = true; f.busy = false;
+    f.err = e && e.code === 'permission-denied' ? 'Serwer odrzucił zgłoszenie (reguły bazy). Spróbuj później.' : `Nie udało się wysłać (${(e && (e.code || e.message)) || 'błąd'}). Sprawdź internet.`; if (ui.fb === f && !$('modal').hidden) fbSheet(); });
+}
+const fbUnread = () => { const seen = (S && S.fbSeen) || {}; return FBMY.list.filter(x => x.up && seen[x.id] !== x.up).length; };
+function fbBadge() { const g = document.querySelector('.gear'); if (g) g.classList.toggle('dot', !!(S && fbUnread())); }
+function listenMyFb() {
+  if (!DB || !USER || isAdmin() || FBMY.unsub) return; const me = USER.uid;
+  FBMY.unsub = DB.collection('zgloszenia').where('uid', '==', me).onSnapshot(sn => {
+    if (!USER || USER.uid !== me) return;
+    FBMY.list = sn.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.ts || 0) - (a.ts || 0));
+    const seen = (S && S.fbSeen) || {};
+    for (const x of FBMY.list) if (x.up && seen[x.id] !== x.up && FBMY.newsed[x.id] !== x.up && S) { FBMY.newsed[x.id] = x.up;
+      addNews(S, `📬 ${x.re && x.rt === x.up ? 'Odpowiedź twórcy' : 'Nowy status: ' + (FB_ST[x.st] || FB_ST.new)[0]} — „${x.txt.slice(0, 50)}${x.txt.length > 50 ? '…' : ''}” (Ustawienia → Moje zgłoszenia)`); }
+    fbBadge(); if (ui.fbMine && !$('modal').hidden) fbMineSheet();
+  }, () => {});
+}
+function fbStop() { if (FBMY.unsub) FBMY.unsub(); FBMY.unsub = null; FBMY.list = []; FBMY.newsed = {}; fbBadge(); }
+function fbMineSheet() {
+  ui.fbMine = true; const m = $('modal'), L = FBMY.list, seen = S ? (S.fbSeen = S.fbSeen || {}) : {}; m.hidden = false;
+  m.innerHTML = `<div class="sheet fbS"><div class="row fbHd"><button class="btn s" data-a="settings">‹ Wstecz</button><b class="grow">📬 Moje zgłoszenia</b></div>
+    ${L.length ? L.map(x => { const st = FB_ST[x.st] || FB_ST.new, k = FB_K[x.k] || FB_K.bug, nw = x.up && seen[x.id] !== x.up;
+      return `<div class="card fbC ${nw ? 'nw' : ''}"><div class="row"><span class="grow"><b>${k.ic} ${k.n}</b> <span class="mut small">· ${dt(x.ts)}</span></span><span class="ltag fbSt ${x.st || 'new'}">${st[0]}</span></div>
+        <div class="fbTx">${esc(x.txt)}</div>${x.ni ? `<div class="mut small" style="margin-top:4px">📷 ${x.ni} ${pl(x.ni, 'zdjęcie', 'zdjęcia', 'zdjęć')}</div>` : ''}
+        ${x.re ? `<div class="fbRe"><b>Odpowiedź twórcy</b> <span class="mut small">· ${dt(x.rt)}</span><div class="fbTx">${esc(x.re)}</div></div>` : ''}</div>`; }).join('')
+      : '<div class="card mut">Nie wysłałeś jeszcze żadnego zgłoszenia.</div>'}
+    <div class="btns"><button class="btn" data-a="fbOpen" data-v="bug">🐞 Zgłoś błąd</button><button class="btn" data-a="fbOpen" data-v="upg">💡 Zaproponuj</button></div></div>`;
+  if (S) { for (const x of L) if (x.up) seen[x.id] = x.up; fbBadge(); }
+}
+function fbView(src) { const m = $('modal'); ui.fbBack = !m.hidden ? (ui.fbMine ? 'mine' : ui.fb && !ui.fb.done ? 'fb' : '') : ''; m.hidden = false; m.innerHTML = `<div class="imgV" data-a="fbViewX"><img src="${src}" alt="Zdjęcie"><button class="btn s" data-a="fbViewX">Zamknij</button></div>`; }
+// --- admin: lista zgłoszeń ---
+const FBF = { open: x => x.st === 'new' || x.st === 'wip', bug: x => x.k === 'bug', idea: x => x.k !== 'bug', all: () => true };
+function admFbListen() {
+  if (!DB || !isAdmin() || ADM.fbUnsub) return;
+  ADM.fbUnsub = DB.collection('zgloszenia').orderBy('ts', 'desc').limit(300).onSnapshot(sn => {
+    ADM.fb = sn.docs.map(d => ({ id: d.id, ...d.data() })); ADM.fbErr = '';
+    const ae = document.activeElement; if (!(ae && ae.closest && ae.closest('#adm input, #adm textarea'))) renderAdmin(); else admTabsLbl();
+  }, e => { ADM.fbErr = 'Brak dostępu do zgłoszeń — opublikuj nowe reguły Firestore. (' + (e.code || '') + ')'; renderAdmin(); });
+}
+function admFbImgs(id) {
+  ADM.fbImg = ADM.fbImg || {}; if (ADM.fbImg[id] || !DB) return; ADM.fbImg[id] = 'load';
+  DB.collection('zglImg').doc(id).get().then(d => { ADM.fbImg[id] = d.exists ? (d.data().imgs || []) : []; renderAdmin(); }).catch(() => { ADM.fbImg[id] = 'err'; renderAdmin(); });
+}
+function admFb() {
+  const L = ADM.fb || [], F = ADM.fbF || 'open', list = L.filter(FBF[F]), I = ADM.fbImg || {};
+  list.slice(0, 30).forEach(x => { if (x.ni && !I[x.id]) admFbImgs(x.id); });
+  const chip = (k, n) => `<button class="${F === k ? 'on' : ''}" data-a="admFbF" data-v="${k}">${n} <span class="mut">${L.filter(FBF[k]).length}</span></button>`;
+  return `${ADM.fbErr ? `<div class="card warn">${esc(ADM.fbErr)}</div>` : ''}<div class="chips">${chip('open', 'Otwarte')}${chip('bug', '🐞 Błędy')}${chip('idea', '💡 Pomysły')}${chip('all', 'Wszystkie')}</div>
+    ${list.map(x => { const st = FB_ST[x.st] || FB_ST.new, k = FB_K[x.k] || FB_K.bug, d = x.d || {}, im = I[x.id];
+      return `<div class="card fbA ${x.st === 'new' ? 'nw' : ''}"><div class="row"><span class="ltag ${x.k === 'bug' ? 'u' : 'g'}">${k.ic} ${k.n}</span><span class="grow mut small">${dt(x.ts)} · ${ago(x.ts)}</span><span class="ltag fbSt ${x.st || 'new'}">${st[0]}</span></div>
+        <div class="fbFrom"><b>${esc(x.name || '—')}</b>${x.ceo ? ` <span class="mut small">· ${esc(x.ceo)}</span>` : ''}<div class="mut small">${x.email ? esc(x.email) : 'gość (bez konta — nie zobaczy odpowiedzi)'}</div></div>
+        <div class="fbTx">${esc(x.txt)}</div>
+        ${x.ni ? `<div class="fbImgs fbAI">${Array.isArray(im) ? im.map(src => `<div class="fbIm"><img src="${src}" alt="Zdjęcie" data-a="admFbView" data-id="${esc(x.id)}" data-i="${im.indexOf(src)}"></div>`).join('') : `<div class="mut small">${im === 'err' ? 'Nie udało się wczytać zdjęć.' : `📷 Wczytuję ${x.ni} ${pl(x.ni, 'zdjęcie', 'zdjęcia', 'zdjęć')}…`}</div>`}</div>` : ''}
+        <details class="fbD"><summary>Urządzenie i gra</summary><div class="mut small">Wersja ${esc(d.v || '?')} · ${d.plat === 'android' ? 'Android' : 'przeglądarka'} · ekran ${esc(d.scr || '?')} · zakładka ${esc(d.tab || '—')} · dzień gry ${d.day || '—'} · siedziba ${esc(d.hl || '—')} · wartość ${money(d.worth || 0)}<br>${esc(d.ua || '')}</div></details>
+        <div class="btns fbStB">${Object.entries(FB_ST).map(([s, [n]]) => `<button class="toggle ${x.st === s ? 'on' : ''}" data-a="admFbSt" data-id="${esc(x.id)}" data-v="${s}">${n}</button>`).join('')}</div>
+        ${x.re ? `<div class="fbRe"><b>Twoja odpowiedź</b> <span class="mut small">· ${dt(x.rt)}</span><div class="fbTx">${esc(x.re)}</div></div>` : ''}
+        ${x.uid !== 'gosc' ? `<textarea id="fbRe_${esc(x.id)}" class="fbTa" rows="2" maxlength="2000" placeholder="${x.re ? 'Zmień odpowiedź' : 'Odpowiedz graczowi — zobaczy to w grze'}"></textarea>` : ''}
+        <div class="btns">${x.uid !== 'gosc' ? `<button class="btn p s" data-a="admFbRe" data-id="${esc(x.id)}">Wyślij odpowiedź</button>` : ''}<button class="btn s" data-a="admFbDel" data-id="${esc(x.id)}" style="${ADM.fbDel === x.id ? 'background:var(--bad);color:#fff' : ''}">${ADM.fbDel === x.id ? 'Na pewno usunąć?' : 'Usuń'}</button></div></div>`; }).join('')
+      || `<div class="card mut">${L.length ? 'Brak zgłoszeń w tym filtrze.' : 'Jeszcze nikt nic nie zgłosił.'}</div>`}`;
+}
+function admFbUpd(id, data, msg) {
+  if (!DB || !isAdmin()) return;
+  DB.collection('zgloszenia').doc(id).update(data).then(() => msg && toast(msg)).catch(e => toast('Błąd zapisu: ' + (e.code || e.message)));
+}
+function admTabsLbl() { const b = document.querySelector('#adm [data-a=admTab][data-v=zgl]'); if (b) b.innerHTML = admZglLbl(); }
+const admZglLbl = () => { const n = (ADM.fb || []).filter(x => x.st === 'new').length; return `Zgłoszenia${n ? ` <span class="brBadge">${n}</span>` : ''}`; };
+
 // ================== PANEL ADMINISTRATORA ==================
 const ADM = { on: false, tab: 'gracze', players: [], q: '', sort: 'worth', unsub: null, cid: 'eu', err: '' };
 const ago = t => { if (!t) return '—'; const m = (Date.now() - t) / 6e4; return m < 2 ? 'teraz' : m < 60 ? Math.round(m) + ' min temu' : m < 1440 ? Math.round(m / 60) + ' h temu' : Math.round(m / 1440) + ' dni temu'; };
@@ -5724,6 +5859,7 @@ function openAdmin() {
     ADM.players = snap.docs.map(d => ({ ...d.data(), uid: d.id })); ADM.err = '';
     const ae = document.activeElement; if (!(ae && ae.closest && ae.closest('#adm input'))) renderAdmin(); else renderAdminList();
   }, e => { ADM.err = 'Brak dostępu do listy graczy — opublikuj nowe reguły Firestore. (' + (e.code || '') + ')'; renderAdmin(); });
+  admFbListen();
   setTimeout(() => toast('Zalogowano jako administrator'), 300);
 }
 function admPlayers() {
@@ -5855,7 +5991,7 @@ function admSetTime(t) {
 setInterval(() => { const a = $('admClk'), b = $('admClk2'); if (a && ADM.on) { a.textContent = fmtT(gNow()); if (b) b.textContent = tDiffTxt(); } }, 1000);
 function renderAdmin() {
   if (!ADM.on) return;
-  const el = $('adm'), T = [['gracze', 'Gracze'], ['stat', 'Statystyki'], ['miejsca', 'Miejscowości'], ['czas', 'Czas gry']];
+  const el = $('adm'), T = [['gracze', 'Gracze'], ['stat', 'Statystyki'], ['miejsca', 'Miejsca'], ['czas', 'Czas gry'], ['zgl', admZglLbl()]];
   const animate = ADM.lastTab !== ADM.tab; ADM.lastTab = ADM.tab;
   let body = '';
   if (ADM.tab === 'gracze') body = `<div class="lsearch"><input id="admQ" data-admq="1" type="search" placeholder="Szukaj: e-mail, firma, prezes" value="${esc(ADM.q)}">
@@ -5863,6 +5999,7 @@ function renderAdmin() {
       <div class="mut small" style="margin:4px 2px 8px">${ADM.players.length} graczy z kontem</div><div id="admList"></div>`;
   else if (ADM.tab === 'stat') body = admStats();
   else if (ADM.tab === 'czas') body = admTime();
+  else if (ADM.tab === 'zgl') body = admFb();
   else body = admPlaces();
   el.innerHTML = `<div class="adm-top"><div class="grow"><b>Panel administratora</b><div class="mut small">XyxWord · ${esc(VERSION)}</div></div><button class="btn s" data-a="logout">Wyloguj</button></div>
     <div class="au-tabs adm-tabs">${T.map(([k, n]) => `<button class="${ADM.tab === k ? 'on' : ''}" data-a="admTab" data-v="${k}">${n}</button>`).join('')}<i style="left:calc(${T.findIndex(t => t[0] === ADM.tab)} * ${100 / T.length}% + 4px);width:calc(${100 / T.length}% - 8px)"></i></div>
@@ -5882,7 +6019,7 @@ function admPlayer(uid) {
     <div class="card" style="margin-top:10px"><table><tbody>${rows.map(([k, v]) => `<tr><td class="mut">${k}</td><td class="n">${v}</td></tr>`).join('')}</tbody></table></div></div>`;
 }
 document.addEventListener('input', e => { const t = e.target; if (t.dataset.admq) { ADM.q = t.value; renderAdminList(); } if (t.dataset.admpq) { ADM.pq = t.value; const r = $('admPR'); if (r) r.innerHTML = admSearch(); } if (t.dataset.ed && ui.ed) ui.ed[t.dataset.ed] = t.value; });
-document.addEventListener('change', e => { if (e.target.dataset.in === 'admSort') { ADM.sort = e.target.value; renderAdminList(); } });
+document.addEventListener('change', e => { if (e.target.dataset.fbimg) { fbAddImgs(e.target.files); e.target.value = ''; } if (e.target.dataset.in === 'admSort') { ADM.sort = e.target.value; renderAdminList(); } });
 
 // ================== PĘTLA ==================
 initPts();
@@ -5903,7 +6040,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { save(); cloudSave(true); }
   else if (S.setup) { advance(S, gNow()); save(); render(true); }
 });
-if (VERSION === 'dev') window.__xyx = { get S() { return S; }, get ui() { return ui; }, staffNeed, save, offCost, offRent, wkHourly, drvHourly, ktSync, processPend, recvDeliv, ktAi, get KT() { return KT; }, grpTick, drvOn, drvsOf, drvTarget, minW, drvDaily, drvF, sellNPC, ensureL, ctMag, notifPlan, mkOthers, mkFlush, MK, MKP, asleep, firmById, NET, sessClaim, netSet, onUser, planTimes, estRoute, loadMin, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = ui.ktUnsub = ui.prUnsub = null; listenBz(); listenAuc(); listenKt(); listenPr(); }, drvPool, jobsHourly, drvAutoAssign, get PR() { return PR; }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
+if (VERSION === 'dev') window.__xyx = { get S() { return S; }, get ui() { return ui; }, staffNeed, save, offCost, offRent, wkHourly, drvHourly, ktSync, processPend, recvDeliv, ktAi, get KT() { return KT; }, grpTick, drvOn, drvsOf, drvTarget, minW, drvDaily, drvF, sellNPC, ensureL, ctMag, notifPlan, mkOthers, mkFlush, MK, MKP, asleep, firmById, NET, sessClaim, netSet, onUser, planTimes, estRoute, loadMin, get ADM() { return ADM; }, FBMY, openAdmin, listenMyFb, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = ui.ktUnsub = ui.prUnsub = null; listenBz(); listenAuc(); listenKt(); listenPr(); }, drvPool, jobsHourly, drvAutoAssign, get PR() { return PR; }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
 registerCustom(null);
 if (FB) { au.mode = 'wait'; renderAuth(); firebase.auth().onAuthStateChanged(onUser); listenPlaces(); listenBld(); listenOrders(); listenOffers(); listenTime(); listenAuc(); listenBz(); listenKt(); listenPr(); }
 else renderAuth();
