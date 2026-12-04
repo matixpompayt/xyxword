@@ -4289,8 +4289,10 @@ function imSheet() {
       else { const ts = imTerms(md, I.cc).sort((a, b) => gcL(tp, a) - gcL(tp, b)); to = I.m === md && I.to && ts.some(t => t.id === I.to) ? I.to : ts[0] ? ts[0].id : null; Q = to ? imQuote(sel, md, to, I.q, g) : { ok: 0, why: `brak: ${IMM[md].tn}` }; }
       return { md, to, Q }; });
     if (!I.m || !opts.find(x => x.md === I.m && x.Q.ok)) { const c = opts.filter(x => x.Q.ok).sort((a, b) => a.Q.tot - b.Q.tot)[0]; if (c) { I.m = c.md; I.to = c.to; } }
+    const A = LOC[sel.lid], own = A.ld === tp.ld, okm = gcL(A, tp) * 1.25, hasMag = imMags(I.cc).length > 0;
     h += `<h2>Transport</h2><div class="imM">${opts.map(x => `<button class="${I.m === x.md ? 'on' : ''}" data-a="imM" data-v="${x.md}" ${x.Q.ok ? '' : 'disabled'}><span>${IMM[x.md].ic}</span><b>${IMM[x.md].n}</b>
-      <small>${x.Q.ok ? `${durTxt(x.Q.t)} · ${mH(x.Q.fr)}` : esc(x.Q.why)}</small></button>`).join('')}</div>`;
+      <small>${x.Q.ok ? `${durTxt(x.Q.t)} · ${mH(x.Q.fr)}` : esc(x.Q.why)}</small></button>`).join('')}
+      <button class="imOwn" data-a="imOwn" ${own && hasMag ? '' : 'disabled'}><span>🚚</span><b>Własny transport</b><small>${own ? hasMag ? `Twoja ciężarówka jedzie po towar · ~${kmTxt(okm)} w jedną stronę, ok. ${durTxt(okm / 70 * HOUR)} jazdy · bez cła w UE, płacisz paliwo i kierowcę` : 'najpierw postaw magazyn w tym kraju' : 'inny kontynent — tylko statek albo samolot'}</small></button></div>`;
     const cur1 = opts.find(x => x.md === I.m && x.Q.ok);
     if (cur1) {
       if (I.m === 'road') { const mg = imMags(I.cc); if (!I.mid || !mg.some(y => y.st.id === I.mid)) { const x = mg.find(y => y.lid === cur1.to) || mg[0]; I.mid = x.st.id; I.to = x.lid; }
@@ -4362,7 +4364,8 @@ function dpInSrc(g, drop) { // przywóz: Twoje składy z tym towarem (dla grupy 
     .map(x => ({ ...x, g, q: (x.gs.find(y => y[0] === g) || [g, 0])[1], d: dk(x), own: 1 })).sort((a, b) => a.d - b.d);
   const imps = (S.imp || []).filter(x => x.st === 'term' && x.left > 1e-6 && x.g === g && LOC[x.to] && LOC[x.to].ld === ld).map(x => { const l = LOC[x.to];
     return { k: 'imp', lid: x.to, id: x.id, la: l.la, lo: l.lo, g, have: x.left, q: x.left, n: `Terminal ${l.n} (${IMM[x.m].n.toLowerCase()})`, n2: `${IMM[x.m].ic} Terminal: ${l.n}`, ic: IMM[x.m].ic, own: 1, imp: 1, d: dk({ la: l.la, lo: l.lo }) }; });
-  return [...imps, ...own, ...dpSellers(g).filter(x => LOC[x.lid].ld === ld).map(x => ({ ...x, d: dk(x) }))];
+  const sl = dpSellers(g).filter(x => LOC[x.lid].ld === ld).map(x => ({ ...x, d: dk(x) }));
+  return [...imps, ...own, ...sl, ...contSellers(g, { ...LOC[drop.lid], la: drop.la, lo: drop.lo }, sl).map(x => ({ ...x, d: dk(x) }))];
 }
 function dpVehs(pick) { // wolne pojazdy: ten sam ląd (statki — w porcie tej miejscowości), najbliższe najpierw
   if (pick.k === 'veh') { const u = uFind(pick.vid, pick.ship); return u ? [[u, !!pick.ship]] : []; }
@@ -4380,6 +4383,15 @@ function dpU() {
   return x || null;
 }
 const adjSp = (sp, ship) => ship && sp && sp.k !== 'veh' ? { ...sp, la: LOC[sp.lid].la, lo: LOC[sp.lid].lo } : sp;
+function contSellers(g, ref, skip) { // dalej na tym samym kontynencie: firmy w dużych miastach — jedzie Twój pojazd
+  const ld = ref.ld, near = new Set((skip || []).map(x => x.id)), res = [], per = {}, w = G[g].w;
+  for (const l of imSrcC()) { if (l.ld !== ld || imBan(l.cc, LOC[ref.id] ? LOC[ref.id].cc : '')) continue; let best = null, bp = Infinity;
+    for (const f of firmsOf(l.id)) if (f.k !== 'hurtw' && f.gs.includes(g) && !near.has(f.id)) { const p = fPrice(S, f, g) * 1.15; if (p < bp) { bp = p; best = f; } }
+    if (best) { const d = gcL(ref, l) * 1.25; res.push({ k: 'f', lid: l.id, id: best.id, la: best.la, lo: best.lo, g, pr: bp, n: best.n, n2: `${best.n} (${l.n})`, ic: '🚚', far: 1, d, e: bp + .1 * w * d }); } }
+  res.sort((a, b) => a.e - b.e); const out = [];
+  for (const x of res) { const c = LOC[x.lid].cc; if ((per[c] || 0) >= 2) continue; per[c] = (per[c] || 0) + 1; out.push(x); if (out.length >= 8) break; }
+  return out;
+}
 function dpSellers(g) { // kto sprzedaje: oferty graczy i firmy w okolicy Twoich miejscowości (najtaniej najpierw)
   const me = USER && USER.uid, towns = new Set(), res = [], base = Object.keys(S.L).length ? Object.keys(S.L) : [S.hl];
   for (const lid of base) for (const t of townsNear(lid, false, 14)) towns.add(t);
@@ -4477,13 +4489,14 @@ function vDispatch() {
     body += `<div class="chips">${need.length ? `<button class="${dep === 'need' ? 'on' : ''}" data-a="dpDep" data-v="need">Dla Twoich zakładów</button>` : ''}${DEP.filter(x => GK.some(g => GDEP(g) === x.id)).map(x => `<button class="${dep === x.id ? 'on' : ''}" data-a="dpDep" data-v="${x.id}">${x.i} ${x.n}</button>`).join('')}</div>`;
     body += `<div class="tiles">${gs.map((g, i) => `<button class="tile ${g === d.g ? 'on' : ''}" data-a="dpG" data-g="${g}" style="--i:${Math.min(i, 14)}"><span class="ti">${gIc(g)}</span><b>${G[g].n}</b><small>${G[g].u}</small><span class="tq">${mL(lBase(S, S.hl, g), S.hl)}</span></button>`).join('')}</div>`;
   } else if (d.m === 'buy' && d.st === 1) { // --- zakupy: od kogo ---
-    const sl = ui.dpPts = dpSellers(d.g), prs = sl.map(x => x.pr), mn = Math.min(...prs), mx = Math.max(...prs);
-    body += `<div class="dph">Od kogo: ${G[d.g].n.toLowerCase()}</div><div class="dpsub">Firmy i gracze w okolicy Twoich miejscowości, najtaniej na górze. Zielone na mapie = taniej.</div>`;
-    body += sl.map((x, i) => { const v = mx > mn ? 1 - (x.pr - mn) / (mx - mn) : .5, dn = Math.min(...Object.keys(S.L).map(l => km(l, x.lid)), 9e9);
+    const near = dpSellers(d.g), gr0 = d.grp && (S.vg || []).find(x => x.id === d.grp.id), v0 = gr0 && S.veh.find(u => gr0.vs.includes(u.id)), ref = LOC[v0 ? v0.home : Object.keys(S.L)[0] || S.hl] || LOC[S.hl], sl = ui.dpPts = [...near, ...contSellers(d.g, ref, near)], prs = sl.map(x => x.pr), mn = Math.min(...prs), mx = Math.max(...prs), iFar = sl.findIndex(x => x.far);
+    body += `<div class="dph">Od kogo: ${G[d.g].n.toLowerCase()}</div><div class="dpsub">Firmy i gracze w okolicy Twoich miejscowości, najtaniej na górze. Niżej — dalej na kontynencie: Twój pojazd jedzie tam po towar.</div>`;
+    body += sl.map((x, i) => { const v = mx > mn ? 1 - (x.pr - mn) / (mx - mn) : .5, dn = Math.min(...Object.keys(S.L).map(l => km(l, x.lid)), 9e9), hd = i === iFar ? `<div class="lblrow" style="margin-top:8px"><label class="f">Dalej na kontynencie — Twój pojazd jedzie po towar</label></div>` : '';
       x.sub = `${esc(LOC[x.lid].n)}${dn < 9e9 ? ` · ${kmTxt(dn)} od Ciebie` : ''}${x.have ? ` · ma ${uq(x.have, d.g)}` : ''}`;
       pts.push({ la: x.la, lo: x.lo, c: x.pl ? pinC.pl : priceCol(v), t: x.n, i, on: d.pick && sameSp(d.pick, x) ? 1 : 0 });
-      return dpRow(x, i, d.pick && sameSp(d.pick, x), `<b class="${v > .66 ? 'ok' : ''}">${mL(x.pr, x.lid)}</b><small>za ${G[d.g].u}</small>`); }).join('')
-      || `<div class="card mut">W okolicy nikt tego nie sprzedaje. Wybierz inny towar.</div>`;
+      return hd + dpRow(x, i, d.pick && sameSp(d.pick, x), `<b class="${v > .66 ? 'ok' : ''}">${mL(x.pr, x.lid)}</b><small>za ${G[d.g].u}</small>`); }).join('')
+      || `<div class="card mut">Na tym kontynencie nikt tego nie sprzedaje. Sprowadź z zagranicy.</div>`;
+    body += `<button class="btn imBtn" data-a="imOpen" data-g="${d.g}">🌍 Sprowadź z zagranicy — statek, pociąg, samolot, TIR</button>`;
   } else if (d.m === 'in' && d.st === 0) { // --- przywóz: dokąd ---
     const tg = ui.dpPts = dpTargets();
     body += `<div class="dph">Do którego magazynu?</div><div class="dpsub">Przywóz jest do magazynu. Zakład na tej samej działce bierze z niego od razu; zakład na innej działce — wózkiem, z czasem przejazdu.</div>`;
@@ -4498,13 +4511,13 @@ function vDispatch() {
     body += `<div class="chips">${need.length ? `<button class="${dep === 'need' ? 'on' : ''}" data-a="dpDep" data-v="need">Potrzebne w zakładach</button>` : ''}${DEP.filter(x => GK.some(g => GDEP(g) === x.id)).map(x => `<button class="${dep === x.id ? 'on' : ''}" data-a="dpDep" data-v="${x.id}">${x.i} ${x.n}</button>`).join('')}</div>`;
     body += `<div class="tiles">${gs.map((g, i) => { const q = own(g); return `<button class="tile ${g === d.g ? 'on' : ''}" data-a="dpG" data-g="${g}" style="--i:${Math.min(i, 14)}"><span class="ti">${gIc(g)}</span><b>${G[g].n}</b><small>${q > 1e-3 ? `masz ${uq(q, g)}` : 'kupisz u firmy'}</small><span class="tq">${mL(lBase(S, d.drop.lid, g), d.drop.lid)}</span></button>`; }).join('')}</div>`;
   } else if (d.m === 'in' && d.st === 2) { // --- przywóz: skąd ---
-    const src = ui.dpPts = dpInSrc(d.g, d.drop), nOwn = src.filter(x => x.own).length, sl = src.filter(x => !x.own), prs = sl.map(x => x.pr), mn = Math.min(...prs), mx = Math.max(...prs);
+    const src = ui.dpPts = dpInSrc(d.g, d.drop), nOwn = src.filter(x => x.own).length, sl = src.filter(x => !x.own), prs = sl.map(x => x.pr), mn = Math.min(...prs), mx = Math.max(...prs), iFar = src.findIndex(x => x.far), nNear = src.filter(x => !x.own && !x.far).length;
     fixPt(d.drop, stripN(d.drop));
     body += `<div class="dph">Skąd: ${G[d.g].n.toLowerCase()}?</div><div class="dpsub">Do: ${esc(stripN(d.drop))}. Twoje składy — najbliższe na górze; sprzedawcy — najtańsi na górze.</div>`;
     body += src.map((x, i) => { const on = d.pick && sameSp(d.pick, x);
       if (x.own) { x.sub = `${esc(LOC[x.lid].n)} · ${kmTxt(x.d)}${x.q > 1e-3 ? ` · jest ${uq(x.q, d.g)}` : ' · wytwarza (teraz pusto)'}`; pts.push({ la: x.la, lo: x.lo, c: pinC.me, t: x.n, i, on: on ? 1 : 0 }); }
       else { const v = mx > mn ? 1 - (x.pr - mn) / (mx - mn) : .5; x.v = v; x.sub = `${esc(LOC[x.lid].n)} · ${kmTxt(x.d)}${x.have ? ` · ma ${uq(x.have, d.g)}` : ''}`; pts.push({ la: x.la, lo: x.lo, c: x.pl ? pinC.pl : priceCol(v), t: x.n, i, on: on ? 1 : 0 }); }
-      return `${i === 0 && nOwn ? '<div class="lblrow"><label class="f">Twoje składy i importy</label></div>' : ''}${i === nOwn && sl.length ? `<div class="lblrow" style="margin-top:8px"><label class="f">Kup od (${sl.length})</label></div>` : ''}`
+      return `${i === 0 && nOwn ? '<div class="lblrow"><label class="f">Twoje składy i importy</label></div>' : ''}${i === nOwn && nNear ? `<div class="lblrow" style="margin-top:8px"><label class="f">Kup w okolicy (${nNear})</label></div>` : ''}${i === iFar ? `<div class="lblrow" style="margin-top:8px"><label class="f">Dalej na kontynencie — Twój pojazd jedzie po towar (${src.length - iFar})</label></div>` : ''}`
         + dpRow(x, i, on, x.own ? `<small>${x.imp ? 'Twój import' : 'Twój skład'}</small>` : `<b class="${x.v > .66 ? 'ok' : ''}">${mL(x.pr, x.lid)}</b><small>za ${G[d.g].u}</small>`); }).join('')
       || `<div class="card mut">Nie masz tego towaru na tym lądzie i nikt w okolicy go nie sprzedaje. Wybierz inny towar.</div>`;
     if (d.pick && !dpU()) body += `<div class="warn">Brak wolnego pojazdu na tym lądzie.</div>`;
@@ -5185,6 +5198,12 @@ function act(a, d) {
     case 'imM': if (ui.im) { ui.im.m = d.v; ui.im.to = null; imSheet(); } return;
     case 'imQk': if (ui.im) { ui.im.q = fl(+d.v); imSheet(); } return;
     case 'imBuy': imBuy(); return;
+    case 'imOwn': { const I = ui.im, g = I && I.g, o = I && I.o && imOffers(g, I.cc).find(x => x.lid === I.o.lid && x.f.id === I.o.fid); if (!o) return; // ten sam kontynent: kurs własnym pojazdem (przywóz do magazynu)
+      const tp = LOC[I.tl] || LOC[S.hl], mg = imMags(I.cc).sort((a, b) => gcL(tp, LOC[a.lid]) - gcL(tp, LOC[b.lid])), m0 = mg.find(y => y.lid === I.tl) || mg[0]; if (!m0) { toast('Najpierw postaw magazyn'); return; }
+      const [la, lo] = stPos(m0.lid, m0.st), grp = ui.dp && ui.dp.grp;
+      ui.dp = { m: 'in', st: 3, dir: 1, rt: !!grp, grp, g, drop: { k: 'st', lid: m0.lid, id: m0.st.id, la, lo, n: m0.st.n, n2: `${m0.st.n} (${LOC[m0.lid].n})` },
+        pick: { k: 'f', lid: o.lid, id: o.f.id, la: o.f.la, lo: o.f.lo, g, pr: o.pu, n: o.f.n, n2: `${o.f.n} (${LOC[o.lid].n})`, ic: '🏪' } };
+      ui.im = null; $('modal').hidden = true; ui.tab = 'logistyka'; ui.dpTop = true; render(true); return; }
     case 'ui2': { UI2 = d.v === '0' ? false : d.v === '1' ? true : !UI2; try { localStorage.setItem('xyx_ui2', UI2 ? '1' : '0'); } catch (e) {} applyUI2(UI2); ui.tab = UI2 ? 'pulpit' : 'firma';
       $('modal').hidden = true; $('view').scrollTop = 0; render(true); toast(UI2 ? 'Nowy interfejs (beta) włączony — wrócisz w Więcej albo w Ustawieniach' : 'Przywrócono stary interfejs'); return; }
     case 'ui2Sch': SCH = d.v; try { localStorage.setItem('xyx_sch', SCH); } catch (e) {} applyUI2(true); render(true); settings(); return;

@@ -1258,3 +1258,6 @@ body.v2 .clock{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .imBar b{display:block}.imBar small{display:block;color:var(--mut);font-size:12px}
 .imC .wkBar{height:6px;border-radius:3px;background:var(--surf2);overflow:hidden}.imC .wkBar i{display:block;height:100%;background:var(--sec)}
 .v2Q button:last-child:nth-child(odd){grid-column:1/-1}
+.imOwn{grid-column:1/-1;display:grid;grid-template-columns:auto 1fr;column-gap:8px;align-items:center;text-align:left;background:var(--ok-soft);border:1px solid var(--ok);border-radius:12px;padding:9px 10px;color:var(--ink)}
+.imOwn span{grid-row:1/3;font-size:22px}.imOwn b{font-size:13.5px;color:var(--ok)}.imOwn small{font-size:11.5px;color:var(--mut)}
+.imOwn:disabled{opacity:.45;background:var(--surf);border-color:var(--line)}.imOwn:disabled b{color:var(--mut)}
