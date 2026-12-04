@@ -1091,3 +1091,7 @@ body.brw .toast{top:calc(var(--safe-t) + 118px)}
 .ltag.fbSt.wip{background:var(--sec-soft);color:var(--sec)}
 .ltag.fbSt.done{background:var(--ok-soft);color:var(--ok)}
 .ltag.fbSt.no{background:var(--bad-soft);color:var(--bad)}
+.grpK{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}
+.grpK .mut{flex-basis:100%;margin-bottom:-2px}
+.grpK .btn{flex:1;min-width:0;white-space:nowrap;padding:0 8px}
+.fab .btn{padding:0 6px;white-space:nowrap}
