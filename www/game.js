@@ -846,7 +846,10 @@ const canOp = lid => hasLic(lid) && hasOff(lid); // licencja + biuro
 const opWhy = lid => !hasLic(lid) ? `Potrzebna licencja: ${cName(LOC[lid].cc)}` : !hasOff(lid) ? `Potrzebne biuro w państwie: ${cName(LOC[lid].cc)}` : '';
 const offF = lid => { const l = LOC[lid]; return l.t === 'w' ? .6 : clamp(.8 + Math.log10(Math.max(l.pop || 1e4, 1e4) / 1e5) * .4, .8, 1.8); }; // wieś taniej, wielkie miasto drożej
 const offCost = lid => Math.round(licCost(LOC[lid].cc) * .04 * offF(lid) / 100) * 100;
-const offRent = lid => Math.round(licCost(LOC[lid].cc) * .002 * offF(lid) / 10) * 10; // na dobę: czynsz + 3 osoby w biurze
+const OFF_N = 3; // osoby w biurze, 1 zmiana 8 h
+const offPart = lid => { const l = LOC[lid], cc = l.cc, h = l.t === 'w' ? 4 : clamp(4 + Math.log10(Math.max(l.pop || 1e4, 1e4) / 1e4) * 8, 4, 30); // czynsz = tyle godzin płacy minimalnej na dobę (wieś ~4, metropolia ~25)
+  return { rent: minW(cc) * h, staff: OFF_N * wkExp(cc) * 8 }; };
+const offRent = lid => { const p = offPart(lid); return Math.round((p.rent + p.staff) * 100) / 100; }; // na dobę: czynsz lokalu + 3 osoby w biurze (realne stawki kraju)
 function resF(s, lid, g) { // państwo × region × wydarzenia na kontynencie
   const l = LOC[lid]; let f = (cRes(l.cc)[g] || 1) * (rRes(l.rg)[g] || 1);
   for (const e of s.ev) if (e.c === l.c && e.g === g) f *= e.f;
@@ -3792,15 +3795,16 @@ function drawLM() {
   try { map.getSource('xy-rad').setData({ type: 'FeatureCollection', features: pl ? [circleGeo(pl.la, pl.lo, townR(pl))] : [] }); } catch (e) {}
 }
 
+const offTxt = lid => { const p = offPart(lid); return `czynsz ${mL(p.rent, lid)} + ${OFF_N} osoby w biurze ${mL(p.staff, lid)} = <b>${mL(p.rent + p.staff, lid)}/dobę</b>`; };
 function offBox(lid) { // biuro w państwie: brak → otwórz tutaj; jest gdzie indziej → informacja i przeniesienie
   const l = LOC[lid], o = offOf(l.cc), c = offCost(lid), r = offRent(lid);
   if (o && o.hq) return '';
-  if (o && o.lid === lid) return `<div class="lic ok"><div class="grow"><b>🏢 Twoje biuro: ${flag(l.cc)} ${cName(l.cc)}</b><div class="mut small">Działa tutaj. Czynsz ${mL(r, lid)}/dobę. Dzięki niemu kupujesz działki i budujesz w całym państwie.</div></div></div>`;
+  if (o && o.lid === lid) return `<div class="lic ok"><div class="grow"><b>🏢 Twoje biuro: ${flag(l.cc)} ${cName(l.cc)}</b><div class="mut small">Działa tutaj. Koszt stały: ${offTxt(lid)}. Dzięki niemu kupujesz działki i budujesz w całym państwie.</div></div></div>`;
   if (o) return `<div class="lic ok"><div class="grow"><b>🏢 Biuro w państwie: ${esc(LOC[o.lid] ? LOC[o.lid].n : '?')}</b><div class="mut small">Możesz tu kupować działki i budować. Przeniesienie biura tutaj: ${mL(c, lid)}, czynsz ${mL(r, lid)}/dobę.</div></div>
     <button class="btn s" data-a="offOpen" data-l="${lid}" ${!canL(lid, c) ? 'disabled' : ''}>Przenieś tutaj</button></div>`;
   return `<div class="lic"><div class="grow"><b>Brak biura: ${flag(l.cc)} ${cName(l.cc)}</b><div class="mut small">Masz licencję, ale żeby kupić działkę i budować, musisz otworzyć biuro w tym państwie — w dowolnej miejscowości (na wsi taniej, w dużym mieście drożej). Jedno biuro wystarczy na całe państwo.</div></div>
     <button class="btn p" data-a="offOpen" data-l="${lid}" ${!canL(lid, c) ? 'disabled' : ''}>🏢 Otwórz biuro tutaj — ${mL(c, lid)}</button>
-    <div class="mut small" style="flex-basis:100%">Czynsz i 3 osoby w biurze: ${mL(r, lid)}/dobę.${!canL(lid, c) ? ` Masz ${fmtC(wal(S, curOf(lid)), curOf(lid))} — wymień w kantorze (Rynek).` : ''}</div></div>`;
+    <div class="mut small" style="flex-basis:100%">Koszt stały: ${offTxt(lid)}.${!canL(lid, c) ? ` Masz ${fmtC(wal(S, curOf(lid)), curOf(lid))} — wymień w kantorze (Rynek).` : ''}</div></div>`;
 }
 function ctryList(cid) { // państwa kontynentu: Twoje licencje najpierw, potem wg liczby miejscowości
   const m = {}; for (const l of BYC[cid]) if (l.cc) m[l.cc] = (m[l.cc] || 0) + 1;
