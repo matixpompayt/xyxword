@@ -5431,6 +5431,7 @@ function act(a, d) {
     case 'dlBrowser': openUrl(ui.update.url); return;
     case 'reload': location.reload(); return;
     case 'netRetry': netSet(); if (!S && USER) { SAVE_KEY = ''; onUser(USER); } return;
+    case 'auRetry': if (USER) { SAVE_KEY = ''; AUP.n = 0; const u = USER; (DB ? DB.disableNetwork().then(() => DB.enableNetwork()).catch(() => {}) : Promise.resolve()).then(() => { if (USER === u && !S) onUser(u); }); } else location.reload(); return;
     case 'netHere': NET.kick = false; netView(); if (USER) { SAVE_KEY = ''; onUser(USER); } return;
   }
   save(); render(true);
@@ -5596,9 +5597,11 @@ if (FBC && window.firebase) {
   try {
     FB = firebase.initializeApp(FBC);
     DB = firebase.firestore();
-    try { DB.settings({ experimentalAutoDetectLongPolling: true, merge: true }); } catch (e) {}
+    const nat = !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform());
+    try { DB.settings(nat ? { experimentalForceLongPolling: true, merge: true } : { experimentalAutoDetectLongPolling: true, merge: true }); } catch (e) {} // w aplikacji (WebView) strumień potrafi wisieć — długie odpytywanie jest pewniejsze
   } catch (e) { FB = null; }
 }
+const AUP = { t0: Date.now(), d0: 0, ph: 'auth', tA: 0, tD: 0, n: 0, run: 0 }; // czas startu: logowanie i pobranie zapisu (widać na ekranie łączenia)
 const au = { mode: 'login', email: '', pass: '', pass2: '', busy: false, err: '', info: '', show: false };
 const AUTH_ERR = {
   'auth/invalid-email': 'Nieprawidłowy adres e-mail.', 'auth/missing-password': 'Wpisz hasło.',
@@ -5634,10 +5637,16 @@ function renderAuth() {
   const el = $('auth');
   if (S || ADM.on) { el.hidden = true; return; }
   el.hidden = false;
-  if (au.mode === 'wait') {
-    el.innerHTML = `<div class="au-in"><div class="au-logo">${LOGO}</div><h1>XyxWord</h1><div class="spin"></div><p class="mut" style="text-align:center">Łączenie z kontem…</p></div>`;
+  if (au.mode === 'wait') { // etapy: logowanie → zapis z chmury (→ ponawianie); po 8 s podpowiedź i przycisk
+    const now = Date.now(), sec = Math.floor((now - (AUP.ph === 'auth' ? AUP.t0 : AUP.d0)) / 1000), slow = sec >= 8;
+    const txt = AUP.ph === 'auth' ? 'Logowanie…' : AUP.ph === 'retry' ? `Serwer nie odpowiada — łączę ponownie (${AUP.n})…` : 'Pobieram Twoją firmę z chmury…';
+    const html = `<div class="au-in"><div class="au-logo">${LOGO}</div><h1>XyxWord</h1><div class="spin"></div><p class="mut" style="text-align:center">${txt}${sec >= 3 ? ` <span class="small">${sec} s</span>` : ''}</p>
+      ${slow ? `<p class="mut small" style="text-align:center;margin-top:6px">Trwa dłużej niż zwykle — sprawdź internet (Wi-Fi / dane).</p><button class="btn au-go" data-a="auRetry">Spróbuj ponownie</button>` : ''}
+      <p class="mut small" style="text-align:center;opacity:.6;margin-top:14px">logowanie ${AUP.tA ? (AUP.tA / 1e3).toFixed(1) + ' s' : '…'} · chmura ${AUP.tD ? (AUP.tD / 1e3).toFixed(1) + ' s' : AUP.ph === 'auth' ? '—' : '…'}${AUP.n ? ` · ponowień ${AUP.n}` : ''}</p></div>`;
+    if (el.dataset.h !== html) { el.innerHTML = html; el.dataset.h = html; }
     return;
   }
+  el.dataset.h = '';
   const reg = au.mode === 'register', rst = au.mode === 'reset';
   el.innerHTML = `<div class="au-in">
     <div class="au-logo">${LOGO}</div><h1>XyxWord</h1>
@@ -5711,22 +5720,31 @@ async function auGoogle() {
 }
 async function onUser(user) {
   USER = user;
-  if (!user) { if (!S) { au.mode = au.mode === 'wait' ? 'login' : au.mode; renderAuth(); } return; }
+  if (!AUP.tA) AUP.tA = Date.now() - AUP.t0;
+  if (!user) { bootListen(); if (!S) { au.mode = au.mode === 'wait' ? 'login' : au.mode; renderAuth(); } return; }
   if (S && SAVE_KEY === SAVE + '_' + user.uid) return;
-  if (user.email === ADMIN_EMAIL) { S = null; $('wiz').hidden = true; openAdmin(); return; }
+  if (user.email === ADMIN_EMAIL) { S = null; $('wiz').hidden = true; bootListen(); openAdmin(); return; }
   setTimeout(() => { listenDeliv(); listenPay(); listenMyFb(); }, 1500);
+  const run = ++AUP.run; if (!AUP.tA) AUP.tA = Date.now() - AUP.t0; AUP.ph = 'doc'; AUP.d0 = Date.now(); AUP.tD = 0; AUP.n = 0;
   au.mode = 'wait'; renderAuth();
   SAVE_KEY = SAVE + '_' + user.uid;
   let local = load(), cloud = null;
-  try { const d = await DB.collection('users').doc(user.uid).get({ source: 'server' }); if (d.exists && d.data().save) cloud = parseSave(d.data().save); NET.fb = true; }
-  catch (e) { if (VERSION !== 'dev') { NET.fb = false; netView(); clearTimeout(NET.rt); NET.rt = setTimeout(() => { if (USER === user && !S) { SAVE_KEY = ''; onUser(user); } }, 6000); return; } } // bez serwera nie startujemy (zapis z chmury jest najważniejszy)
+  try {
+    const get1 = () => Promise.race([DB.collection('users').doc(user.uid).get({ source: 'server' }), new Promise((_, no) => setTimeout(() => no({ code: 'timeout' }), 10000))]);
+    let d = null;
+    for (let i = 0; ; i++) { try { d = await get1(); break; } catch (e) { // 10 s bez odpowiedzi: zerwij i nawiąż połączenie od nowa (do 3 razy)
+      if (e.code !== 'timeout' || i >= 2 || run !== AUP.run) throw e; AUP.n = i + 1; AUP.ph = 'retry'; renderAuth();
+      try { await DB.disableNetwork(); await DB.enableNetwork(); } catch (x) {} } }
+    if (run !== AUP.run) return; AUP.tD = Date.now() - AUP.d0; AUP.ph = 'doc';
+    if (d.exists && d.data().save) cloud = parseSave(d.data().save); NET.fb = true; }
+  catch (e) { if (run !== AUP.run) return; if (VERSION !== 'dev') { NET.fb = false; netView(); clearTimeout(NET.rt); NET.rt = setTimeout(() => { if (USER === user && !S) { SAVE_KEY = ''; onUser(user); } }, 6000); return; } } // bez serwera nie startujemy (zapis z chmury jest najważniejszy)
   let s = [local, cloud].filter(Boolean).sort((a, b) => (b.last || 0) - (a.last || 0))[0] || null;
   if (!s) { // nowe konto: przenieś grę gościa z tego urządzenia, jeśli jest
     const guest = guestSave();
     if (guest) { s = guest; try { localStorage.removeItem(SAVE); localStorage.removeItem('xyx_guest'); } catch (e) {} setTimeout(() => toast('Twoja dotychczasowa gra została przeniesiona na konto'), 600); }
   }
   au.justReg = false; au.pass = au.pass2 = '';
-  startGame(s || newState());
+  startGame(s || newState()); setTimeout(bootListen, 400);
   cloudSave(true); sessClaim(user); setTimeout(() => { notifInit(); notifClear(); }, 2500);
   toast(`Zalogowano: ${user.email}`);
 }
@@ -6270,9 +6288,12 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { save(); cloudSave(true); }
   else if (S.setup) { advance(S, gNow()); save(); render(true); }
 });
-if (VERSION === 'dev') window.__xyx = { get S() { return S; }, get ui() { return ui; }, staffNeed, save, offCost, offRent, wkHourly, drvHourly, ktSync, processPend, recvDeliv, ktAi, get KT() { return KT; }, grpTick, drvOn, drvsOf, drvTarget, minW, drvDaily, drvF, sellNPC, ensureL, ctMag, notifPlan, mkOthers, mkFlush, MK, MKP, asleep, firmById, NET, sessClaim, netSet, onUser, planTimes, estRoute, loadMin, get ADM() { return ADM; }, FBMY, openAdmin, listenMyFb, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = ui.ktUnsub = ui.prUnsub = null; listenBz(); listenAuc(); listenKt(); listenPr(); }, drvPool, jobsHourly, drvAutoAssign, get PR() { return PR; }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
+if (VERSION === 'dev') window.__xyx = { get S() { return S; }, onUser, AUP, get au() { return au; }, get ui() { return ui; }, staffNeed, save, offCost, offRent, wkHourly, drvHourly, ktSync, processPend, recvDeliv, ktAi, get KT() { return KT; }, grpTick, drvOn, drvsOf, drvTarget, minW, drvDaily, drvF, sellNPC, ensureL, ctMag, notifPlan, mkOthers, mkFlush, MK, MKP, asleep, firmById, NET, sessClaim, netSet, onUser, planTimes, estRoute, loadMin, get ADM() { return ADM; }, FBMY, openAdmin, listenMyFb, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = ui.ktUnsub = ui.prUnsub = null; listenBz(); listenAuc(); listenKt(); listenPr(); }, drvPool, jobsHourly, drvAutoAssign, get PR() { return PR; }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
 registerCustom(null);
-if (FB) { au.mode = 'wait'; renderAuth(); firebase.auth().onAuthStateChanged(onUser); listenPlaces(); listenBld(); listenOrders(); listenOffers(); listenTime(); listenAuc(); listenBz(); listenKt(); listenPr(); }
+let LISTEN = false; // ciężkie nasłuchy dopiero po wczytaniu firmy — żeby pobranie zapisu z chmury nie stało w kolejce
+function bootListen() { if (LISTEN || !FB) return; LISTEN = true; listenBld(); listenOrders(); listenOffers(); listenAuc(); listenBz(); listenKt(); listenPr(); }
+if (FB) { au.mode = 'wait'; renderAuth(); firebase.auth().onAuthStateChanged(onUser); listenPlaces(); listenTime(); setTimeout(bootListen, 20000);
+  setInterval(() => { if (!S && au.mode === 'wait' && !$('auth').hidden) renderAuth(); }, 1000); }
 else renderAuth();
 setInterval(loop, 1000);
 setInterval(() => { if (S && S.setup && TCFG.m !== 'local' && TCFG.k >= 5) animVeh(); }, 250); // przy szybkim czasie pojazdy płynniej
