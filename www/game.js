@@ -3544,7 +3544,7 @@ function lmapOn() { return (!S || S.mapMode !== 'svg') && !ui.noGL && !!window.m
 function ensureLM() {
   if (LM) return LM;
   const el = document.createElement('div'); el.className = 'lmapL';
-  const sty = S && MSTYLES[S.mapStyle] ? S.mapStyle : THEMES[theme()].map;
+  const sty = mapSt();
   let map;
   try {
     map = new maplibregl.Map({ container: el, style: styleUrl(sty), center: [14.55, 53.43], zoom: 9, pitch: 50, maxPitch: 70,
@@ -3738,7 +3738,7 @@ function plotSheet(lid, pid) {
 }
 function setupLayers() {
   const map = LM.map;
-  const sty = S && S.mapStyle ? S.mapStyle : LM.sty, lt = sty === 'liberty' || sty === 'bright' || sty === 'positron';
+  const sty = v2() ? mapSt() : S && S.mapStyle ? S.mapStyle : LM.sty, lt = sty === 'liberty' || sty === 'bright' || sty === 'positron';
   const TX = lt ? '#17202A' : '#eef0f3', HA = lt ? '#FFFFFF' : '#0a0c0f';
   if (sty === 'caros') applyCaros(map); else if (sty === 'szklo') applyCaros(map, CPS);
   // polskie nazwy na podkładzie, gdzie są dostępne
@@ -4620,6 +4620,97 @@ function vRanking() {
   return h;
 }
 
+// ===== NOWY INTERFEJS (beta): Pulpit + 5 zakładek, kolor sekcji, jasny/ciemny jak telefon =====
+const NAV2 = [
+  ['pulpit', 'Pulpit', '<path d="M3 3h8v10H3V3Zm10 0h8v6h-8V3ZM3 15h8v6H3v-6Zm10-4h8v10h-8V11Z"/>'],
+  ['budowa', 'Produkcja', '<path d="M2 21V10l5-3v3l5-3v3l5-3v4h5v10H2Zm4-3h3v-3H6v3Zm5 0h3v-3h-3v3Zm5 0h3v-3h-3v3Z"/>'],
+  ['logistyka', 'Transport', '<path d="M1 6h13v9H1V6Zm13 3h4l4 4v2h-8V9ZM5 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm13 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/>'],
+  ['magazyn', 'Handel', '<path d="M4 4h16l-1.6 8.2a2 2 0 0 1-2 1.6H8.2L7.6 16H19v2H5l1.7-8.6L5.3 6H4V4Zm5 16.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Zm10 0a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z"/>'],
+  ['wiecej', 'Więcej', '<path d="M5 10.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm7 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm7 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Z"/>'],
+];
+const SEC2 = { pulpit: 'd', budowa: 'p', logistyka: 't', magazyn: 'h', gielda: 'h', bazar: 'h', firma: 'm', ranking: 'm', wiecej: 'm' };
+const NAVT2 = t => ({ gielda: 'magazyn', bazar: 'magazyn', firma: 'wiecej', ranking: 'wiecej' })[t] || t;
+const v2 = () => document.body.classList.contains('v2');
+let UI2 = (() => { try { return localStorage.getItem('xyx_ui2') === '1'; } catch (e) { return false; } })();
+let SCH = (() => { try { return localStorage.getItem('xyx_sch') || 'auto'; } catch (e) { return 'auto'; } })();
+const MQD = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
+const schDark = () => SCH === 'dark' || (SCH === 'auto' && !!(MQD && MQD.matches));
+const mapSt = () => v2() ? (schDark() ? 'caros' : 'liberty') : S && MSTYLES[S.mapStyle] ? S.mapStyle : THEMES[theme()].map;
+const tabSnap = t => v2() ? (t === 'logistyka' && ui.dp ? 'half' : 'full') : TAB_SNAP[t] || 'half';
+function applyUI2(on) {
+  const b = document.body, nav = $('nav'); if (!nav) return; if (!ui.nav1) ui.nav1 = nav.innerHTML;
+  b.classList.toggle('v2', !!on);
+  nav.innerHTML = on ? `<i id="dockInd" class="dock-ind"></i>${NAV2.map(([t, n, ic]) => `<button data-tab="${t}"><svg viewBox="0 0 24 24">${ic}</svg><span>${n}</span></button>`).join('')}` : ui.nav1;
+  const mb = $('mapB'); if (mb) mb.hidden = !on;
+  const dk = schDark(), m = document.querySelector('meta[name=theme-color]');
+  if (on) { b.dataset.scheme = dk ? 'dark' : 'light'; if (m) m.content = dk ? '#141C24' : '#FFFFFF'; } else { delete b.dataset.scheme; delete b.dataset.sec; if (m) m.content = THEMES[theme()].tc; }
+  const sty = mapSt(); if (LM && LM.sty !== sty) { LM.ready = false; LM.sty = sty; LM.dpSig = null; try { LM.map.setStyle(styleUrl(sty)); } catch (e) {} }
+  ui.snapTab = null; ui.headH = null; ui.camT = null; ui.animTab = null; ui.snapU = {};
+  if (!on && (ui.tab === 'pulpit' || ui.tab === 'wiecej')) ui.tab = 'firma';
+}
+if (MQD && MQD.addEventListener) MQD.addEventListener('change', () => { if (v2() && SCH === 'auto') { applyUI2(true); render(true); } });
+function hSeg2() { // Handel: Rynek · Giełda · Internet
+  return `<div class="hSeg">${[['magazyn', 'Rynek', 'kantor, składy, ceny'], ['gielda', 'Giełda', 'gracze'], ['bazar', 'Internet', 'ogłoszenia, kontrakty, praca']].map(([t, n, d]) => `<button class="${ui.tab === t ? 'on' : ''}" data-tab="${t}"><b>${n}</b><small>${d}</small></button>`).join('')}</div>`;
+}
+function v2Todo() { // co wymaga uwagi — od najpilniejszego
+  const T = [], stop = [], wait = [], strike = [];
+  for (const lid in S.L) for (const b of S.L[lid].bld) { if (!B[b.t]) continue; if (b.strike) strike.push([lid, b]); else if (b.st && /^Stoi/.test(b.st)) stop.push([lid, b]); else if (b.st && b.st.startsWith('🚜')) wait.push([lid, b]); }
+  for (const c in S.w || {}) if (S.w[c] < -.5) T.push({ s: 'h', ic: '💸', t: `Ujemne saldo: ${fmtC(S.w[c], c)}`, d: 'Wymień walutę w kantorze albo weź kredyt — inaczej przyjdzie komornik', a: 'goKantor', b: 'Kantor' });
+  for (const [lid, b] of strike) T.push({ s: 'p', ic: '✊', t: `Strajk: ${B[b.t].n}`, d: `${LOC[lid].n} — załoga nie pracuje. Odpowiedz w kadry.xyx albo podnieś płacę`, go: 'kp:msg', b: 'Kadry' });
+  stop.slice(0, 3).forEach(([lid, b]) => T.push({ s: 'p', ic: '⛔', t: `${B[b.t].n} stoi`, d: `${LOC[lid].n} · ${b.st.replace(/^Stoi — /, '')}`, a: 'bGo', l: lid, b: 'Pokaż' }));
+  if (stop.length > 3) T.push({ s: 'p', ic: '⛔', t: `Stoi jeszcze ${stop.length - 3} ${pl(stop.length - 3, 'zakład', 'zakłady', 'zakładów')}`, d: 'Zobacz w Produkcji', tab: 'budowa', b: 'Produkcja' });
+  if (wait.length) T.push({ s: 'p', ic: '🚜', t: `${wait.length} ${pl(wait.length, 'zakład czeka', 'zakłady czekają', 'zakładów czeka')} na dowóz z innej działki`, d: 'Magazyn na tej samej działce co zakład = wsad od razu', a: 'bGo', l: wait[0][0], b: 'Pokaż' });
+  const nm = (S.msgs || []).filter(m => m.st === 'new').length;
+  if (nm) T.push({ s: 'd', ic: '✉️', t: `${nm} ${pl(nm, 'nowa wiadomość', 'nowe wiadomości', 'nowych wiadomości')} od pracowników`, d: 'Odpowiedz, żeby morale nie spadało', go: 'kp:msg', b: 'Odpowiedz' });
+  const nd = S.veh.filter(u => !drvsOf(S, u).length).length;
+  if (nd && !ui.noDrv) T.push({ s: 't', ic: '🧑‍✈️', t: `${nd} ${pl(nd, 'pojazd', 'pojazdy', 'pojazdów')} bez kierowcy`, d: 'Bez kierowcy pojazd nie wyjedzie — zatrudnij na praca.xyx', go: 'pr', b: 'Zatrudnij' });
+  const vw = allU().filter(([u]) => u.st === 'idle' && u.wait && /brak|pieniędzy|nie ma |za mało/i.test(u.wait));
+  if (vw.length) T.push({ s: 't', ic: '🚚', t: `${vw.length} ${pl(vw.length, 'pojazd czeka', 'pojazdy czekają', 'pojazdów czeka')}`, d: `${uName(vw[0][0], vw[0][1])}: ${vw[0][0].wait}`, tab: 'logistyka', b: 'Transport' });
+  for (const cc in S.lic || {}) if (!offOf(cc)) T.push({ s: 'p', ic: '🏢', t: `Brak biura: ${cName(cc)}`, d: 'Masz licencję, ale bez biura nie kupisz tam działki', tab: 'budowa', b: 'Budowa' });
+  if (fbUnread()) T.push({ s: 'd', ic: '📬', t: 'Odpowiedź na Twoje zgłoszenie', d: 'Twórca gry odpisał albo zmienił status', a: 'fbMine', b: 'Otwórz' });
+  if (!Object.values(S.L).some(L => L.bld.length)) T.push({ s: 'p', ic: '🏗️', t: 'Postaw pierwszy zakład', d: 'Kup działkę w Produkcji i zbuduj farmę albo kopalnię', tab: 'budowa', b: 'Zacznij' });
+  return T;
+}
+const v2At = r => r.a ? `data-a="${r.a}"${r.l ? ` data-l="${r.l}"` : ''}` : r.go ? `data-a="v2Go" data-v="${r.go}"` : `data-tab="${r.tab}"`;
+function vPulpit() {
+  const T = v2Todo(), F = finSum(S), R = F.r || {}, all = allU(), mv = all.filter(([u]) => u.st !== 'idle').length;
+  const bs = []; for (const lid in S.L) for (const b of S.L[lid].bld) if (B[b.t]) bs.push(b);
+  const bad = bs.filter(b => b.strike || (b.st && /^Stoi|^🚜/.test(b.st))).length, off = bs.filter(b => b.off).length;
+  const wt = all.filter(([u]) => u.st === 'idle' && u.r).length, fr = all.filter(([u]) => u.st === 'idle' && !u.r).length;
+  const wages = -((R.plac || 0) + (R.placz || 0) + (R.placa || 0)), hc = homeCur();
+  let h = `<div class="v2Do">${T.length ? T.map(r => `<button class="v2R" data-sec="${r.s}" ${v2At(r)}><span class="v2Ri">${r.ic}</span><span class="grow"><b>${esc(r.t)}</b><small>${esc(r.d)}</small></span><span class="v2Rb">${r.b}</span></button>`).join('')
+    : '<div class="v2Ok"><b>Wszystko działa</b><small>Zakłady pracują, pojazdy jeżdżą — nic nie czeka na Twoją decyzję.</small></div>'}</div>`;
+  h += `<h2>Twoja firma teraz</h2><div class="v2Secs">
+    <div class="v2S" data-sec="p" data-tab="budowa" role="button"><div class="v2Sh"><span>Produkcja</span><i>›</i></div><div class="v2Sm"><em>${bs.length}</em> ${pl(bs.length, 'zakład', 'zakłady', 'zakładów')}</div>
+      <div class="v2Ss">${bs.length ? `${bs.length - bad - off} pracuje${bad ? ` · <span class="neg">${bad} stoi</span>` : ''}${off ? ` · ${off} wyłączone` : ''} · płace ${mH(wages)}/h` : 'Kup działkę i postaw pierwszy zakład'}</div></div>
+    <div class="v2S" data-sec="t" data-tab="logistyka" role="button"><div class="v2Sh"><span>Transport</span><i>›</i></div><div class="v2Sm"><em>${all.length}</em> ${pl(all.length, 'pojazd', 'pojazdy', 'pojazdów')}</div>
+      <div class="v2Ss">${all.length ? `${mv} w trasie · ${fr} wolne${wt ? ` · ${wt} czeka` : ''}${(S.vg || []).length ? ` · ${(S.vg || []).length} ${pl((S.vg || []).length, 'grupa', 'grupy', 'grup')}` : ''}` : 'Kup dostawczak w zakładce Transport'}</div></div>
+    <div class="v2S" data-sec="h" data-tab="magazyn" role="button"><div class="v2Sh"><span>Handel</span><i>›</i></div><div class="v2Sm"><em class="${(R.sprz || 0) > 0 ? 'pos' : ''}">${mH(R.sprz || 0)}</em> sprzedaż na godzinę</div>
+      <div class="v2Ss">zakupy ${mH(-(R.zak || 0))}/h · kantor, giełda, kontrakty</div></div></div>`;
+  const ws = Object.keys(S.w).filter(c => c === hc || Math.abs(S.w[c]) >= .5).sort((a, b) => (b === hc) - (a === hc) || S.w[b] / rate(b) - S.w[a] / rate(a));
+  h += `<h2>Pieniądze</h2><div class="card v2M">
+    <div class="v2Mr"><span>Wartość firmy</span><b>${mH(worth())}</b></div>
+    <div class="v2Mr"><span>Wynik na godzinę</span><b class="${S.inc >= 0 ? 'pos' : 'neg'}">${S.inc >= 0 ? '+' : ''}${mH(S.inc)}/h</b></div>
+    <div class="v2W">${ws.map(c => `<span class="${S.w[c] < 0 ? 'neg' : ''}"><b>${Math.round(S.w[c]).toLocaleString('pl-PL')}</b> ${c}</span>`).join('')}</div>
+    <div class="btns"><button class="btn s" data-a="goKantor">💱 Kantor</button><button class="btn s" data-tab="firma">Finanse i kredyty</button></div></div>`;
+  h += `<h2>Szybkie akcje</h2><div class="v2Q">
+    <button data-sec="t" data-a="dpNew" data-v="send"><span>🚚</span><b>Wyślij towar</b><small>sprzedaj albo przewieź</small></button>
+    <button data-sec="t" data-a="dpNew" data-v="in"><span>📥</span><b>Przywóz</b><small>do Twojego magazynu</small></button>
+    <button data-sec="h" data-a="dpNew" data-v="buy"><span>🛒</span><b>Kup towar</b><small>od firmy w okolicy</small></button>
+    <button data-sec="p" data-tab="budowa"><span>🏗️</span><b>Buduj</b><small>działki i zakłady</small></button>
+    <button data-sec="t" data-a="v2Go" data-v="pr"><span>🧑‍✈️</span><b>Zatrudnij</b><small>kierowców na praca.xyx</small></button>
+    <button data-sec="d" data-a="v2Go" data-v="kp:all"><span>👥</span><b>Pracownicy</b><small>grafik, płace, morale</small></button></div>`;
+  return h;
+}
+function vWiecej() {
+  const it = [['🏢', 'Firma i finanse', 'Pieniądze, płace, kredyty, statystyki, licencje', 'data-tab="firma"'], ['🏆', 'Ranking', `Sezon ${S.season} — Twoje miejsce i nagrody`, 'data-tab="ranking"'],
+    ['🗺️', 'Mapa', 'Cały ekran mapy; pociągnij panel w górę, żeby wrócić', 'data-a="v2Map"'], ['🌐', 'Internet', 'Ogłoszenia, kontrakty, praca, kadry', 'data-tab="bazar"'],
+    ['⚙️', 'Ustawienia', 'Konto, powiadomienia, kolory, aktualizacje', 'data-a="settings"'], ['🐞', 'Zgłoś błąd', 'Opisz i dodaj zrzut ekranu', 'data-a="fbOpen" data-v="bug"'],
+    ['💡', 'Zaproponuj zmianę', 'Ulepszenie albo nowa funkcja', 'data-a="fbOpen" data-v="upg"'], ['↩️', 'Stary interfejs', 'Wróć do poprzedniego wyglądu', 'data-a="ui2" data-v="0"']];
+  return `<div class="v2L">${it.map(([ic, n, d, a]) => `<button class="v2Li" ${a}><span class="v2Ri">${ic}</span><span class="grow"><b>${n}</b><small>${d}</small></span><i>›</i></button>`).join('')}</div>
+    <div class="mut small" style="margin:14px 4px">Nowy interfejs to wersja testowa (beta). Co jest niejasne — napisz w „Zaproponuj zmianę”.</div>`;
+}
+
 // ===== POWŁOKA: mapa w tle, panel od dołu, dok, motywy, kamera =====
 const TABS = ['firma', 'budowa', 'magazyn', 'logistyka', 'gielda', 'bazar', 'ranking'];
 const THEMES = {
@@ -4641,7 +4732,7 @@ const SNAPS = ['peek', 'half', 'full'];
 const topH = () => { const t = $('top'); return t ? Math.round(t.getBoundingClientRect().bottom) : 100; };
 function snapPx(k) {
   const H = innerHeight, nav = $('nav'), dock = nav ? H - nav.getBoundingClientRect().top : 80, top = topH();
-  return k === 'peek' ? Math.round(dock + 88) : k === 'full' ? H - top - 8 : Math.round(clamp(H * .5, Math.min(320, H - top - 40), H - top - 60));
+  return k === 'peek' ? Math.round(dock + 88) : k === 'full' ? H - top - (v2() ? 0 : 8) : Math.round(clamp(H * .5, Math.min(320, H - top - 40), H - top - 60));
 }
 function mapPad() {
   const sh = parseFloat(document.documentElement.style.getPropertyValue('--sh')) || innerHeight * .5, top = topH();
@@ -4683,7 +4774,9 @@ function initSheet() {
 function headOf() {
   const t = ui.tab;
   if (t === 'logistyka' && ui.dp) return { t: ui.dp.m === 'send' ? 'Nowy kurs' : ui.dp.m === 'in' ? 'Przywóz' : 'Zakupy', s: `Krok ${ui.dp.st + 1} z 4: ${DPST[ui.dp.m][ui.dp.st].toLowerCase()}`, a: '<button class="btn s" data-a="dpX">Anuluj</button>' };
-  if (t === 'firma') return { t: 'Firma', s: `${S.ceo ? 'Prezes ' + esc(S.ceo) + ', ' : ''}siedziba: ${esc(LOC[S.hl].n)}` };
+  if (t === 'pulpit') { const n = v2Todo().length; return { t: 'Pulpit', s: n ? `${n} ${pl(n, 'sprawa czeka', 'sprawy czekają', 'spraw czeka')} na Ciebie` : 'Wszystko działa' }; }
+  if (t === 'wiecej') return { t: 'Więcej', s: 'Firma i finanse, ranking, mapa, ustawienia' };
+  if (t === 'firma') return { t: v2() ? 'Firma i finanse' : 'Firma', s: `${S.ceo ? 'Prezes ' + esc(S.ceo) + ', ' : ''}siedziba: ${esc(LOC[S.hl].n)}` };
   if (t === 'budowa') { const l = LOC[ui.bl]; return l ? { t: esc(l.n), s: `${flag(l.cc)} ${esc(cName(l.cc))}${l.pop ? ', ' + popTxt(l.pop) + ' mieszk.' : ''}` } : { t: 'Budowa', s: '' }; }
   if (t === 'magazyn') return { t: 'Rynek', s: 'Kantor, składy, kontrakty, ceny', a: '<button class="btn s b" data-a="dpNew" data-v="buy">🛒 Zakupy</button>' };
   if (t === 'logistyka') { const all = allU(), mv = all.filter(([u]) => u.st !== 'idle').length; return { t: 'Transport', s: all.length ? `${mv} w trasie, ${all.length - mv} wolnych` : 'Pojazdy i statki' }; }
@@ -4712,6 +4805,7 @@ function camFor(tab) { // ruch kamery przy zmianie zakładki
   else if (tab === 'magazyn') fly(ui.ml || S.hl, 12.2, 45);
   else if (tab === 'logistyka') { if (ui.dp) { ui.dpCam = null; return; } const ps = allU().map(([u]) => uPos(u)).filter(p => p && isFinite(p[0])); fitPts(ps.length ? [...ps, ...own] : own, 12.5); }
   else if (tab === 'gielda' || tab === 'bazar') fitPts(own.length ? own : [[LOC[S.hl].la, LOC[S.hl].lo]], 8.5, 30);
+  else if (tab === 'pulpit' || tab === 'wiecej') fly(S.hl, 12.4, 45);
   else if (tab === 'ranking') { const b = MAPS[LOC[S.hl].c].box; try { m.fitBounds([b[0], b[1]], { padding: 10, pitch: 0, bearing: 0, duration: RM ? 0 : 1500 }); } catch (e) {} }
 }
 // punkty i trasa kursu na mapie świata
@@ -4783,7 +4877,7 @@ function dpLaunch() { // wyjazd zaplanowanego kursu
   toast(`${uName(u, ship)} w drodze · ${durTxt(u.t1 - u.t0)}${u.r ? ' · trasa w kółko' : ''}`); render(true);
 }
 
-const VIEWS = { firma: vFirma, budowa: vBudowa, magazyn: vMagazyn, logistyka: vLogistyka, gielda: vGielda, bazar: vBazar, ranking: vRanking };
+const VIEWS = { firma: vFirma, budowa: vBudowa, magazyn: vMagazyn, logistyka: vLogistyka, gielda: vGielda, bazar: vBazar, ranking: vRanking, pulpit: vPulpit, wiecej: vWiecej };
 const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 function tweenCash() { // licznik gotówki płynnie dobija do wartości
   const el = $('cash'), hc = homeCur(), to = wal(S, hc), from = ui.cashShown ?? to;
@@ -4819,7 +4913,9 @@ function render(force) {
   document.body.classList.toggle('brw', ui.tab === 'bazar'); // Ogłoszenia = przeglądarka na pełny ekran
   initSheet();
   const v = $('view');
-  v.innerHTML = VIEWS[ui.tab]();
+  if (!VIEWS[ui.tab]) ui.tab = v2() ? 'pulpit' : 'firma';
+  if (v2()) document.body.dataset.sec = SEC2[ui.tab] || 'd';
+  v.innerHTML = (v2() && (ui.tab === 'magazyn' || ui.tab === 'gielda') ? hSeg2() : '') + VIEWS[ui.tab]();
   if (ui.tab === 'bazar') { const c = v.querySelector('.bzCats'), on = c && c.querySelector('.on'); if (c) c.scrollLeft = ui.bzCatX ?? (on ? Math.max(0, on.offsetLeft - (c.clientWidth - on.offsetWidth) / 2) : 0); }
   if (ui.dpTop) { ui.dpTop = false; v.scrollTop = 0; }
   if (ui.tab !== ui.animTab && !RM) { // wejście zakładki: karty wjeżdżają kaskadowo
@@ -4827,13 +4923,15 @@ function render(force) {
     [...v.children].forEach((c, i) => c.style.setProperty('--i', Math.min(i, 12)));
     v.classList.add('enter'); clearTimeout(ui.animT); ui.animT = setTimeout(() => v.classList.remove('enter'), 1000);
   }
-  document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === ui.tab));
-  $('nav').style.setProperty('--ti', Math.max(0, TABS.indexOf(ui.tab)));
+  const nt = v2() ? NAVT2(ui.tab) : ui.tab;
+  document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === nt));
+  $('nav').style.setProperty('--ti', Math.max(0, v2() ? NAV2.findIndex(x => x[0] === nt) : TABS.indexOf(ui.tab)));
   renderHead(); renderUpd(); renderTut();
   const on = lmapOn(); document.body.classList.toggle('nomap', !on);
   const placing = !!(ui.placeB || ui.place);
-  if (ui.snapTab !== ui.tab) { ui.snapTab = ui.tab; ui.snap = (ui.snapU || {})[ui.tab] || TAB_SNAP[ui.tab]; applySnap(); }
-  else if (placing !== !!ui.placeSnap) { ui.placeSnap = placing; setSnap(placing ? 'peek' : (ui.snapU || {})[ui.tab] || TAB_SNAP[ui.tab]); }
+  if (ui.snapTab !== ui.tab) { ui.snapTab = ui.tab; ui.dpSn = !!ui.dp; ui.snap = (v2() ? null : (ui.snapU || {})[ui.tab]) || tabSnap(ui.tab); applySnap(); }
+  else if (placing !== !!ui.placeSnap) { ui.placeSnap = placing; setSnap(placing ? 'peek' : (v2() ? null : (ui.snapU || {})[ui.tab]) || tabSnap(ui.tab)); }
+  else if (v2() && !!ui.dp !== !!ui.dpSn) { ui.dpSn = !!ui.dp; setSnap(tabSnap(ui.tab)); } // nowy interfejs: przy planowaniu kursu widać mapę
   else if (!ui.snapOk) applySnap(false);
   ui.snapOk = true;
   if (on) {
@@ -4853,6 +4951,9 @@ function settings() {
   $('modal').innerHTML = `<div class="sheet"><div class="row"><b class="grow" style="font-size:17px">Ustawienia</b><button class="btn s" data-a="close">Zamknij</button></div>
     <label class="f" for="ceo">Imię prezesa</label><input id="ceo" maxlength="20" value="${esc(S.ceo)}">
     <label class="f" for="nm">Nazwa firmy</label><div class="row"><input id="nm" maxlength="24" value="${esc(S.name)}"><button class="btn p" data-a="name">Zapisz</button></div>
+    <h2>Nowy interfejs (beta)</h2><div class="card"><div class="row"><div class="grow"><b>Nowy interfejs</b><div class="mut small">Pulpit z tym, co wymaga uwagi, 5 zakładek zamiast 7, kolor dla każdej części gry, jasny albo ciemny jak telefon. Wersja testowa — wrócisz w każdej chwili.</div></div>
+      <button class="tgl ${UI2 ? 'on' : ''}" data-a="ui2" role="switch" aria-checked="${UI2}" aria-label="Nowy interfejs"><i></i></button></div>
+      ${UI2 ? `<label class="f">Kolory</label><div class="btns">${[['auto', 'Jak telefon'], ['light', 'Jasne'], ['dark', 'Ciemne']].map(([k, n]) => `<button class="toggle ${SCH === k ? 'on' : ''}" data-a="ui2Sch" data-v="${k}">${n}</button>`).join('')}</div>` : ''}</div>
     <h2>Konto</h2><div class="card"><div class="row"><div class="grow">${USER ? `<b>${isAdmin() ? 'admin <span class="ltag g">ADMIN</span>' : esc(USER.email)}</b><div class="mut small">Zapis w chmurze${cloudAt ? ': ' + new Date(cloudAt).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' }) : ' włączony'}</div>`
       : '<b>Gość</b><div class="mut small">Gra zapisana tylko na tym telefonie</div>'}</div>
       ${USER ? '<button class="btn" data-a="logout">Wyloguj</button>' : `<button class="btn p" data-a="toLogin" ${FB ? '' : 'disabled'}>Załóż konto</button>`}</div></div>
@@ -4862,8 +4963,8 @@ function settings() {
       ${USER ? `<button class="fbB" data-a="fbMine"><span class="fbIc">📬</span><span class="grow"><b>Moje zgłoszenia</b><small>${FBMY.list.length ? `${FBMY.list.length} ${pl(FBMY.list.length, 'wysłane', 'wysłane', 'wysłanych')} · status i odpowiedzi twórcy` : 'Status i odpowiedzi twórcy'}</small></span>${fbUnread() ? `<span class="brBadge">${fbUnread()}</span>` : ''}<span class="mut">›</span></button>` : ''}</div>
     ${LN() ? `<h2>Powiadomienia</h2><div class="card"><label class="chk"><input type="checkbox" data-in="notif" ${S.notif !== false ? 'checked' : ''}> Powiadomienia, gdy nie grasz</label>
       <div class="mut small" style="margin:4px 0 0 32px">Fabryki zasną za godzinę, pojazd dojechał, brakuje na kontrakt albo ratę, koniec sezonu.</div></div>` : ''}
-    <h2>Wygląd</h2><div class="themes">${Object.entries(THEMES).map(([k, t]) => `<button class="theme ${theme() === k ? 'on' : ''}" data-a="theme" data-v="${k}"><div class="tv" style="background:${t.pv[0]}"><u style="background:${t.pv[2]}"></u><i style="background:${t.pv[1]};border:1px solid ${t.pv[3]}"></i></div><b>${t.n}</b></button>`).join('')}</div>
-    <div class="mut small" style="margin:6px 2px 0">${THEMES[theme()].d}. Motyw zmienia też wygląd mapy.</div>
+    ${UI2 ? '' : `<h2>Wygląd</h2><div class="themes">${Object.entries(THEMES).map(([k, t]) => `<button class="theme ${theme() === k ? 'on' : ''}" data-a="theme" data-v="${k}"><div class="tv" style="background:${t.pv[0]}"><u style="background:${t.pv[2]}"></u><i style="background:${t.pv[1]};border:1px solid ${t.pv[3]}"></i></div><b>${t.n}</b></button>`).join('')}</div>
+    <div class="mut small" style="margin:6px 2px 0">${THEMES[theme()].d}. Motyw zmienia też wygląd mapy.</div>`}
     <h2>Mapa</h2><div class="card"><div class="row"><div class="grow">${S.mapMode === 'svg' ? 'Prosta (offline)' : 'Szczegółowa — drogi, miasta (internet)'}<div class="mut small">© OpenFreeMap, © OpenMapTiles, © OpenStreetMap</div></div>
       <button class="btn" data-a="mapMode">${S.mapMode === 'svg' ? 'Szczegółowa' : 'Prosta'}</button></div>
       ${S.mapMode === 'svg' ? '' : `<div class="btns">${Object.entries(MSTYLES).map(([k, n]) => `<button class="toggle ${(S.mapStyle || 'caros') === k ? 'on' : ''}" data-a="mapStyle" data-v="${k}">${n}</button>`).join('')}</div>`}</div>
@@ -4913,6 +5014,11 @@ function act(a, d) {
     case 'admTk': { const k = +String(($('admK') || {}).value || '').replace(',', '.'); if (!(k >= 0 && k <= 3600)) { toast('Podaj tempo od 0 do 3600'); return; } ADM.tsel = { m: 'fast', k }; renderAdmin(); return; }
     case 'admTset': admSetTime(ADM.tsel); return;
     case 'fbOpen': fbOpen(d.v); return;
+    case 'ui2': { UI2 = d.v === '0' ? false : d.v === '1' ? true : !UI2; try { localStorage.setItem('xyx_ui2', UI2 ? '1' : '0'); } catch (e) {} applyUI2(UI2); ui.tab = UI2 ? 'pulpit' : 'firma';
+      $('modal').hidden = true; $('view').scrollTop = 0; render(true); toast(UI2 ? 'Nowy interfejs (beta) włączony — wrócisz w Więcej albo w Ustawieniach' : 'Przywrócono stary interfejs'); return; }
+    case 'ui2Sch': SCH = d.v; try { localStorage.setItem('xyx_sch', SCH); } catch (e) {} applyUI2(true); render(true); settings(); return;
+    case 'v2Map': if (ui.snap === 'peek') setSnap(tabSnap(ui.tab)); else { ui.camT = null; setSnap('peek'); render(true); } return;
+    case 'v2Go': { const [s0, c0] = String(d.v).split(':'); $('modal').hidden = true; if (ui.tab !== 'bazar') { ui.brOpen = Date.now(); ui.brEver = 1; } ui.tab = 'bazar'; brNav({ s: s0, c: c0 || 'all', err: null }, 600); $('view').scrollTop = 0; render(true); return; }
     case 'fbK': if (ui.fb) { ui.fb.k = d.v; fbSheet(); } return;
     case 'fbSend': fbSend(); return;
     case 'fbImDel': if (ui.fb) { ui.fb.imgs.splice(+d.i, 1); fbSheet(); } return;
@@ -5661,7 +5767,7 @@ function startGame(s) {
   if (!s.setup) Object.assign(wz, { step: 0, ceo: '', name: '', hl: '', cc: '', rg: null, lvl: 'ctry', q: '' });
   S = s; if (S.theme && THEMES[S.theme]) { if (S.theme !== theme()) setTheme(S.theme); } else { S.theme = theme(); S.mapStyle = THEMES[S.theme].map; }
   registerCustom(S); ui.z = {}; ui.dp = null; ui.camT = null; ui.snapTab = null; ui.animTab = null; ui.cashShown = null; ui.wzLast = null; if (LM) LM.cid = null;
-  ui.bc = S.hq; ui.bl = ui.ml = S.hl; ui.tab = 'firma';
+  ui.bc = S.hq; ui.bl = ui.ml = S.hl; ui.tab = UI2 ? 'pulpit' : 'firma'; applyUI2(UI2);
   if (S.setup) {
     timeSync(S); if (S.act == null) S.act = S.clock || gNow();
     if (!S.mig79) { S.mig79 = 1; if (Object.keys(S.L).length) addNews(S, '🚜 Nowość: zakład bierze wsad od razu tylko z tej samej działki (jego skład, magazyn i inne zakłady na niej). Z innej działki towar dowozi wózek zakładu — liczy się czas przejazdu i mała opłata (Finanse: Przewóz między działkami).'); }
