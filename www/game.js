@@ -344,7 +344,8 @@ const vIn = d => Object.entries(d.in || {}).reduce((a, [g, v]) => a + v * G[g].p
 const OPEX = id => 0;   // koszt produkcji usunięty (v0.40); wcześniej część marży: 0,5 → 0,38 → 0,25 → 0,15. Zostają: utrzymanie, działki, transport, podatek
 const START_H = 24 * 7;                                                      // ulga na start: przez pierwsze 7 dni gry produkcja o połowę tańsza
 const PWS = [.25, .5, .75, 1];                                                // moc produkcji zakładu
-const capQ = (id, l) => { const [a, b] = B[id].c; return a * Math.pow(b / a, (Math.min(LVMAX, Math.max(1, l)) - 1) / (LVMAX - 1)); };
+const CQM = new Map(); // pamięć: wydajność zależy tylko od rodzaju i poziomu
+const capQ = (id, l) => { const k = id + ':' + l; let v = CQM.get(k); if (v === undefined) { const [a, b] = B[id].c; v = a * Math.pow(b / a, (Math.min(LVMAX, Math.max(1, l)) - 1) / (LVMAX - 1)); CQM.set(k, v); } return v; };
 const mainG = id => Object.keys(B[id].out)[0];
 const netH = (id, l) => capQ(id, l) * (vOut(B[id]) - vIn(B[id])) * .5;  // tylko do cen budowy (bez zmian od v0.25)
 const r2 = v => { const e = Math.pow(10, Math.max(0, Math.floor(Math.log10(Math.max(1, v))) - 1)); return Math.round(v / e) * e; };
@@ -554,9 +555,12 @@ const MAGB = [300, 3000, 30000], MAGC = [90000, 700000, 5000000], MAGMAX = 10; /
 const magCapP = p => p.mg ? MAGB[p.sz] * Math.pow(10, (p.mg - 1) / (MAGMAX - 1)) : 0;
 const magUpCost = p => r2(MAGC[p.sz] * (MAGB[p.sz] * Math.pow(10, p.mg / (MAGMAX - 1)) - magCapP(p)) / MAGB[p.sz] * .8); // za dobudowaną pojemność
 // ===== SKŁADY: każdy zakład ma swój skład (~4 h produkcji), magazyny na działkach, plac ze starym towarem =====
-const capB = b => Math.max(1, 4 * capQ(b.t, b.l) * (Object.entries(B[b.t].out).reduce((a, [g, v]) => a + v * G[g].w, 0) + Object.entries(B[b.t].in || {}).reduce((a, [g, v]) => a + v * G[g].w, 0)));
+const CBM = new Map();
+const capB = b => { const k = b.t + ':' + b.l; let v = CBM.get(k); if (v === undefined) { v = Math.max(1, 4 * capQ(b.t, b.l) * (Object.entries(B[b.t].out).reduce((a, [g, v]) => a + v * G[g].w, 0) + Object.entries(B[b.t].in || {}).reduce((a, [g, v]) => a + v * G[g].w, 0))); CBM.set(k, v); } return v; };
 const invW = inv => Object.entries(inv).reduce((a, [g, q]) => a + q * (G[g] ? G[g].w : 0), 0);
+const STC = new WeakMap(), STP = new WeakMap(); // w czasie jednego kroku produkcji składy miejscowości się nie zmieniają — liczymy raz
 function stores(L) {
+  const c = STC.get(L); if (c) return c;
   const a = [];
   for (const b of L.bld) if (B[b.t]) a.push({ k: 'b', id: 'b' + b.id, o: b, inv: b.inv || (b.inv = {}), cap: capB(b), n: B[b.t].n });
   for (const p of plots(L)) if (p.mg) a.push({ k: 'm', id: 'm' + p.id, o: p, inv: p.inv || (p.inv = {}), cap: magCapP(p), n: `Magazyn poz. ${p.mg} (${PSZ[p.sz].n.toLowerCase()} dz.)` });
@@ -569,7 +573,7 @@ const invOf = (L, g) => L ? stores(L).reduce((a, st) => a + (st.inv[g] || 0), 0)
 function invAll(L) { const r = {}; if (L) for (const st of stores(L)) for (const g in st.inv) r[g] = (r[g] || 0) + st.inv[g]; return r; }
 const KO = { y: 0, m: 1, b: 2 };
 function takeL(L, g, q, pref) { // bierze z: wybranego składu, placu, magazynów, innych zakładów w miejscowości
-  const ss = stores(L).sort((a, b) => (b.id === pref) - (a.id === pref) || KO[a.k] - KO[b.k]); let got = 0;
+  const ss = stores(L).slice().sort((a, b) => (b.id === pref) - (a.id === pref) || KO[a.k] - KO[b.k]); let got = 0;
   for (const st of ss) { if (got >= q - 1e-12) break; const h = st.inv[g] || 0; if (h <= 0) continue; const t = Math.min(h, q - got); st.inv[g] = h - t; if (st.inv[g] < 1e-9) delete st.inv[g]; got += t; }
   return got;
 }
@@ -580,7 +584,7 @@ function putL(L, g, q, pref, only) { // kładzie do: wybranego składu, potem do
 }
 // ----- działki: wsad z tej samej działki od razu, z innej — dowozi wózek zakładu (czas przejazdu + mała opłata) -----
 const stPlot = st => st.k === 'b' ? st.o.p : st.k === 'm' ? st.o.id : null;
-const locSt = (L, b) => stores(L).filter(st => st.k !== 'y' && (b.p == null || stPlot(st) === b.p)); // bez numeru działki (stare zapisy) — jak dawniej
+const locSt = (L, b) => { const m = STP.get(L); if (m && b.p != null) return m[b.p] || []; return stores(L).filter(st => st.k !== 'y' && (b.p == null || stPlot(st) === b.p)); }; // bez numeru działki (stare zapisy) — jak dawniej
 const locQ = (L, b, g) => locSt(L, b).reduce((a, st) => a + (st.inv[g] || 0), 0);
 function takeLoc(L, b, g, q) { const own = 'b' + b.id; let got = 0;
   for (const st of locSt(L, b).sort((x, y) => (y.id === own) - (x.id === own) || KO[x.k] - KO[y.k])) { if (got >= q - 1e-12) break; const h = st.inv[g] || 0; if (h <= 0) continue; const t = Math.min(h, q - got); st.inv[g] = h - t; if (st.inv[g] < 1e-9) delete st.inv[g]; got += t; }
@@ -590,17 +594,22 @@ const trIn = (L, b, g) => trOf(L, b).reduce((a, x) => a + (x.g === g ? x.q : 0),
 const TR_V = 25, TR_MIN = 10; // wózek/ciągnik: 25 km/h po terenie, 10 min załadunek i rozładunek
 const trMin = km => TR_MIN + km / TR_V * 60;
 const trFee = (tn, km) => 3 + .4 * tn * Math.max(.3, km); // $ za kurs między działkami
+const TRQ = 10 * 6e4; // dowóz między działkami: sprawdzany co 10 min, przyjeżdża w pełnych 10 minutach (mniej kroków symulacji)
 function trFeed(s, lid, L) { // zakład sam ściąga brakujący wsad z innych działek tej miejscowości (najbliżej najpierw)
-  const prodM = 1 + .08 * s.perk.prod; let fee = 0;
+  const dT = s.clock - (L.trT || 0); if (dT >= 0 && dT < TRQ) return; L.trT = s.clock;
+  const prodM = 1 + .08 * s.perk.prod; let fee = 0; const SL = stores(L), trs = L.tr || [];
   for (const b of L.bld) { const d = B[b.t]; if (!d || !d.in || b.off || b.p == null) continue;
-    const own = stById(L, 'b' + b.id), ph = capQ(b.t, b.l) * prodM * (b.pw || 1) * Math.max(.3, staffF(b)); if (!own || !(ph > 0)) continue;
-    const bp = posOf(lid, b); let free = stFreeOf(own) - trOf(L, b).reduce((a, x) => a + x.q * G[x.g].w, 0);
-    for (const g in d.in) { if (!G[g] || free <= 1e-6) continue; const need = d.in[g] * ph, have = locQ(L, b, g) + trIn(L, b, g); if (have >= need * 1.5) continue;
-      let want = Math.min(need * 3 - have, free / G[g].w); if (want <= 1e-6) continue;
-      const srcs = stores(L).filter(st => (st.inv[g] || 0) > 1e-6 && !(st.k !== 'y' && stPlot(st) === b.p)).map(st => { const q = stPos(lid, st); return { st, km: kmLL(bp[0], bp[1], q[0], q[1]) }; }).sort((x, y) => x.km - y.km);
-      for (const { st, km } of srcs) { if (want <= 1e-6) break; const q = Math.min(want, st.inv[g]); st.inv[g] -= q; if (st.inv[g] < 1e-9) delete st.inv[g];
+    const own = SL.find(st => st.id === 'b' + b.id), ph = capQ(b.t, b.l) * prodM * (b.pw || 1) * Math.max(.3, staffF(b)); if (!own || !(ph > 0)) continue;
+    const mine = trs.filter(x => x.b === b.id); let bp = null, free = stFreeOf(own) - mine.reduce((a, x) => a + x.q * G[x.g].w, 0);
+    for (const g in d.in) { if (!G[g] || free <= 1e-6) continue; const need = d.in[g] * ph, have = locQ(L, b, g) + mine.reduce((a, x) => a + (x.g === g ? x.q : 0), 0); if (have >= need * 2) continue;
+      let want = Math.min(need * 4 - have, free / G[g].w); if (want <= 1e-6) continue;
+      const srcs = SL.filter(st => (st.inv[g] || 0) > 1e-6 && !(st.k !== 'y' && stPlot(st) === b.p)); if (!srcs.length) continue;
+      if (!bp) bp = posOf(lid, b);
+      for (const { st, km } of srcs.map(st => { const q = stPos(lid, st); return { st, km: kmLL(bp[0], bp[1], q[0], q[1]) }; }).sort((x, y) => x.km - y.km)) { if (want <= 1e-6) break;
+        const q = Math.min(want, st.inv[g]); st.inv[g] -= q; if (st.inv[g] < 1e-9) delete st.inv[g];
         fee += trFee(q * G[g].w, km); free -= q * G[g].w; want -= q;
-        (L.tr = L.tr || []).push({ b: b.id, g, q, fn: st.k === 'b' ? st.n : st.k === 'm' ? 'magazyn' : 'plac', km: Math.round(km * 100) / 100, t: s.clock + trMin(km) * 6e4 }); } } }
+        const t = Math.ceil((s.clock + trMin(km) * 6e4) / TRQ) * TRQ, fn = st.k === 'b' ? st.n : st.k === 'm' ? 'magazyn' : 'plac', ex = (L.tr || []).find(x => x.b === b.id && x.g === g && x.t === t);
+        if (ex) ex.q += q; else (L.tr = L.tr || []).push({ b: b.id, g, q, fn, km: Math.round(km * 100) / 100, t }); } } }
   if (fee > 0) { payC(s, curOf(lid), fee); fin(s, 'wewn', -fee); }
 }
 function trArrive(s) { // dowóz między działkami dotarł do zakładu
@@ -2905,6 +2914,8 @@ function prod(s, dt) { // produkcja i koszty za dt godzin
   if (zzz && !s.zzz) { s.zzz = 1; addNews(s, '💤 Doba bez logowania — fabryki stanęły. Pojazdy jeżdżą dalej, póki mają co wozić.'); }
   for (const lid in s.L) {
     const L = s.L[lid], need = fullNeed(s, lid); let u = 0, agc = 0;
+    STC.delete(L); STP.delete(L); const SL = stores(L), PMp = {}; for (const st of SL) { const pid = stPlot(st); if (pid != null) (PMp[pid] = PMp[pid] || []).push(st); } STC.set(L, SL); STP.set(L, PMp);
+    try {
     if (!zzz) trFeed(s, lid, L);
     for (const b of L.bld) {
       const d = B[b.t]; if (!d) continue; b.cr = 0; b.waU = 0;
@@ -2935,6 +2946,7 @@ function prod(s, dt) { // produkcja i koszty za dt godzin
       if (f >= .995 && sf < .98) { b.st = `Praca ${Math.round(sf * pw * 100)}% — za mało ludzi (${b.wk}/${staffNeed(b)})`; continue; }
       b.st = f < .995 ? (lim ? `Praca ${Math.round(f * pw * 100)}% — pod zbyt, towar schodzi wolniej` : `Praca ${Math.round(f * pw * 100)}% — mało: ${miss.join(', ')}`) : '';
     }
+    } finally { STC.delete(L); STP.delete(L); }
     if (L.port) { const x = PORT_UPK * upkM * dt; u += x; fin(s, 'port', -x); }
     for (const p of plots(L)) { const x = (plotCost(lid, p.sz) * PLOT_UPK * p.lv + (p.mg ? MAGC[p.sz] * MAG_UPK * p.mg : 0)) * upkM * dt; u += x; fin(s, 'dz', -x); }
     payC(s, curOf(lid), u); upk += u;
@@ -5431,7 +5443,7 @@ function act(a, d) {
     case 'dlBrowser': openUrl(ui.update.url); return;
     case 'reload': location.reload(); return;
     case 'netRetry': netSet(); if (!S && USER) { SAVE_KEY = ''; onUser(USER); } return;
-    case 'auRetry': if (USER) { SAVE_KEY = ''; AUP.n = 0; const u = USER; (DB ? DB.disableNetwork().then(() => DB.enableNetwork()).catch(() => {}) : Promise.resolve()).then(() => { if (USER === u && !S) onUser(u); }); } else location.reload(); return;
+    case 'auRetry': if (au.mode === 'err') au.mode = 'wait'; if (USER) { SAVE_KEY = ''; AUP.n = 0; const u = USER; (DB ? DB.disableNetwork().then(() => DB.enableNetwork()).catch(() => {}) : Promise.resolve()).then(() => { if (USER === u && !S) onUser(u); }); } else location.reload(); return;
     case 'netHere': NET.kick = false; netView(); if (USER) { SAVE_KEY = ''; onUser(USER); } return;
   }
   save(); render(true);
@@ -5639,7 +5651,7 @@ function renderAuth() {
   el.hidden = false;
   if (au.mode === 'wait') { // etapy: logowanie → zapis z chmury (→ ponawianie); po 8 s podpowiedź i przycisk
     const now = Date.now(), sec = Math.floor((now - (AUP.ph === 'auth' ? AUP.t0 : AUP.d0)) / 1000), slow = sec >= 8;
-    const txt = AUP.ph === 'auth' ? 'Logowanie…' : AUP.ph === 'retry' ? `Serwer nie odpowiada — łączę ponownie (${AUP.n})…` : 'Pobieram Twoją firmę z chmury…';
+    const txt = AUP.ph === 'auth' ? 'Logowanie…' : AUP.ph === 'retry' ? `Serwer nie odpowiada — łączę ponownie (${AUP.n})…` : AUP.ph === 'load' ? 'Wczytuję firmę i nadrabiam czas…' : 'Pobieram Twoją firmę z chmury…';
     const html = `<div class="au-in"><div class="au-logo">${LOGO}</div><h1>XyxWord</h1><div class="spin"></div><p class="mut" style="text-align:center">${txt}${sec >= 3 ? ` <span class="small">${sec} s</span>` : ''}</p>
       ${slow ? `<p class="mut small" style="text-align:center;margin-top:6px">Trwa dłużej niż zwykle — sprawdź internet (Wi-Fi / dane).</p><button class="btn au-go" data-a="auRetry">Spróbuj ponownie</button>` : ''}
       <p class="mut small" style="text-align:center;opacity:.6;margin-top:14px">logowanie ${AUP.tA ? (AUP.tA / 1e3).toFixed(1) + ' s' : '…'} · chmura ${AUP.tD ? (AUP.tD / 1e3).toFixed(1) + ' s' : AUP.ph === 'auth' ? '—' : '…'}${AUP.n ? ` · ponowień ${AUP.n}` : ''}</p></div>`;
@@ -5647,6 +5659,10 @@ function renderAuth() {
     return;
   }
   el.dataset.h = '';
+  if (au.mode === 'err') { el.innerHTML = `<div class="au-in"><div class="au-logo">${LOGO}</div><h1>Nie udało się wczytać firmy</h1>
+      <p class="mut au-sub">Zapis jest bezpieczny w chmurze — to błąd w grze. Zgłoszenie z opisem błędu poszło do twórcy automatycznie.</p>
+      <button class="btn p au-go" data-a="auRetry">Spróbuj ponownie</button><button class="btn au-guest" data-a="logout" style="margin-top:10px">Wyloguj</button>
+      <pre class="mut small" style="white-space:pre-wrap;word-break:break-word;margin-top:14px;max-height:30vh;overflow:auto;user-select:text">${esc(AUP.err || '')}</pre></div>`; return; }
   const reg = au.mode === 'register', rst = au.mode === 'reset';
   el.innerHTML = `<div class="au-in">
     <div class="au-logo">${LOGO}</div><h1>XyxWord</h1>
@@ -5744,7 +5760,14 @@ async function onUser(user) {
     if (guest) { s = guest; try { localStorage.removeItem(SAVE); localStorage.removeItem('xyx_guest'); } catch (e) {} setTimeout(() => toast('Twoja dotychczasowa gra została przeniesiona na konto'), 600); }
   }
   au.justReg = false; au.pass = au.pass2 = '';
-  startGame(s || newState()); setTimeout(bootListen, 400);
+  AUP.ph = 'load'; renderAuth(); await new Promise(r => setTimeout(r, 30)); if (run !== AUP.run) return; // pokaż „Wczytuję firmę…” zanim ruszy nadrabianie czasu
+  try { startGame(s || newState()); }
+  catch (e) { // zamiast wiecznego „Łączenie…”: pokaż błąd i wyślij zgłoszenie (bez tego nie da się go znaleźć)
+    S = null; AUP.err = String((e && (e.stack || e.message)) || e).slice(0, 900); au.mode = 'err'; renderAuth();
+    try { if (DB) DB.collection('zgloszenia').add({ k: 'bug', st: 'new', ts: Date.now(), uid: user.uid, email: user.email || '', name: (s && s.name) || '', ceo: (s && s.ceo) || '', ni: 0,
+      txt: 'Automatycznie: gra nie wczytała się po zalogowaniu.\n' + AUP.err, d: { v: VERSION, plat: IS_WEB() ? 'web' : 'android', ua: navigator.userAgent.slice(0, 200), scr: `${innerWidth}×${innerHeight}`, tab: 'start', day: s ? Math.floor((s.hour || 0) / 24) + 1 : 0 } }).catch(() => {}); } catch (x) {}
+    return; }
+  setTimeout(bootListen, 400);
   cloudSave(true); sessClaim(user); setTimeout(() => { notifInit(); notifClear(); }, 2500);
   toast(`Zalogowano: ${user.email}`);
 }
