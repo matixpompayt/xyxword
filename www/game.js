@@ -3210,7 +3210,7 @@ const TUT = [
   { t: 'Magazyn', d: 'Zakłady trzymają tylko ~4 h produkcji — potem stają. Kup <b>małą</b> działkę i postaw na niej magazyn (300 t).',
     sel: () => ['[data-a=pMag]', '[data-a=plotBuy][data-sz="0"]', '[data-a=plotPick][data-sz="0"]', '[data-a=pbAuto]', '[data-tab=budowa]'], done: () => Object.values(S.L).some(L => (L.P || []).some(p => p.mg)) },
   { t: 'Garaż', d: 'Towar sprzedajesz, wysyłając pojazd do miejscowości. Podnieś małą działkę na poziom 2 i postaw garaż (dostawczaki).',
-    sel: () => ['[data-a=pGar]', '[data-a=pLv]', '[data-tab=budowa]'], done: () => Object.values(S.L).some(L => (L.P || []).some(p => p.g)) },
+    sel: () => { const sp = (S.L[S.hl] && S.L[S.hl].P || []).find(p => p.sz === 0); return [...(sp ? [`[data-a=pGar][data-p="${sp.id}"]`, `[data-a=pLv][data-p="${sp.id}"]`] : []), '[data-a=pGar]', '[data-a=pLv]', '[data-tab=budowa]']; }, done: () => Object.values(S.L).some(L => (L.P || []).some(p => p.g)) },
   { t: 'Dostawczak', d: 'W zakładce Transport otwórz „Kup pojazd” i kup dostawczy (1,5 t).', sel: () => ['[data-a=veh]', 'details[data-k=gar] summary', '[data-tab=logistyka]'], done: () => S.veh.length > 0 },
   { t: 'Sprzedaż', d: 'Dotknij „Wyślij towar”. Skąd: Twój młyn. Towar: mąka. Dokąd: firma, która płaci najwięcej (zielona na mapie). W ostatnim kroku zobaczysz trasę, czas i zysk. Auto pojedzie po prawdziwych drogach. Częsta sprzedaż jednej firmie obniża jej cenę.',
     sel: () => ['[data-a=dpGo]', '[data-a=dpSel]', '[data-a=dpG]', '[data-a=dpNew][data-v=send]', '[data-tab=logistyka]'], done: () => S.tut.sold || S.tut.sent },
@@ -4252,24 +4252,97 @@ function bCardHtml(lid, b) { // pełna karta zakładu (Produkcja i okno zakładu
       ${b.p ? `<button class="btn s" data-a="pInfo" data-l="${lid}" data-p="${b.p}">Działka</button>` : ''}
       <button class="btn s" data-a="demo" data-l="${lid}" data-id="${b.id}">Sprzedaj za ${mL(bldValue(b), lid)}</button></div></div>`;
 }
+// ----- nowy interfejs: Buduj i działki — miejscowość, działki z miejscami, zakłady z gotowym przyciskiem -----
+const PUSE = ['garaż, magazyn', 'farmy, kopalnie, lekkie', 'fabryki, huty, wszystko'];
+const depOf = t => DEP.find(x => x.id === B[t].d) || { i: '🏭', n: '' };
+function pRow2(lid, L, p) { // działka: nagłówek → okno działki, miejsca jako kafelki (zajęte / wolne / +poziom)
+  const it = pItems(L, p), fr = pFree(L, p), cx = p.att || plots(L).some(q => q.att && q.att.to === p.id);
+  const sl = it.map(x => x === 'gar' ? `<button class="pSl" data-a="pInfo" data-l="${lid}" data-p="${p.id}"><i>🚚</i>Garaż <small>poz. ${p.g}</small></button>`
+    : x === 'mag' ? `<button class="pSl" data-a="pInfo" data-l="${lid}" data-p="${p.id}"><i>📦</i>Magazyn <small>${qty(invW(p.inv || {}))}/${qty(magCapP(p))} t</small></button>`
+    : x === 'park' ? `<button class="pSl" data-a="pInfo" data-l="${lid}" data-p="${p.id}"><i>🅿️</i>Parking <small>${pkCap(p)} miejsc</small></button>`
+    : (() => { const st = bStat(lid, x); return `<button class="pSl ${st.c}" data-a="bOpen" data-l="${lid}" data-id="${x.id}"><i>${depOf(x.t).i}</i>${esc(B[x.t].n)} <small>poz. ${x.l}${st.c === 'ok' ? '' : ' · ' + esc(st.t)}</small></button>`; })());
+  for (let i = 0; i < fr; i++) sl.push(`<button class="pSl fr" data-a="pBuild" data-l="${lid}" data-p="${p.id}"><i>＋</i>Wolne miejsce <small>zbuduj tutaj</small></button>`);
+  if (p.lv < PMAX) sl.push(`<button class="pSl lv" data-a="pLv" data-l="${lid}" data-p="${p.id}" ${!canL(lid, pLvCost(lid, p)) ? 'disabled' : ''}><i>⤴</i>Poziom ${p.lv + 1} <small>+1 miejsce · ${mL(pLvCost(lid, p), lid)}</small></button>`);
+  const add = fr > 0 ? [!p.mg ? `<button class="btn s g" data-a="pMag" data-l="${lid}" data-p="${p.id}" ${!canL(lid, MAGC[p.sz]) ? 'disabled' : ''}>📦 Magazyn ${qty(MAGB[p.sz])} t · ${mL(MAGC[p.sz], lid)}</button>` : '',
+    !p.g ? `<button class="btn s g" data-a="pGar" data-l="${lid}" data-p="${p.id}" ${!canL(lid, garCost(p)) ? 'disabled' : ''}>🚚 Garaż · ${mL(garCost(p), lid)}</button>` : ''].join('') : '';
+  return `<div class="pR2 ${ui.plot == p.id ? 'on' : ''}"><button class="pHd" data-a="pInfo" data-l="${lid}" data-p="${p.id}"><span class="psz s${p.sz}"></span><span class="vT"><span class="vN"><b>${pName(p)}</b><em>poz. ${p.lv}/${PMAX}${cx ? ' · 🔗 kompleks' : ''}</em></span>
+      <small>${fr > 0 ? `<span class="pos">wolne: ${fr}</span>` : 'pełna'} · zajęte ${it.length}/${p.lv} · ${['do 25 m', '60 m', '150 m'][p.sz]}</small></span><span class="vE"><i>›</i></span></button>
+    <div class="pSls">${sl.join('')}</div>${add ? `<div class="pAdd">${add}</div>` : ''}</div>`; }
+function nbFix(lid, L, ids, op) { // jak zrobić miejsce na zakłady z listy: podnieś działkę albo kup nową
+  if (!op) return ''; const rs = [...new Set(ids.filter(id => !pickPlot(L, id, ui.plot)).map(REQ))].sort(); if (!rs.length) return '';
+  const lim = PLIM[LOC[lid].t], seen = new Set(), bt = [];
+  for (const r of rs) {
+    const up = plots(L).filter(p => p.sz >= r && p.lv < PMAX).sort((a, b) => a.sz - b.sz)[0];
+    if (up && !seen.has('u' + up.id)) { seen.add('u' + up.id); bt.push(`<button class="btn s g" data-a="pLv" data-l="${lid}" data-p="${up.id}" ${!canL(lid, pLvCost(lid, up)) ? 'disabled' : ''}>⤴ ${pName(up)}: poziom ${up.lv + 1} (+1 miejsce) · ${mL(pLvCost(lid, up), lid)}</button>`); }
+    if (!seen.has('b' + r) && pCount(L, r) < lim[r]) { seen.add('b' + r); const c = plotCost(lid, r); bt.push(`<button class="btn s" data-a="${lmapOn() ? 'plotPick' : 'plotBuy'}" data-l="${lid}" data-sz="${r}" ${!canL(lid, c) ? 'disabled' : ''}>＋ Kup ${PSZ[r].n.toLowerCase()} działkę · ${mL(c, lid)}</button>`); }
+  }
+  const all = ids.every(id => !pickPlot(L, id, ui.plot));
+  return `<div class="nbFix"><b>${all ? 'Nie masz miejsca na te zakłady' : 'Na część zakładów brakuje miejsca'}</b><span class="mut small">${bt.length ? 'Zrób miejsce:' : 'Limit działek tutaj — wybierz inną miejscowość.'}</span>${bt.length ? `<div class="btns">${bt.join('')}</div>` : ''}</div>`; }
+function nbRow(lid, L, id, d, t, op, qt) { // zakład do zbudowania: od razu przycisk, który prowadzi do celu
+  const cost = d.cost, bon = d.in ? t.fac : t.raw, r = REQ(id), tp = pickPlot(L, id, ui.plot), l = LOC[lid], lim = PLIM[l.t];
+  const rb = !d.in ? Object.keys(d.out).map(g => resF(S, lid, g)).reduce((a, b) => Math.max(a, b), 0) : 1, tot = bon * rb;
+  let btn, why = '';
+  if (!op) { btn = `<button class="btn s" disabled>${hasLic(lid) ? 'brak biura' : 'brak licencji'}</button>`; }
+  else if (tp) { btn = `<button class="btn s p" data-a="build" data-l="${lid}" data-b="${id}" data-p="${tp.id}" ${!canL(lid, cost) ? 'disabled' : ''}>Zbuduj · ${mL(cost, lid)}</button>`;
+    why = plots(L).filter(p => p.sz >= r && pFree(L, p) > 0).length > 1 || ui.plot ? `stanie na: ${pName(tp).toLowerCase()}` : ''; if (!canL(lid, cost)) why = '<span class="neg">brakuje pieniędzy</span>'; }
+  else { btn = `<button class="btn s" disabled>${mL(cost, lid)}</button>`;
+    why = qt ? '' : `<span class="warnT">${plots(L).some(p => p.sz >= r) ? 'brak wolnego miejsca' : `potrzebna ${PSZ[r].n.toLowerCase()} działka${r < 2 ? ' lub większa' : ''}`}</span>`; }
+  return `<div class="nbR"><div class="nbT"><span class="tier t${d.t}">${TIER[d.t]}</span><b>${d.n}</b>${Math.abs(tot - 1) > .005 ? `<span class="${tot > 1 ? 'pos' : 'neg'} small">${tot > 1 ? '+' : '−'}${Math.round(Math.abs(tot - 1) * 100)}%</span>` : ''}</div>
+    <div class="flow">${flowTxt(d, capQ(id, 1) * (1 + .08 * S.perk.prod), lid)}</div>
+    <div class="nbF"><span class="mut small grow"><span class="psz s${r}"></span> ${PSZ[r].n.toLowerCase()}${r < 2 ? '+' : ''} · do ${uq(d.c[1], mainG(id))}/h${why ? `<br>${why}` : ''}</span>${btn}</div></div>`; }
+function vBuild2(cid, lid, finder) {
+  const l = LOC[lid], t = TYPE[l.t], L = S.L[lid] || newLoc(), lic = hasLic(lid), op = canOp(lid), lim = PLIM[l.t], P = plots(L);
+  const bk = [...new Set([...Object.keys(cRes(l.cc)), ...Object.keys(rRes(l.rg))])].filter(g => G[g]).map(g => [g, resF(S, lid, g)]).filter(x => Math.abs(x[1] - 1) > .005).sort((a, b) => b[1] - a[1]);
+  let h = '';
+  if (ui.bFind) h += `<div class="card bFind"><div class="row" style="margin-bottom:8px"><b class="grow">Wybierz miejscowość</b><button class="btn s" data-a="bFind">Gotowe</button></div>${finder}${lmapOn() ? '<div class="mut small" style="margin-top:6px">Możesz też dotknąć miejscowości na mapie.</div>' : ''}</div>`;
+  else { const mine = [...new Set([lid, ...Object.keys(S.L).filter(x => LOC[x] && (S.L[x].bld.length || plots(S.L[x]).length))])].map(x => LOC[x]);
+    if (mine.length > 1) h += `<div class="vSecH">Twoje miejscowości</div>${locChips(mine, lid, 'bl')}`; }
+  h += `<div class="card bLoc"><div class="row"><div class="grow">${tag(l)}${l.port ? ' <span class="ltag p">Wybrzeże</span>' : ''}${l.u ? ' <span class="ltag u">Twoja osada</span>' : ''}${rName(l) ? ` <span class="mut small">${esc(rName(l))}</span>` : ''}
+      <div class="mut small" style="margin-top:4px">${t.d}</div></div>${ui.bFind ? '' : '<button class="btn s" data-a="bFind">🔎 Zmień</button>'}</div>
+    ${bk.length ? `<div class="bBon">${bk.slice(0, 8).map(([g, f]) => `<span class="${f > 1 ? 'up' : 'dn'}">${G[g].n} ${f > 1 ? '+' : '−'}${Math.round(Math.abs(f - 1) * 100)}%</span>`).join('')}</div>` : ''}
+    <div class="mut small">Podatek od sprzedaży ${Math.round(taxOf(lid) * 100)}%${EU.has(l.cc) ? ' · UE, bez cła' : ''} · płacisz w ${curOf(lid)} (masz ${fmtC(wal(S, curOf(lid)), curOf(lid))})</div>
+    ${l.port ? `<div class="row" style="margin-top:6px"><div class="grow small">⚓ Port: ${L.port ? '<b class="pos">czynny</b>' : '<span class="mut">brak</span>'}</div>${L.port ? '' : `<button class="btn s p" data-a="port" data-l="${lid}" ${!canL(lid, PORT_COST) || !op ? 'disabled' : ''}>Zbuduj port · ${mL(PORT_COST, lid)}</button>`}</div>` : ''}</div>`;
+  h += lic ? offBox(lid) : `<div class="lic"><div class="grow"><b>Brak licencji: ${flag(l.cc)} ${cName(l.cc)}</b><div class="mut small">Państwo ${TIERS[tierOf(l.cc)].n} — bez licencji nic tu nie zbudujesz.</div></div>
+      <button class="btn p" data-a="lic" data-cc="${l.cc}" ${!canC(S, curOfCC(l.cc), licCost(l.cc)) ? 'disabled' : ''}>Kup licencję — ${mC(licCost(l.cc), curOfCC(l.cc))}</button>
+      ${!canC(S, curOfCC(l.cc), licCost(l.cc)) ? `<div class="mut small" style="flex-basis:100%">Płacisz w walucie: ${curName(curOfCC(l.cc))}. Masz ${fmtC(wal(S, curOfCC(l.cc)), curOfCC(l.cc))} — wymień w kantorze (Rynek).</div>` : ''}</div>`;
+  const frT = P.reduce((a, p) => a + Math.max(0, pFree(L, p)), 0);
+  h += `<div class="vSecH">Twoje działki tutaj<span>${P.length}</span>${P.length ? `<em class="grow">${frT ? `wolne miejsca: ${frT}` : 'wszystkie pełne'}</em>` : ''}</div>`;
+  h += P.length ? P.map(p => pRow2(lid, L, p)).join('') : `<div class="card mut small" style="margin:0 0 6px">Nie masz tu jeszcze działki. Kup ją niżej — na działce stawiasz zakłady, magazyn i garaż.</div>`;
+  h += `<div class="vSecH">Kup działkę${lmapOn() ? '<em class="grow">potem dotknij mapy</em>' : ''}</div><div class="pbuy pb2">${PSZ.map((z, sz) => { const n = pCount(L, sz), c = plotCost(lid, sz), full = n >= lim[sz];
+    return `<button class="btn s ${sz === 1 && !P.length ? 'p' : ''}" data-a="${lmapOn() ? 'plotPick' : 'plotBuy'}" data-l="${lid}" data-sz="${sz}" ${!op || full || !canL(lid, c) ? 'disabled' : ''}><span class="psz s${sz}"></span><b>${z.n}</b><small class="u">${PUSE[sz]}</small><small>${full ? 'limit' : mL(c, lid)} · ${n}/${lim[sz]}</small></button>`; }).join('')}</div>`;
+  const dep = DEP.find(x => x.id === ui.dep), selP = P.find(p => p.id == ui.plot);
+  h += `<div class="deph nbH"><div class="vSecH grow" style="margin:0">🏗️ Zbuduj zakład</div>
+    <div class="depbtns"><button class="btn s b" data-a="recipes">☰ Przepisy</button><button class="btn s b" data-a="priceMap">🗺 Ceny</button></div></div>
+    ${selP && P.length > 1 && pFree(L, selP) > 0 ? `<div class="nbOn"><span class="psz s${selP.sz}"></span><span class="grow">Budujesz na: <b>${pName(selP).toLowerCase()}</b> · wolne ${Math.max(0, pFree(L, selP))}</span><button class="lnk" data-a="pSel" data-l="${lid}" data-p="${selP.id}">dowolna ✕</button></div>` : ''}`;
+  if (!dep) return h + `<div class="deps">${DEP.map(x => { const n = L.bld.filter(b => B[b.t] && B[b.t].d === x.id).length, k = Object.values(B).filter(d => d.d === x.id).length;
+      return `<button class="depc" data-a="dep" data-v="${x.id}"><span class="depi">${x.i}</span><b>${x.n}</b><span class="mut small">${k} zakład${k > 4 ? 'ów' : k > 1 ? 'y' : ''}${n ? ` · masz tu ${n}` : ''}</span><span class="depgo">›</span></button>`; }).join('')}</div>`;
+  h += `<button class="nbBack" data-a="dep" data-v=""><i>‹</i><span>${dep.i} <b>${dep.n}</b></span><small>wszystkie działy</small></button>`;
+  const ls = Object.entries(B).filter(([, d]) => d.d === dep.id);
+  h += nbFix(lid, L, ls.map(x => x[0]), op);
+  const qt = op && ls.every(([id]) => !pickPlot(L, id, ui.plot)) && new Set(ls.map(([id]) => REQ(id))).size === 1;
+  for (const [id, d] of ls) h += nbRow(lid, L, id, d, t, op, qt);
+  return h; }
 function vBudowa() {
   if (pOver()) return pSeg() + vProd2();
   if (v2()) ui.psub = 'build'; // w Budowie zostaje, aż wybierzesz „Moje zakłady”
   const cid = ui.bc, c = CN[cid];
-  let h = (v2() && Object.values(S.L).some(L => L.bld.length) ? pSeg() : '') + contChips(cid);
+  let h = (v2() && Object.values(S.L).some(L => L.bld.length) ? pSeg() : '') + (v2() ? '' : contChips(cid));
   if (!LOC[ui.bl] || LOC[ui.bl].c !== cid) ui.bl = Object.keys(S.L).find(l => LOC[l] && LOC[l].c === cid) || CAP[cid];
   const lid = ui.bl, l = LOC[lid], t = TYPE[l.t], L = S.L[lid] || newLoc(), lic = hasLic(lid), op = canOp(lid), lim = PLIM[l.t];
   const cl = ctryList(cid), rl = regList(l.cc, cid);
-  h += `<div class="grid2 ctry"><div><label class="f">Państwo</label><select data-in="bcc">${cl.map(cc => `<option value="${cc}" ${cc === l.cc ? 'selected' : ''}>${flag(cc)} ${cName(cc)}${S.lic[cc] ? ' ✓' : ''}</option>`).join('')}</select></div>
+  const fnd = `<div class="grid2 ctry"><div><label class="f">Państwo</label><select data-in="bcc">${cl.map(cc => `<option value="${cc}" ${cc === l.cc ? 'selected' : ''}>${flag(cc)} ${cName(cc)}${S.lic[cc] ? ' ✓' : ''}</option>`).join('')}</select></div>
     <div><label class="f">Region</label><select data-in="brg"><option value="">— cały kraj —</option>${rl.map(r => `<option value="${r}" ${r === l.rg && ui.rgSel ? 'selected' : ''}>${esc(REG[r][0])}</option>`).join('')}</select></div></div>`;
+  if (!v2()) h += fnd;
   const nC = BYC[cid].length;
-  h += (ui.place ? `<div class="placebar"><span class="grow">${isAdmin() ? 'ADMIN: dotknij mapy — miejscowość pojawi się u wszystkich graczy.' : 'Dotknij mapy w miejscu, gdzie ma powstać nowa miejscowość.'}</span><button class="btn s" data-a="placeOff">Anuluj</button></div>` : '')
+  const bars = (ui.place ? `<div class="placebar"><span class="grow">${isAdmin() ? 'ADMIN: dotknij mapy — miejscowość pojawi się u wszystkich graczy.' : 'Dotknij mapy w miejscu, gdzie ma powstać nowa miejscowość.'}</span><button class="btn s" data-a="placeOff">Anuluj</button></div>` : '')
     + (ui.placeB ? `<div class="placebar${ui.placeB.k === 'plot' || ui.placeB.k === 'mvp' ? ' pbW' : ''}"><span class="grow">Dotknij mapy w obrębie <b>${esc(LOC[ui.placeB.lid].n)}</b> (pomarańczowy okrąg): <b>${ui.placeB.k === 'mvp' ? 'nowe miejsce działki' : ui.placeB.k === 'plot' ? PSZ[ui.placeB.sz].n.toLowerCase() + ' działka' : 'nowe miejsce'}</b></span>
         ${ui.placeB.k === 'plot' || ui.placeB.k === 'mvp' ? `<button class="btn s snapB ${ui.snap === false ? '' : 'on'}" data-a="snapT" title="Przyciąganie do ulicy">🧲 ${ui.snap === false ? 'Wolno' : 'Do ulicy'}</button>` : ''}${ui.placeB.k === 'plot' ? '<button class="btn s" data-a="pbAuto">Losowo</button>' : ''}<button class="btn s" data-a="pbOff">Anuluj</button></div>
         ${(ui.placeB.k === 'plot' || ui.placeB.k === 'mvp') && ui.snap !== false ? '<div class="mut small snapH">Dotknij blisko ulicy — działka sama ustawi się bokiem do niej i dostanie wjazd. Przybliż mapę, żeby ulice były widoczne.</div>' : ''}` : '')
-    + (lmapOn() ? '' : locMap(cid, lid))
-    + `<div class="lsearch"><input id="locQ" data-q="1" type="search" placeholder="Szukaj wśród ${nC.toLocaleString('pl-PL')} miejscowości…" value="${esc(ui.locQ || '')}" autocomplete="off">
+  ;
+  const srch = `<div class="lsearch"><input id="locQ" data-q="1" type="search" placeholder="Szukaj wśród ${nC.toLocaleString('pl-PL')} miejscowości…" value="${esc(ui.locQ || '')}" autocomplete="off">
        </div><div id="locRes">${locRes(cid, lid)}</div>`;
+  if (v2()) return h + bars + vBuild2(cid, lid, contChips(cid) + fnd + (lmapOn() ? '' : locMap(cid, lid)) + srch);
+  h += bars + (lmapOn() ? '' : locMap(cid, lid)) + srch;
   h += `<div class="card"><div class="row"><div class="grow"><span class="bname">${esc(l.n)}</span> ${tag(l)}${l.port ? ' <span class="ltag p">Wybrzeże</span>' : ''}${l.u ? ' <span class="ltag u">Twoja osada</span>' : ''}${l.g ? ' <span class="ltag g">Nowa</span>' : ''}${(offOf(l.cc) || {}).lid === lid ? ` <span class="ltag o">🏢 ${offOf(l.cc).hq ? 'Siedziba' : 'Twoje biuro'}</span>` : ''}
       <div class="flow">${flag(l.cc)} ${cName(l.cc)}${rName(l) ? ' · ' + esc(rName(l)) : ''}${l.pop ? ` · ${popTxt(l.pop)} mieszk.` : ''}</div>
       <div class="flow">${t.d}</div>
@@ -5699,7 +5772,7 @@ function act(a, d) {
     case 'tab': if (d.t === 'budowa' && ui.tab !== 'budowa' && !ui.placeB) ui.psub = null; ui.tab = d.t; $('view').scrollTop = 0; break;
     case 'bc': ui.bc = d.c; break;
     case 'bl': {
-      ui.bl = d.l; ui.bc = LOC[d.l].c;
+      ui.bl = d.l; ui.bc = LOC[d.l].c; if (!d.fromMap) ui.bFind = false;
       const z = zOf(ui.bc); if (z.k > 1 && !d.fromMap) { const [x, y] = MAPS[ui.bc].pts[d.l]; zoomAt(ui.bc, z.k, x, y); }
       if (!d.fromMap) ui.panTo = true;
       break;
@@ -5840,6 +5913,7 @@ function act(a, d) {
       ui.plot = p.id; ui.flyP = pos; toast(`${pName(p)} — ${l.n}${wt}${d.nos ? ' — brak ulicy w pobliżu, bez przyciągania' : ''}`); break;
     }
     case 'pSel': ui.plot = ui.plot == d.p ? null : +d.p; break;
+    case 'bFind': ui.bFind = !ui.bFind; if (ui.bFind) ui.locQ = ''; $('view').scrollTop = 0; break;
     case 'pInfo': plotSheet(d.l, d.p); return;
     case 'pBuild': $('modal').hidden = true; ui.plot = +d.p; ui.bl = d.l; ui.bc = LOC[d.l].c; ui.tab = 'budowa'; ui.psub = 'build'; ui.dep = null; render(true);
       setTimeout(() => { const e = document.querySelector('.deph'); if (e) e.scrollIntoView({ behavior: 'smooth' }); }, 60); return;
