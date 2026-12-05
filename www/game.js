@@ -577,9 +577,11 @@ function takeL(L, g, q, pref) { // bierze z: wybranego składu, placu, magazynó
   for (const st of ss) { if (got >= q - 1e-12) break; const h = st.inv[g] || 0; if (h <= 0) continue; const t = Math.min(h, q - got); st.inv[g] = h - t; if (st.inv[g] < 1e-9) delete st.inv[g]; got += t; }
   return got;
 }
+const inCap = (b, g) => 4 * capQ(b.t, b.l) * (((B[b.t] || {}).in || {})[g] || 0); // skład zakładu mieści każdego wsadu na 4 h pracy — jeden wsad nie zajmie miejsca innym
+const stRoomG = (st, g) => { let r = stFreeOf(st) / G[g].w; if (st.k === 'b') { const d = B[st.o.t]; if (d && d.in && d.in[g]) r = Math.min(r, inCap(st.o, g) - (st.inv[g] || 0)); } return Math.max(0, r); };
 function putL(L, g, q, pref, only) { // kładzie do: wybranego składu, potem do magazynów (only — tylko do wybranego)
   const ss = stores(L).filter(st => st.k !== 'y' && (st.id === pref || (!only && st.k === 'm'))).sort((a, b) => (b.id === pref) - (a.id === pref)); let put = 0;
-  for (const st of ss) { if (put >= q - 1e-12) break; const room = stFreeOf(st) / G[g].w; if (room <= 0) continue; const t = Math.min(room, q - put); st.inv[g] = (st.inv[g] || 0) + t; put += t; }
+  for (const st of ss) { if (put >= q - 1e-12) break; const room = stRoomG(st, g); if (room <= 0) continue; const t = Math.min(room, q - put); st.inv[g] = (st.inv[g] || 0) + t; put += t; }
   return put;
 }
 // ----- działki: wsad z tej samej działki od razu, z innej — dowozi wózek zakładu (czas przejazdu + mała opłata) -----
@@ -600,9 +602,12 @@ function trFeed(s, lid, L) { // zakład sam ściąga brakujący wsad z innych dz
   const prodM = 1 + .08 * s.perk.prod; let fee = 0; const SL = stores(L), trs = L.tr || [];
   for (const b of L.bld) { const d = B[b.t]; if (!d || !d.in || b.off || b.p == null) continue;
     const own = SL.find(st => st.id === 'b' + b.id), ph = capQ(b.t, b.l) * prodM * (b.pw || 1) * Math.max(.3, staffF(b)); if (!own || !(ph > 0)) continue;
+    for (const g in own.inv) { const q = own.inv[g] || 0; if (q <= 1e-9 || !G[g]) continue; // nadmiar wsadu i obcy towar ze składu zakładu → do magazynu (żeby było miejsce na brakujący wsad)
+      const ex = d.in[g] ? q - inCap(b, g) * 1.02 : d.out[g] ? 0 : q; if (ex <= 1e-6) continue;
+      own.inv[g] = q - ex; const put = putL(L, g, ex); own.inv[g] += ex - put; if (own.inv[g] < 1e-9) delete own.inv[g]; }
     const mine = trs.filter(x => x.b === b.id); let bp = null, free = stFreeOf(own) - mine.reduce((a, x) => a + x.q * G[x.g].w, 0);
     for (const g in d.in) { if (!G[g] || free <= 1e-6) continue; const need = d.in[g] * ph, have = locQ(L, b, g) + mine.reduce((a, x) => a + (x.g === g ? x.q : 0), 0); if (have >= need * 2) continue;
-      let want = Math.min(need * 4 - have, free / G[g].w); if (want <= 1e-6) continue;
+      let want = Math.min(need * 4 - have, free / G[g].w, inCap(b, g) - (own.inv[g] || 0) - mine.reduce((a, x) => a + (x.g === g ? x.q : 0), 0)); if (want <= 1e-6) continue;
       const srcs = SL.filter(st => (st.inv[g] || 0) > 1e-6 && !(st.k !== 'y' && stPlot(st) === b.p)); if (!srcs.length) continue;
       if (!bp) bp = posOf(lid, b);
       for (const { st, km } of srcs.map(st => { const q = stPos(lid, st); return { st, km: kmLL(bp[0], bp[1], q[0], q[1]) }; }).sort((x, y) => x.km - y.km)) { if (want <= 1e-6) break;
@@ -2941,7 +2946,8 @@ function prod(s, dt) { // produkcja i koszty za dt godzin
       let f = 1, fa = 1; const miss = [], missG = [];
       for (const g in d.in || {}) { const r = locQ(L, b, g) / (d.in[g] * k); if (r < 1) { miss.push(G[g].n); missG.push(g); } f = Math.min(f, r); }
       if (f <= 1e-4) { const tw = trOf(L, b).filter(x => missG.includes(x.g)), t1 = tw.length ? Math.min(...tw.map(x => x.t)) : 0;
-        b.st = tw.length ? `🚜 Czeka na dowóz z innej działki: ${[...new Set(tw.map(x => G[x.g].n.toLowerCase()))].join(', ')} — za ${durTxt(t1 - s.clock)}` : 'Stoi — brak: ' + miss.join(', '); continue; }
+        b.st = tw.length ? `🚜 Czeka na dowóz z innej działki: ${[...new Set(tw.map(x => G[x.g].n.toLowerCase()))].join(', ')} — za ${durTxt(t1 - s.clock)}`
+          : 'Stoi — brak: ' + missG.map(g => invOf(L, g) > 1e-6 ? `${G[g].n} (jest na innej działce — dowiezie wózek)` : `${G[g].n} (nie ma w tej miejscowości)`).join(', '); continue; }
       const ow = Object.entries(d.out).reduce((a, [g, v]) => a + v * G[g].w * locF(s, lid, d, g), 0);
       const nd = Object.keys(d.out).reduce((a, g) => Math.max(a, need[g] || 0), 0); // trasa czeka na pełny ładunek tego wyrobu
       if (auto) { // produkcja pod zbyt: od 2 h zapasu wyrobów w składzie zakładu zwalnia, przy 4 h staje; magazyn nie jest zapychany (chyba że trasa czeka na pełny ładunek)
