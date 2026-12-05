@@ -4206,9 +4206,57 @@ function placeBld(la, lo) { // kupno / przeniesienie działki w klikniętym miej
   else if (p.k === 'g') act('garage', { l: p.lid, ...pos });
   else if (p.k === 'mv') { const L = S.L[p.lid]; if (p.id === 'gar') L.gpos = [pos.la, pos.lo]; else { const b = L.bld.find(x => x.id == p.id); if (b) Object.assign(b, pos); } toast('Przeniesiono'); save(); render(true); }
 }
+// ----- nowy interfejs: Produkcja — moje zakłady w krótkich wierszach, okno zakładu, Buduj osobno -----
+const pOver = () => v2() && ui.psub !== 'build' && !(S.tut && S.tut.step < TUT.length) && Object.values(S.L).some(L => L.bld.some(b => B[b.t]));
+const pSeg = () => `<div class="seg3 q2"><button class="${ui.psub !== 'build' ? 'on' : ''}" data-a="psub" data-v="">🏭 Moje zakłady</button><button class="${ui.psub === 'build' ? 'on' : ''}" data-a="psub" data-v="build">🏗️ Buduj i działki</button></div>`;
+function bStat(lid, b) { // stan zakładu krótko: tekst i kategoria
+  const need = staffNeed(b), r = need ? b.wk / need : 1;
+  if (b.off) return { t: '⏸ Zatrzymany', c: 'off' };
+  if (b.strike) return { t: '✊ Strajk załogi', c: 'bad' };
+  if (b.st && /Stoi|Czeka/.test(b.st)) return { t: b.st, c: 'bad' };
+  if (r < .9 && !(b.wa > 0)) return { t: `👷 za mało ludzi: ${b.wk}/${need}`, c: 'warn' };
+  if (b.st) return { t: b.st, c: /mało/.test(b.st) ? 'warn' : 'ok' };
+  return { t: `Pracuje ${Math.round((b.pw || 1) * 100)}%`, c: 'ok' }; }
+function bRow(lid, b) {
+  const d = B[b.t], st = bStat(lid, b), u = unitEcon(lid, b) || [], mg = mainG(b.t), e = b.ek, rate = e && e.h > .5 && e.o[mg] ? e.o[mg] / e.h : 0, ph = u.reduce((a, x) => a + x.prof * x.rate, 0);
+  return `<button class="bRow ${st.c}" data-a="bOpen" data-l="${lid}" data-id="${b.id}"><span class="vI">${(DEP.find(x => x.id === d.d) || { i: '🏭' }).i}</span><span class="vT"><span class="vN"><b>${d.n}</b><em>poz. ${b.l} · ${esc(LOC[lid].n)}</em></span>
+    <small>${st.c === 'ok' ? esc(st.t) : `<span class="${st.c === 'bad' ? 'neg' : 'warnT'}">${esc(st.t)}</span>`}${rate > 1e-6 && G[mg] ? ` · ${uq(rate, mg)} ${G[mg].n.toLowerCase()}/h` : ''}</small></span>
+    <span class="vE">${ph ? `<b class="${ph >= 0 ? 'pos' : 'neg'}">${ph >= 0 ? '+' : '−'}${mH(Math.abs(ph))}/h</b>` : ''}<i>›</i></span></button>`; }
+function vProd2() {
+  const locs = Object.keys(S.L).filter(l => S.L[l].bld.some(b => B[b.t])).sort((a, b) => S.L[b].bld.length - S.L[a].bld.length), fl0 = locs.includes(ui.pfl) ? ui.pfl : '';
+  const all = []; for (const lid of locs) if (!fl0 || lid === fl0) for (const b of S.L[lid].bld) if (B[b.t]) all.push([lid, b]);
+  const st = all.map(([lid, b]) => bStat(lid, b).c), bad = st.filter(c => c === 'bad' || c === 'warn').length, off = st.filter(c => c === 'off').length;
+  const ph = all.reduce((a, [lid, b]) => a + (unitEcon(lid, b) || []).reduce((x, y) => x + y.prof * y.rate, 0), 0);
+  let h = `<div class="vSum"><div><b>${all.length}</b><span>zakładów</span></div><div><b class="pos">${all.length - bad - off}</b><span>pracuje</span></div>${bad ? `<div><b class="neg">${bad}</b><span>problem</span></div>` : ''}${off ? `<div><b>${off}</b><span>zatrzym.</span></div>` : ''}<div><b class="${ph >= 0 ? 'pos' : 'neg'}">${ph >= 0 ? '+' : '−'}${mH(Math.abs(ph))}</b><span>zysk / h</span></div></div>`;
+  if (locs.length > 1) h += `<div class="chips vGar"><button class="${!fl0 ? 'on' : ''}" data-a="pfl" data-v="">Wszystkie</button>${locs.map(l => `<button class="${fl0 === l ? 'on' : ''}" data-a="pfl" data-v="${l}">${esc(LOC[l].n)} <small>${S.L[l].bld.length}</small></button>`).join('')}</div>`;
+  const P = all.filter(([lid, b]) => ['bad', 'warn'].includes(bStat(lid, b).c)), O = all.filter(x => !P.includes(x));
+  if (P.length) h += `<div class="vSec warn"><div class="vSecH">⚠ Wymagają uwagi<span>${P.length}</span></div>${P.map(([lid, b]) => bRow(lid, b)).join('')}</div>`;
+  const byL = {}; for (const x of O) (byL[x[0]] = byL[x[0]] || []).push(x);
+  for (const lid of Object.keys(byL)) h += `<div class="vSec"><div class="vSecH">${esc(LOC[lid].n)}<span>${byL[lid].length}</span><button class="lnk" data-a="bGo" data-l="${lid}">działki i budowa ›</button></div>${byL[lid].map(([l, b]) => bRow(l, b)).join('')}</div>`;
+  h += `<button class="btn p" style="width:100%;margin-top:6px" data-a="psub" data-v="build">🏗️ Zbuduj nowy zakład</button>`;
+  return h; }
+function bSheetHtml() { const [lid, id] = ui.bsh || [], L = S.L[lid], b = L && L.bld.find(x => x.id == id); if (!b) return '';
+  return `<div class="sheet bshS"><div class="row" style="margin-bottom:8px"><span class="grow mut small">Zakład · ${esc(LOC[lid].n)}</span><button class="btn s" data-a="close">Zamknij</button></div>${bCardHtml(lid, b)}</div>`; }
+function bSheet(lid, id) { ui.bsh = [lid, id]; const m = $('modal'); m.hidden = false; ui.bshH = bSheetHtml(); m.innerHTML = ui.bshH; if (!ui.bshH) { m.hidden = true; ui.bsh = null; } }
+function bCardHtml(lid, b) { // pełna karta zakładu (Produkcja i okno zakładu)
+    const d = B[b.t], k = capQ(b.t, b.l) * (1 + .08 * S.perk.prod), uc = upCost(b), mg = mainG(b.t);
+    return `<div class="card"><div class="row"><div class="grow"><span class="tier t${d.t}">${TIER[d.t]}</span><span class="bname">${d.n}</span> <span class="mut">poz. ${b.l}/${LVMAX}</span></div></div>
+      <div class="lvbar"><i style="width:${b.l / LVMAX * 100}%"></i></div>
+      <div class="flow">${flowTxt(d, k * (b.pw || 1), lid)}</div>${b.st ? `<div class="warn">${esc(b.st)}</div>` : ''}${trBox(lid, b)}${zLine(lid, b)}
+      ${(() => { wkFix(b, lid); const need = staffNeed(b), r = b.wk / need; return `<button class="wkLine ${b.strike ? 'strike' : r < .98 ? 'low' : ''}" data-a="wkOpen" data-l="${lid}" data-id="${b.id}"><span>👷 <b>${b.wk.toLocaleString('pl-PL')}</b>${b.wa ? `+🏢${b.wa}` : ''}/${need.toLocaleString('pl-PL')}</span><span>${mIc(b.wm)} ${Math.round(b.wm)}%</span><span>${mL(b.ww, lid)}/h</span><span class="grow"></span><span class="go">${b.strike ? '✊ strajk' : b.wk < wkTgt(b) ? '🔎 rekrutacja ›' : 'Załoga ›'}</span></button>`; })()}
+      <div class="pwrow"><span class="mut small">Moc</span><div class="seg4">${PWS.map(v => `<button class="${(b.pw || 1) === v ? 'on' : ''}" data-a="bPw" data-l="${lid}" data-id="${b.id}" data-v="${v}">${v * 100}%</button>`).join('')}</div>
+        <button class="toggle ${b.auto !== false ? 'on' : ''}" data-a="bAuto" data-l="${lid}" data-id="${b.id}" title="Zwalnia, gdy towar nie schodzi">${b.auto !== false ? '✓ ' : ''}Pod zbyt</button></div>
+      <div class="btns">${b.l < LVMAX ? `<button class="btn s g" data-a="up" data-l="${lid}" data-id="${b.id}" ${!canL(lid, uc) ? 'disabled' : ''}>Ulepsz do ${uq(capQ(b.t, b.l + 1), mg)}/h — ${mL(uc, lid)}</button>` : '<span class="pos small" style="align-self:center">Maksymalny poziom</span>'}
+      <button class="btn s ${b.off ? 'p' : ''}" data-a="bOff" data-l="${lid}" data-id="${b.id}">${b.off ? '▶ Wznów' : '⏸ Zatrzymaj'}</button>
+      ${d.in && USER && DB ? `<button class="btn s" data-a="ordOpen" data-l="${lid}" data-id="${b.id}">👤 Skup od graczy</button>` : ''}
+      ${b.p ? `<button class="btn s" data-a="pInfo" data-l="${lid}" data-p="${b.p}">Działka</button>` : ''}
+      <button class="btn s" data-a="demo" data-l="${lid}" data-id="${b.id}">Sprzedaj za ${mL(bldValue(b), lid)}</button></div></div>`;
+}
 function vBudowa() {
+  if (pOver()) return pSeg() + vProd2();
+  if (v2()) ui.psub = 'build'; // w Budowie zostaje, aż wybierzesz „Moje zakłady”
   const cid = ui.bc, c = CN[cid];
-  let h = contChips(cid);
+  let h = (v2() && Object.values(S.L).some(L => L.bld.length) ? pSeg() : '') + contChips(cid);
   if (!LOC[ui.bl] || LOC[ui.bl].c !== cid) ui.bl = Object.keys(S.L).find(l => LOC[l] && LOC[l].c === cid) || CAP[cid];
   const lid = ui.bl, l = LOC[lid], t = TYPE[l.t], L = S.L[lid] || newLoc(), lic = hasLic(lid), op = canOp(lid), lim = PLIM[l.t];
   const cl = ctryList(cid), rl = regList(l.cc, cid);
@@ -4245,20 +4293,7 @@ function vBudowa() {
       ${L.port ? '' : `<button class="btn s p" data-a="port" data-l="${lid}" ${!canL(lid, PORT_COST) || !op ? 'disabled' : ''}>Zbuduj — ${mL(PORT_COST, lid)}</button>`}</div>` : ''}</div>`;
   h += `<h2>Zakłady — ${l.n}</h2>`;
   if (!L.bld.length) h += `<div class="card mut">Brak zakładów. Zbuduj coś poniżej.</div>`;
-  for (const b of L.bld) {
-    const d = B[b.t], k = capQ(b.t, b.l) * (1 + .08 * S.perk.prod), uc = upCost(b), mg = mainG(b.t);
-    h += `<div class="card"><div class="row"><div class="grow"><span class="tier t${d.t}">${TIER[d.t]}</span><span class="bname">${d.n}</span> <span class="mut">poz. ${b.l}/${LVMAX}</span></div></div>
-      <div class="lvbar"><i style="width:${b.l / LVMAX * 100}%"></i></div>
-      <div class="flow">${flowTxt(d, k * (b.pw || 1), lid)}</div>${b.st ? `<div class="warn">${esc(b.st)}</div>` : ''}${trBox(lid, b)}${zLine(lid, b)}
-      ${(() => { wkFix(b, lid); const need = staffNeed(b), r = b.wk / need; return `<button class="wkLine ${b.strike ? 'strike' : r < .98 ? 'low' : ''}" data-a="wkOpen" data-l="${lid}" data-id="${b.id}"><span>👷 <b>${b.wk.toLocaleString('pl-PL')}</b>${b.wa ? `+🏢${b.wa}` : ''}/${need.toLocaleString('pl-PL')}</span><span>${mIc(b.wm)} ${Math.round(b.wm)}%</span><span>${mL(b.ww, lid)}/h</span><span class="grow"></span><span class="go">${b.strike ? '✊ strajk' : b.wk < wkTgt(b) ? '🔎 rekrutacja ›' : 'Załoga ›'}</span></button>`; })()}
-      <div class="pwrow"><span class="mut small">Moc</span><div class="seg4">${PWS.map(v => `<button class="${(b.pw || 1) === v ? 'on' : ''}" data-a="bPw" data-l="${lid}" data-id="${b.id}" data-v="${v}">${v * 100}%</button>`).join('')}</div>
-        <button class="toggle ${b.auto !== false ? 'on' : ''}" data-a="bAuto" data-l="${lid}" data-id="${b.id}" title="Zwalnia, gdy towar nie schodzi">${b.auto !== false ? '✓ ' : ''}Pod zbyt</button></div>
-      <div class="btns">${b.l < LVMAX ? `<button class="btn s g" data-a="up" data-l="${lid}" data-id="${b.id}" ${!canL(lid, uc) ? 'disabled' : ''}>Ulepsz do ${uq(capQ(b.t, b.l + 1), mg)}/h — ${mL(uc, lid)}</button>` : '<span class="pos small" style="align-self:center">Maksymalny poziom</span>'}
-      <button class="btn s ${b.off ? 'p' : ''}" data-a="bOff" data-l="${lid}" data-id="${b.id}">${b.off ? '▶ Wznów' : '⏸ Zatrzymaj'}</button>
-      ${d.in && USER && DB ? `<button class="btn s" data-a="ordOpen" data-l="${lid}" data-id="${b.id}">👤 Skup od graczy</button>` : ''}
-      ${b.p ? `<button class="btn s" data-a="pInfo" data-l="${lid}" data-p="${b.p}">Działka</button>` : ''}
-      <button class="btn s" data-a="demo" data-l="${lid}" data-id="${b.id}">Sprzedaj za ${mL(bldValue(b), lid)}</button></div></div>`;
-  }
+  for (const b of L.bld) h += bCardHtml(lid, b);
   const dep = DEP.find(x => x.id === ui.dep);
   const selP = plots(L).find(p => p.id == ui.plot);
   h += `<div class="deph"><h2 class="grow">${dep ? `${dep.i} ${dep.n}` : `Wybierz dział przemysłu`}<span class="mut small"> · ${selP ? `budujesz na: ${pName(selP).toLowerCase()} (wolne ${pFree(L, selP)})` : plots(L).some(p => pFree(L, p) > 0) ? 'na pierwszej pasującej działce' : 'najpierw kup działkę'}</span></h2>
@@ -4466,11 +4501,36 @@ function incHtml(lid) { // co jedzie do składów w tej miejscowości
   if (!vs.length && !tr.length) return '';
   return `<div class="card inc"><b>🚚 W drodze do: ${esc(LOC[lid].n)}</b>${vs.map(v => `<div class="row small"><span class="grow">${esc(uName(v, !v.k))} — <b>${uq(v.q, v.g)} ${G[v.g].n}</b> → ${esc(stripN(v.dr || {}) || 'skład')}</span><span class="mut">za ${durTxt(Math.max(0, (v.tA || v.t1) - S.clock))}</span></div>`).join('')}
     ${tr.map(x => { const b = L.bld.find(y => y.id === x.b); return `<div class="row small"><span class="grow">↪ ${uq(x.q, x.g)} ${G[x.g].n}: ${esc(x.fn)} → ${esc(b ? B[b.t].n : 'skład')} <span class="mut">(wewnątrz miejscowości)</span></span><span class="mut">za ${durTxt(Math.max(0, x.t - S.clock))}</span></div>`; }).join('')}</div>`; }
+// ----- nowy interfejs: Handel › Rynek — Moje towary | Ceny i firmy | Kontrakty | Kantor -----
+const mSeg = M => `<div class="seg4 mSeg">${[['tow', '📦 Towary'], ['ceny', '💲 Ceny'], ['kt', '📄 Kontrakty'], ['kantor', '💱 Kantor']].map(([v, n]) => `<button class="${M === v ? 'on' : ''}" data-a="msub" data-v="${v}">${n}</button>`).join('')}</div>`;
+function mTow(lid, list) { // towary w miejscowości zbiorczo, z wartością i sprzedażą; składy zwinięte
+  const L = S.L[lid], ss = stores(L), agg = {};
+  for (const st of ss) for (const [g, q] of Object.entries(st.inv)) { if (!(q > 1e-3) || !G[g]) continue; const a = agg[g] || (agg[g] = { q: 0, m: 0, b: 0, src: null, sq: 0 }); a.q += q; if (st.k === 'b') a.b += q; else a.m += q;
+    if (q > a.sq && (st.k !== 'b' || !(B[st.o.t] && B[st.o.t].in && B[st.o.t].in[g]))) { a.sq = q; a.src = st.id; } }
+  const rows = Object.entries(agg).map(([g, a]) => ({ g, ...a, v: a.q * mkSellP(lid, g), nh: needH(lid, g) })).sort((x, y) => y.v - x.v), tv = rows.reduce((x, r) => x + r.v, 0);
+  let h = locChips(list, lid, 'ml') + `<div class="vSum"><div><b>${mL(tv, lid)}</b><span>wartość towarów</span></div><div><b>${qty(stUsed(S, lid))} / ${qty(stCap(S, lid))} t</b><span>zajęte miejsce</span></div><div><b>${rows.length}</b><span>${pl(rows.length, 'towar', 'towary', 'towarów')}</span></div></div>`;
+  h += incHtml(lid);
+  h += rows.length ? `<div class="vSecH">Twoje towary w ${esc(LOC[lid].n)}<span>${rows.length}</span></div>` + rows.map(r => { const bn = bestNear(lid, r.g), used = r.nh > 1e-9;
+    return `<div class="mRow"><div class="grow"><div class="vN"><b>${G[r.g].n}</b><em>${uq(r.q, r.g)} · ${mL(r.v, lid)}</em></div>
+      <small>${r.b > 1e-3 && r.m > 1e-3 ? `magazyn ${uq(r.m, r.g)} · w zakładach ${uq(r.b, r.g)}` : r.b > 1e-3 ? 'w składach zakładów' : 'w magazynie'}${used ? ` · zakłady biorą ~${uq(r.nh, r.g)}/h (na ${durTxt(r.q / r.nh * 36e5)})` : ''}</small>
+      ${bn && !used ? `<small>Najlepiej: ${esc(bn.f.n)}, ${esc(LOC[bn.id].n)} — ${mL(bn.p, bn.id)}/${G[r.g].u}</small>` : ''}</div>
+      ${r.src && !used ? `<button class="btn s g" data-a="goSell" data-l="${lid}" data-src="${r.src}" data-g="${r.g}">Sprzedaj</button>` : used ? '<span class="mut small">surowiec</span>' : ''}</div>`; }).join('')
+    : '<div class="card mut">Pusto — w tej miejscowości nie masz teraz towaru.</div>';
+  h += `<div class="vSecH">Składy i magazyny<span>${ss.length}</span></div>` + ss.map(st => { const used = invW(st.inv), gs = Object.entries(st.inv).filter(([g, q]) => q > 1e-3 && G[g]);
+    return `<details class="mSt" data-k="ms${st.id}" ${dOpen('ms' + st.id, false) ? 'open' : ''}><summary><span class="vI">${st.k === 'm' ? '📦' : st.k === 'y' ? '🧱' : '🏭'}</span><span class="grow"><b>${esc(st.n)}</b>
+      <small>${st.k !== 'y' ? `${qty(used)} / ${qty(st.cap)} t` : 'plac'}${gs.length ? ` · ${gs.slice(0, 3).map(([g]) => G[g].n.toLowerCase()).join(', ')}${gs.length > 3 ? '…' : ''}` : ' · pusto'}</small>
+      ${st.k !== 'y' ? `<span class="vB ${used > st.cap * .9 ? 'r' : ''}"><i style="width:${Math.min(100, used / st.cap * 100)}%"></i></span>` : ''}</span></summary>
+      <div>${gs.map(([g, q]) => `<div class="row small" style="padding:5px 0;border-top:1px solid var(--line)"><span class="grow">${G[g].n}</span><b>${uq(q, g)}</b></div>`).join('') || '<div class="mut small">Pusto.</div>'}${st.o ? mlogHtml(st.o) : ''}</div></details>`; }).join('');
+  return h; }
 function vMagazyn() {
   const list = LOCS.filter(l => S.L[l.id]);
   if (!S.L[ui.ml]) ui.ml = S.L[S.hl] ? S.hl : list[0].id;
-  const lid = ui.ml, L = S.L[lid], l = LOC[lid], ss = stores(L);
-  let h = (UI2 ? '' : `<button class="zGo" data-tab="zysk">💰 <b>Zyski na towarach</b><span class="mut small">koszt i zysk na 1 sztuce każdego wyrobu ›</span></button>`) + kantor() + `<h2>Składy i magazyny</h2>` + locChips(list, lid, 'ml');
+  const lid = ui.ml, L = S.L[lid], l = LOC[lid], ss = stores(L), V2 = v2(), MS = V2 ? (ui.msub || 'tow') : '';
+  if (V2 && MS === 'tow') return mSeg(MS) + mTow(lid, list);
+  if (V2 && MS === 'kt') return mSeg(MS) + kontrakty();
+  if (V2 && MS === 'kantor') return mSeg(MS) + kantor();
+  let h = V2 ? mSeg(MS) : (UI2 ? '' : `<button class="zGo" data-tab="zysk">💰 <b>Zyski na towarach</b><span class="mut small">koszt i zysk na 1 sztuce każdego wyrobu ›</span></button>`) + kantor() + `<h2>Składy i magazyny</h2>` + locChips(list, lid, 'ml');
+  if (!V2) {
   h += `<div class="card"><div class="row"><b class="grow">${flag(l.cc)} ${l.n}</b><span class="mut small">${qty(stUsed(S, lid))} / ${qty(stCap(S, lid))} t</span></div>
     <div class="mut small">Każdy zakład ma własny skład (~4 h produkcji), nadmiar idzie do magazynu. Zakłady w tej miejscowości same biorą surowce z magazynów — przywieziony towar szybko przechodzi do zakładu. Towar sprzedajesz, wysyłając pojazd do firmy.</div></div>` + incHtml(lid);
   for (const st of ss) {
@@ -4484,7 +4544,7 @@ function vMagazyn() {
           ${bn ? `<div class="mut small">Najlepiej: ${esc(bn.f.n)}, ${esc(LOC[bn.id].n)} — ${mL(bn.p, bn.id)}/${G[g].u}</div>` : ''}</div>
           <button class="btn s g" data-a="goSell" data-l="${lid}" data-src="${st.id}" data-g="${g}">Wyślij</button></div>`; }).join('') : '<div class="mut small" style="margin-top:6px">Pusto.</div>'}${st.o ? mlogHtml(st.o) : ''}</div>`;
   }
-  h += kontrakty();
+  h += kontrakty(); }
   // rynek w wybranej miejscowości: firmy i ceny
   if (!LOC[ui.pl]) ui.pl = lid;
   const pl = ui.pl, pL = LOC[pl], pd = ui.pdep || 'all', pg = GK.filter(g => pd === 'all' || GDEP(g) === pd), fs = firmsAll(pl);
@@ -5074,14 +5134,91 @@ function vehDests(at) { // Twoje miejscowości na tym samym lądzie + 25 najbli�
 }
 const dOpen = (k, def) => { const o = ui.open || (ui.open = {}); if (o[k] === undefined) o[k] = def; return o[k]; };
 document.addEventListener('toggle', e => { const t = e.target; if (t.dataset && t.dataset.k && (t.classList.contains('more') || t.classList.contains('vgrp'))) (ui.open || (ui.open = {}))[t.dataset.k] = t.open; }, true);
+// ----- nowy interfejs: Transport — krótkie wiersze pojazdów, okno szczegółów, zakładka Zlecenia -----
+function vWarn(u, ship) { // krótko: co blokuje pojazd
+  if (!ship && !drvsOf(S, u).length) return 'brak kierowcy';
+  if (u.st === 'idle' && !(u.q > 0)) { const r = u.r; if (r && G[r.g] && noCarry(u, ship, r.g)) return noCarry(u, ship, r.g); if (u.wait && /brak pieniędzy|🚫/.test(u.wait)) return u.wait.replace(/^🚫 /, ''); }
+  return ''; }
+function vCat(u, ship) { if (vWarn(u, ship)) return 'warn'; if (u.st !== 'idle') return 'mv'; return u.r || (!ship && grpOf(u)) ? 'wait' : 'free'; }
+function vRow(u, ship) {
+  const t = gNow(), mv = u.st !== 'idle', gq = !ship && grpOf(u), w = vWarn(u, ship), n = uRq(u).length; let st, sub = '', eta = '', bar = '';
+  if (mv) { const ph = t < u.tD ? 'Załadunek' : t < u.tA ? (u.job === 'pick' ? 'Jedzie po towar' : u.job === 'home' ? 'Wraca do garażu' : 'Wiezie') : u.job === 'pick' ? 'Odbiera towar' : 'Rozładunek';
+    st = `${ph} → ${LOC[u.to].n}`; sub = u.q ? `${uq(u.q, u.g)} ${G[u.g].n.toLowerCase()}` : u.wg && G[u.wg] ? `po: ${G[u.wg].n.toLowerCase()}` : '';
+    eta = durTxt(Math.max(0, u.t1 - t)); bar = `<span class="vB"><i style="width:${clamp((t - u.t0) / Math.max(1, u.t1 - u.t0), 0, 1) * 100}%"></i></span>`; }
+  else { st = u.pend ? 'Rozliczenie z graczem…' : w ? '' : u.wait ? u.wait.replace(/^[^\wąćęłńóśźżĄĆĘŁŃÓŚŹŻ]+/, '') : u.r ? 'Czeka' : 'Wolny — wyślij go w kurs'; sub = LOC[u.at].n; }
+  const tag = gq ? `👥 ${gq.n}` : n > 1 ? `📋 ${n} ${pl(n, 'zlecenie', 'zlecenia', 'zleceń')}` : u.r ? `🔁 ${G[u.r.g] ? G[u.r.g].n : ''}` : '';
+  return `<button class="vRow ${mv ? 'mv' : ''} ${w ? 'bad' : ''}" data-a="vOpen" data-k="${ship ? 'sf' : 'vf'}" data-id="${u.id}"><span class="vI">${uIc(u, ship)}</span>
+    <span class="vT"><span class="vN"><b>${esc(uName(u, ship).replace(/ z naczepą| z przyczepą| \(.*?\)/g, ''))}</b>${tag ? `<em>${esc(tag)}</em>` : ''}</span>
+    <small>${w ? `<span class="neg">⚠ ${esc(w)}</span>` : esc(st)}${sub ? ` · ${esc(sub)}` : ''}</small>${bar}</span><span class="vE">${eta ? `<b>${eta}</b>` : ''}<i>›</i></span></button>`; }
+function vSheetHtml() { const [k, id] = ui.vsh || [], ship = k === 'sf', u = (ship ? S.ships : S.veh).find(x => x.id == id); if (!u) return '';
+  return `<div class="sheet vshS"><div class="row" style="margin-bottom:8px"><span class="grow mut small">${ship ? 'Statek' : 'Pojazd'} · dotknij ikony, żeby pokazać na mapie</span><button class="btn s" data-a="close">Zamknij</button></div>${vCard(u, ship, 0)}</div>`; }
+function vSheet(k, id) { ui.vsh = [k, id]; const m = $('modal'); m.hidden = false; ui.vshH = vSheetHtml(); m.innerHTML = ui.vshH; if (!ui.vshH) { m.hidden = true; ui.vsh = null; } }
+function vLog2() { // lista pojazdów: filtry, sekcje wg stanu, grupy w skrócie
+  const all = allU(), hm = [...new Set(all.map(([u, sh]) => sh ? '~sh' : u.home))], gsel = hm.includes(ui.vgar) ? ui.vgar : '', F = ui.vflt || '';
+  const vis = all.filter(([u, sh]) => !gsel || (gsel === '~sh' ? sh : !sh && u.home === gsel)), cnt = c => vis.filter(([u, sh]) => vCat(u, sh) === c).length;
+  let h = `<div class="vSum">${[['', 'Wszystkie', vis.length], ['warn', '⚠ Uwaga', cnt('warn')], ['mv', 'W trasie', cnt('mv')], ['wait', 'Czekają', cnt('wait')], ['free', 'Wolne', cnt('free')]].filter(([c, , n]) => !c || n || F === c)
+    .map(([c, t, n]) => `<button class="${F === c ? 'on' : ''} ${c}" data-a="vflt" data-v="${c}"><b>${n}</b><span>${t}</span></button>`).join('')}</div>`;
+  if (hm.length > 1) h += `<div class="chips vGar"><button class="${!gsel ? 'on' : ''}" data-a="vgar" data-v="">Wszystkie garaże</button>${hm.map(x => `<button class="${gsel === x ? 'on' : ''}" data-a="vgar" data-v="${x}">${x === '~sh' ? '🚢 Statki' : `🅿️ ${esc(LOC[x] ? LOC[x].n : '?')}`}</button>`).join('')}</div>`;
+  h += `<div class="fab q4"><button class="btn p" data-a="dpNew" data-v="send">🚚 Kurs</button><button class="btn" data-a="dpNew" data-v="in">📥 Przywóz</button><button class="btn b" data-a="dpNew" data-v="buy">🛒 Zakupy</button><button class="btn" data-a="imOpen">🌍 Import</button></div>`;
+  if (!all.length) h += `<div class="card"><b>Nie masz jeszcze pojazdów</b><div class="mut small" style="margin-top:4px">Kup pierwszy pojazd niżej, w „Garaże i nowe pojazdy”.</div></div>`;
+  const SEC = [['warn', '⚠ Wymagają uwagi'], ['mv', 'W trasie'], ['wait', 'Czekają na kurs'], ['free', 'Wolne']];
+  for (const [c, t] of SEC) { if (F && F !== c) continue; const vs = vis.filter(([u, sh]) => vCat(u, sh) === c); if (!vs.length) continue;
+    vs.sort((a, b) => c === 'mv' ? (a[0].t1 || 0) - (b[0].t1 || 0) : a[0].id - b[0].id);
+    h += `<div class="vSec ${c}"><div class="vSecH">${t}<span>${vs.length}</span></div>${vs.map(([u, sh]) => vRow(u, sh)).join('')}</div>`; }
+  if (S.veh.length) h += vGroups();
+  h += vImports();
+  return h; }
+function zlAll() { // wszystkie zlecenia: pojazdów (poza grupami) i okien grup
+  const A = [];
+  for (const [u, sh] of allU()) { if (!sh && grpOf(u)) continue; uRq(u).forEach((t, j) => A.push({ t, u, sh, j })); }
+  for (const gr of S.vg || []) gr.sch.forEach((x, i) => slotRq(x).forEach((t, j) => A.push({ t, gr, i, j })));
+  return A.filter(z => z.t && z.t.pk && G[z.t.g]); }
+function zlState(z) { // stan zlecenia: pasek zapasu, pilność, opis
+  const t = z.t, Q = t.iq && S.iq && S.iq[t.iq];
+  if (!Q) return { u: .7, bar: null, lab: t.dr && t.dr.k === 'st' ? 'trasa w kółko' : t.auto ? 'wywóz do najlepszego odbiorcy' : 'trasa w kółko', cls: '' };
+  if (Q.m === 'tot') { const f = Q.x > 0 ? Q.done / Q.x : 0; return { u: .5, bar: f, lab: `przywiezione ${uq(Q.done, Q.g)} z ${uq(Q.x, Q.g)}`, cls: 'tot' }; }
+  const nh = needH(Q.lid, Q.g), have = stockAt(S, Q.lid, Q.g, rqSkip(t, Q.lid)), X = Q.m === 'need' ? nh * needHrs(Q, t) : Q.x, ug = rqUrg(S, t, z.u);
+  if (Q.m === 'need' && !(nh > 1e-9)) return { u: 1.5, bar: null, lab: `zakłady w ${LOC[Q.lid].n} teraz tego nie biorą · jest ${uq(have, Q.g)}`, cls: 'ok' };
+  return { u: ug, bar: X > 1e-9 ? clamp(have / X, 0, 1) : 1, lab: `${uq(have, Q.g)} z ${uq(X, Q.g)}${nh > 1e-9 ? ` · starczy na ${durTxt(have / nh * 36e5)}` : ''}`, cls: ug < .25 ? 'hot' : ug < .5 ? 'warm' : 'ok' }; }
+const ZLM = { tot: 'Razem', fix: 'Stała ilość', keep: 'Zapas', need: 'Pod zapotrzebowanie' };
+function zlCard(z) {
+  const t = z.t, Q = t.iq && S.iq && S.iq[t.iq], st = zlState(z), who = z.gr ? `👥 ${esc(z.gr.n)}${z.gr.sch.length > 1 ? ` · okno ${z.i + 1} (${winTxt(z.gr.sch[z.i])})` : ''}` : `${uIc(z.u, z.sh)} ${esc(uName(z.u, z.sh))}`;
+  const vs = z.gr ? z.gr.vs.map(id => S.veh.find(v => v.id === id)).filter(Boolean) : [z.u], now = vs.filter(v => v.r && (t.iq ? v.r.iq === t.iq : v.r === t) && v.st !== 'idle');
+  const open = z.gr ? `data-a="grpEd" data-id="${z.gr.id}"` : `data-a="vOpen" data-k="${z.sh ? 'sf' : 'vf'}" data-id="${z.u.id}"`;
+  const del = z.gr ? `data-a="grpRqDel" data-id="${z.gr.id}" data-i="${z.i}" data-v="${z.j}"` : `data-a="rqDel" data-k="${z.sh ? 'sf' : 'vf'}" data-id="${z.u.id}" data-v="${z.j}"`;
+  return `<div class="zlC ${st.cls}"><button class="zlM" ${open}><span class="zlI">${rIc(t)}</span><span class="grow"><b>${G[t.g].n}</b> <span class="mut">${Q ? ZLM[Q.m] || '' : ''}</span>
+      <small>${esc(stripN(t.pk))} → ${t.auto ? 'najlepszy odbiorca' : esc(stripN(t.dr))}</small>
+      ${st.bar != null ? `<span class="zlB"><i style="width:${st.bar * 100}%"></i></span>` : ''}<small class="zlL">${st.cls === 'hot' ? '<b class="neg">pilne</b> · ' : st.cls === 'warm' ? '<b class="warnT">niedługo</b> · ' : ''}${esc(st.lab)}</small>
+      <small>${who}${now.length ? ` · <span class="pos">${now.map(v => `${z.gr ? esc(uName(v, false).replace(/ z naczepą| z przyczepą| \(.*?\)/g, '')) + ' ' : ''}${v.q ? `wiezie ${uq(v.q, v.g)}` : 'jedzie'} (${durTxt(Math.max(0, v.t1 - gNow()))})`).join(', ')}</span>` : ''}</small></span></button>
+    <button class="btn s zlD" ${del} aria-label="Usuń zlecenie">🗑</button></div>`; }
+function vZlec() {
+  const A = zlAll().map(z => ({ ...z, s: zlState(z) })).sort((a, b) => a.s.u - b.s.u);
+  let h = `<div class="zlTop"><div class="grow"><b>${A.length ? `${A.length} ${pl(A.length, 'zlecenie', 'zlecenia', 'zleceń')}` : 'Zlecenia'}</b><small>Stałe przywozy i wywozy — pojazdy robią je same, najpierw najpilniejsze</small></div><button class="btn p" data-a="zlNew">+ Nowe</button></div>`;
+  if (!A.length) return h + `<div class="card mut">Nie masz jeszcze zleceń. Dodaj przywóz surowców do zakładu albo wywóz wyrobów — pojazd albo grupa będzie je robić w kółko.</div>`;
+  const hot = A.filter(z => z.s.cls === 'hot' || z.s.cls === 'warm'), rest = A.filter(z => !hot.includes(z));
+  if (hot.length) h += `<div class="vSecH">Brakuje albo zaraz zabraknie<span>${hot.length}</span></div>` + hot.map(zlCard).join('');
+  if (rest.length) h += `<div class="vSecH">${hot.length ? 'Reszta' : 'Wszystkie'}<span>${rest.length}</span></div>` + rest.map(zlCard).join('');
+  return h; }
+function zlNewSheet() { // nowe zlecenie: rodzaj i kto ma wozić
+  const T = ui.zlT || 'in', m = $('modal'); m.hidden = false;
+  const gs = (S.vg || []).filter(g => g.vs.length), vs = allU().filter(([u, sh]) => sh || !grpOf(u));
+  m.innerHTML = `<div class="sheet"><div class="row"><b class="grow" style="font-size:18px">📋 Nowe zlecenie</b><button class="btn s" data-a="close">Zamknij</button></div>
+    <label class="f">Co robić?</label><div class="seg3">${[['in', '📥 Przywóz', 'do Twojego magazynu'], ['send', '📤 Wywóz', 'Twój towar do odbiorcy'], ['buy', '🛒 Zakupy', 'kup i przywieź']].map(([v, n]) => `<button class="${T === v ? 'on' : ''}" data-a="zlT" data-v="${v}">${n}</button>`).join('')}</div>
+    <label class="f" style="margin-top:12px">Kto ma wozić?</label>
+    ${gs.length ? `<div class="mut small" style="margin:0 0 4px">Grupy — zlecenie dostają wszystkie pojazdy grupy</div>${gs.map(g => g.sch.map((x, i) => `<button class="zlW" data-a="grpRt" data-id="${g.id}" data-i="${i}" data-v="${T}" data-q="${x.r ? 1 : ''}"><span>👥</span><span class="grow"><b>${esc(g.n)}</b><small>${g.vs.length} ${pl(g.vs.length, 'pojazd', 'pojazdy', 'pojazdów')}${g.sch.length > 1 ? ` · okno ${i + 1}: ${winTxt(x)}` : ''} · ${slotRq(x).length} ${pl(slotRq(x).length, 'zlecenie', 'zlecenia', 'zleceń')}</small></span><i>›</i></button>`).join('')).join('')}` : ''}
+    ${vs.length ? `<div class="mut small" style="margin:8px 0 4px">Pojedyncze pojazdy${gs.length ? ' (bez tych w grupach)' : ''}</div>${vs.map(([u, sh]) => `<button class="zlW" data-a="dpNew" data-v="${T}" data-id="${u.id}" data-sh="${sh ? 1 : ''}" data-q="${uRq(u).length ? 1 : ''}" data-rt="1"><span>${uIc(u, sh)}</span><span class="grow"><b>${esc(uName(u, sh))}</b><small>${capTxt(u, sh)} · ${esc(LOC[u.home || u.at] ? LOC[u.home || u.at].n : '')} · ${uRq(u).length ? `${uRq(u).length} ${pl(uRq(u).length, 'zlecenie', 'zlecenia', 'zleceń')}` : 'bez zleceń'}</small></span><i>›</i></button>`).join('')}` : '<div class="mut small">Nie masz pojazdów.</div>'}</div>`; }
 function vLogistyka() {
   if (ui.dp) return vDispatch();
   ui.dpAnim = null;
   const noDn = S.veh.filter(u => !drvsOf(S, u).length).length, nApp = (S.jobs || []).filter(a => a.st === 'on').reduce((a, j) => a + (j.apps || []).length, 0);
-  const lseg = `<div class="seg3 q2"><button class="${ui.lsub !== 'drv' ? 'on' : ''}" data-a="lsub" data-v="veh">🚚 Pojazdy</button><button class="${ui.lsub === 'drv' ? 'on' : ''}" data-a="lsub" data-v="drv">👥 Kierowcy${noDn ? ` ⚠️ ${noDn}` : nApp ? ` 📨 ${nApp}` : ''}</button></div>`;
+  const lseg = v2() ? `<div class="seg3 q3"><button class="${!['drv', 'zl'].includes(ui.lsub) ? 'on' : ''}" data-a="lsub" data-v="veh">🚚 Pojazdy</button><button class="${ui.lsub === 'zl' ? 'on' : ''}" data-a="lsub" data-v="zl">📋 Zlecenia</button><button class="${ui.lsub === 'drv' ? 'on' : ''}" data-a="lsub" data-v="drv">👥 Kierowcy${noDn ? ` ⚠️${noDn}` : nApp ? ` 📨${nApp}` : ''}</button></div>`
+    : `<div class="seg3 q2"><button class="${ui.lsub !== 'drv' ? 'on' : ''}" data-a="lsub" data-v="veh">🚚 Pojazdy</button><button class="${ui.lsub === 'drv' ? 'on' : ''}" data-a="lsub" data-v="drv">👥 Kierowcy${noDn ? ` ⚠️ ${noDn}` : nApp ? ` 📨 ${nApp}` : ''}</button></div>`;
   if (ui.lsub === 'drv') return lseg + vDrivers();
+  if (ui.lsub === 'zl' && v2()) return lseg + vZlec();
   const all = allU(), mv = all.filter(([u]) => u.st !== 'idle').length, nr = all.filter(([u]) => u.r).length;
-  let h = lseg + `<div class="fstat"><div class="live"><b>${mv}</b><span>w trasie</span></div><div><b>${all.length - mv}</b><span>wolne</span></div><div><b>${nr}</b><span>trasy w kółko</span></div></div>`;
+  let h = '';
+  if (v2()) h = lseg + vLog2(); else {
+  h = lseg + `<div class="fstat"><div class="live"><b>${mv}</b><span>w trasie</span></div><div><b>${all.length - mv}</b><span>wolne</span></div><div><b>${nr}</b><span>trasy w kółko</span></div></div>`;
   h += `<div class="fab"><button class="btn p" data-a="dpNew" data-v="send">🚚 Wyślij</button><button class="btn" data-a="dpNew" data-v="in">📥 Przywóz</button><button class="btn b" data-a="dpNew" data-v="buy">🛒 Zakupy</button></div>`;
   h += vImports();
   if (S.veh.length) h += vGroups();
@@ -5094,7 +5231,7 @@ function vLogistyka() {
       ${vs.map(u => vCard(u, false, vi++)).join('')}</details>`;
   }
   if (S.ships.length) h += `<details class="vgrp" data-k="vgships" ${dOpen('vgships', true) ? 'open' : ''}><summary><span class="gi">🚢</span><span class="grow"><b>Statki</b><small>${S.ships.length} · ${S.ships.filter(u => u.st !== 'idle').length} w rejsie</small></span></summary>
-      ${S.ships.map(u => vCard(u, true, vi++)).join('')}</details>`;
+      ${S.ships.map(u => vCard(u, true, vi++)).join('')}</details>`; }
   // --- garaże i pojazdy ---
   const gars = Object.keys(S.L).filter(l => S.L[l].gar);
   h += `<details class="more" data-k="gar" ${dOpen('gar', !S.veh.length) ? 'open' : ''}><summary>Garaże i nowe pojazdy${gars.length ? ` · ${gars.length}` : ''}</summary><div>`;
@@ -5215,7 +5352,7 @@ function applyUI2(on) {
 }
 if (MQD && MQD.addEventListener) MQD.addEventListener('change', () => { if (v2() && SCH === 'auto') { applyUI2(true); render(true); } });
 function hSeg2() { // Handel: Rynek · Giełda · Internet
-  return `<div class="hSeg">${[['magazyn', 'Rynek', 'kantor, składy, ceny'], ['zysk', 'Zyski', 'na towarach'], ['gielda', 'Giełda', 'gracze'], ['bazar', 'Internet', 'ogłoszenia, praca']].map(([t, n, d]) => `<button class="${ui.tab === t ? 'on' : ''}" data-tab="${t}"><b>${n}</b><small>${d}</small></button>`).join('')}</div>`;
+  return `<div class="hSeg">${[['magazyn', 'Rynek', 'towary, ceny, kantor'], ['zysk', 'Zyski', 'na towarach'], ['gielda', 'Giełda', 'gracze'], ['bazar', 'Internet', 'ogłoszenia, praca']].map(([t, n, d]) => `<button class="${ui.tab === t ? 'on' : ''}" data-tab="${t}"><b>${n}</b><small>${d}</small></button>`).join('')}</div>`;
 }
 function v2Todo() { // co wymaga uwagi — od najpilniejszego
   const T = [], stop = [], wait = [], strike = [];
@@ -5349,6 +5486,7 @@ function headOf() {
   if (t === 'pulpit') { const n = v2Todo().length; return { t: 'Pulpit', s: n ? `${n} ${pl(n, 'sprawa czeka', 'sprawy czekają', 'spraw czeka')} na Ciebie` : 'Wszystko działa' }; }
   if (t === 'wiecej') return { t: 'Więcej', s: 'Firma i finanse, ranking, mapa, ustawienia' };
   if (t === 'firma') return { t: v2() ? 'Firma i finanse' : 'Firma', s: `${S.ceo ? 'Prezes ' + esc(S.ceo) + ', ' : ''}siedziba: ${esc(LOC[S.hl].n)}` };
+  if (t === 'budowa' && S && pOver()) { const n = Object.values(S.L).reduce((x, L) => x + L.bld.filter(b => B[b.t]).length, 0), m = Object.values(S.L).filter(L => L.bld.length).length; return { t: 'Produkcja', s: `${n} ${pl(n, 'zakład', 'zakłady', 'zakładów')} w ${m} ${pl(m, 'miejscowości', 'miejscowościach', 'miejscowościach')}` }; }
   if (t === 'budowa') { const l = LOC[ui.bl]; return l ? { t: esc(l.n), s: `${flag(l.cc)} ${esc(cName(l.cc))}${l.pop ? ', ' + popTxt(l.pop) + ' mieszk.' : ''}` } : { t: 'Budowa', s: '' }; }
   if (t === 'magazyn') return { t: 'Rynek', s: 'Kantor, składy, kontrakty, ceny', a: '<button class="btn s b" data-a="dpNew" data-v="buy">🛒 Zakupy</button>' };
   if (t === 'logistyka') { const all = allU(), mv = all.filter(([u]) => u.st !== 'idle').length; return { t: 'Transport', s: all.length ? `${mv} w trasie, ${all.length - mv} wolnych` : 'Pojazdy i statki' }; }
@@ -5496,6 +5634,8 @@ function render(force) {
   if (!VIEWS[ui.tab]) ui.tab = v2() ? 'pulpit' : 'firma';
   if (v2()) document.body.dataset.sec = SEC2[ui.tab] || 'd';
   v.innerHTML = (v2() && (ui.tab === 'magazyn' || ui.tab === 'gielda') ? hSeg2() : '') + VIEWS[ui.tab]();
+  if (ui.bsh) { const m = $('modal'), sh = m.querySelector('.bshS'); if (m.hidden || !sh) ui.bsh = null; else { const x = bSheetHtml(); if (!x) { m.hidden = true; ui.bsh = null; } else if (x !== ui.bshH) { const y = sh.scrollTop; m.innerHTML = x; ui.bshH = x; const s2 = m.querySelector('.bshS'); if (s2) s2.scrollTop = y; } } }
+  if (ui.vsh) { const m = $('modal'), sh = m.querySelector('.vshS'); if (m.hidden || !sh || ui.dp) ui.vsh = null; else { const x = vSheetHtml(); if (!x) { m.hidden = true; ui.vsh = null; } else if (x !== ui.vshH) { const y = sh.scrollTop; m.innerHTML = x; ui.vshH = x; const s2 = m.querySelector('.vshS'); if (s2) s2.scrollTop = y; } } }
   if (ui.tab === 'bazar') { const c = v.querySelector('.bzCats'), on = c && c.querySelector('.on'); if (c) c.scrollLeft = ui.bzCatX ?? (on ? Math.max(0, on.offsetLeft - (c.clientWidth - on.offsetWidth) / 2) : 0); }
   if (ui.dpTop) { ui.dpTop = false; v.scrollTop = 0; }
   if (ui.tab !== ui.animTab && !RM) { // wejście zakładki: karty wjeżdżają kaskadowo
@@ -5556,7 +5696,7 @@ function settings() {
 // ================== AKCJE ==================
 function act(a, d) {
   switch (a) {
-    case 'tab': ui.tab = d.t; $('view').scrollTop = 0; break;
+    case 'tab': if (d.t === 'budowa' && ui.tab !== 'budowa' && !ui.placeB) ui.psub = null; ui.tab = d.t; $('view').scrollTop = 0; break;
     case 'bc': ui.bc = d.c; break;
     case 'bl': {
       ui.bl = d.l; ui.bc = LOC[d.l].c;
@@ -5671,7 +5811,7 @@ function act(a, d) {
       zoomAt(cid, z.k * (+d.z > 0 ? 2 : .5), sx, sy); break;
     }
     case 'ml': ui.ml = d.l; break;
-    case 'goBuild': ui.bc = d.c; ui.tab = 'budowa'; break;
+    case 'goBuild': ui.bc = d.c; ui.tab = 'budowa'; ui.psub = 'build'; break;
     case 'lic': {
       const c = licCost(d.cc), cu = curOfCC(d.cc); if (S.lic[d.cc] || !canC(S, cu, c)) return;
       payC(S, cu, c); S.lic[d.cc] = true; S.c[LOC[ui.bl].c] = {}; addNews(S, `Licencja: ${cName(d.cc)}`); toast(`${flag(d.cc)} Licencja na ${cName(d.cc)}!`); break;
@@ -5681,8 +5821,8 @@ function act(a, d) {
       payC(S, curOf(d.l), c); fin(S, 'biuro', -c); (S.off = S.off || {})[cc] = { lid: d.l, t: S.clock };
       addNews(S, `🏢 ${o ? 'Przeniesiono biuro' : 'Otwarto biuro'}: ${LOC[d.l].n} (${cName(cc)}) — ${mL(c, d.l)}, czynsz ${mL(offRent(d.l), d.l)}/dobę`); toast(`🏢 Biuro w ${LOC[d.l].n} — możesz kupować działki w: ${cName(cc)}`); break; }
     case 'plotPick': ui.placeB = { k: 'plot', lid: d.l, sz: +d.sz }; ui.flyB = d.l; break;
-    case 'pMove': $('modal').hidden = true; ui.bc = LOC[d.l].c; ui.bl = d.l; ui.tab = 'budowa'; ui.placeB = { k: 'mvp', lid: d.l, id: +d.p }; ui.flyB = d.l; window.scrollTo({ top: 0, behavior: 'smooth' }); break;
-    case 'bGo': $('modal').hidden = true; ui.bc = LOC[d.l].c; ui.bl = d.l; ui.tab = 'budowa'; ui.panTo = true; break;
+    case 'pMove': $('modal').hidden = true; ui.bc = LOC[d.l].c; ui.bl = d.l; ui.tab = 'budowa'; ui.psub = 'build'; ui.placeB = { k: 'mvp', lid: d.l, id: +d.p }; ui.flyB = d.l; window.scrollTo({ top: 0, behavior: 'smooth' }); break;
+    case 'bGo': $('modal').hidden = true; ui.bc = LOC[d.l].c; ui.bl = d.l; ui.tab = 'budowa'; ui.psub = 'build'; ui.panTo = true; break;
     case 'pbOff': ui.placeB = null; break;
     case 'zysk': zyskSheet(d.l, d.id); return;
     case 'snapT': ui.snap = ui.snap === false; try { localStorage.setItem('xyx_snap', ui.snap ? '1' : '0'); } catch (e) {} break;
@@ -5701,7 +5841,7 @@ function act(a, d) {
     }
     case 'pSel': ui.plot = ui.plot == d.p ? null : +d.p; break;
     case 'pInfo': plotSheet(d.l, d.p); return;
-    case 'pBuild': $('modal').hidden = true; ui.plot = +d.p; ui.bl = d.l; ui.bc = LOC[d.l].c; ui.tab = 'budowa'; ui.dep = null; render(true);
+    case 'pBuild': $('modal').hidden = true; ui.plot = +d.p; ui.bl = d.l; ui.bc = LOC[d.l].c; ui.tab = 'budowa'; ui.psub = 'build'; ui.dep = null; render(true);
       setTimeout(() => { const e = document.querySelector('.deph'); if (e) e.scrollIntoView({ behavior: 'smooth' }); }, 60); return;
     case 'pLv': case 'pSize': {
       const L = S.L[d.l], p = plots(L).find(x => x.id == d.p); if (!p) return;
@@ -5820,7 +5960,7 @@ function act(a, d) {
       else ui.dp = { m: 'send', st: 0, dir: 1, g: o.g, fixG: true, fixD: { k: 'f', lid: o.lid, id: 'o:' + o.id, la, lo, g: o.g, pr: o.price, n: `${bName(o.bt)}, gracz ${clean(o.name || '?')} (${LOC[o.lid].n})` } };
       break;
     }
-    case 'dpNew': ui.tab = 'logistyka'; ui.dp = { m: ['buy', 'in'].includes(d.v) ? d.v : 'send', st: 0, dir: 1 }; if (d.id) { ui.dp.vid = d.id; ui.dp.ship = !!d.sh; } if (d.q) { ui.dp.addQ = true; ui.dp.rt = true; } if (ui.snap === 'peek') setSnap('half'); break;
+    case 'dpNew': $('modal').hidden = true; ui.vsh = null; ui.tab = 'logistyka'; ui.dp = { m: ['buy', 'in'].includes(d.v) ? d.v : 'send', st: 0, dir: 1 }; if (d.id) { ui.dp.vid = d.id; ui.dp.ship = !!d.sh; } if (d.q) { ui.dp.addQ = true; ui.dp.rt = true; } if (d.rt) ui.dp.rt = true; if (ui.snap === 'peek') setSnap('half'); break;
     case 'dpVehLoad': { const sh = !!d.sh, u = uFind(d.id, sh); if (!u || !u.q) return; const [la, lo] = uHere(u);
       ui.tab = 'logistyka'; ui.dp = { m: 'send', st: 2, dir: 1, g: u.g, vid: u.id, ship: sh, pick: { k: 'veh', vid: u.id, ship: sh, lid: u.at, la, lo, g: u.g, have: u.q, n: uName(u, sh) } }; break; }
     case 'dpAfter': if (ui.dp) ui.dp.after = d.v; break;
@@ -5863,6 +6003,15 @@ function act(a, d) {
     case 'toPraca': if (ui.tab !== 'bazar') { ui.tab = 'bazar'; ui.brOpen = Date.now(); } brNav({ s: 'pr', c: d.v || 'all', err: null }, 650); break;
     case 'toDrv': ui.tab = 'logistyka'; ui.lsub = 'drv'; ui.dp = null; $('view').scrollTop = 0; break;
     case 'lsub': ui.lsub = d.v; $('view').scrollTop = 0; break;
+    case 'vOpen': vSheet(d.k, d.id); return;
+    case 'msub': ui.msub = d.v; $('view').scrollTop = 0; break;
+    case 'bOpen': bSheet(d.l, d.id); return;
+    case 'psub': ui.psub = d.v; $('view').scrollTop = 0; break;
+    case 'pfl': ui.pfl = d.v; break;
+    case 'zlNew': zlNewSheet(); return;
+    case 'zlT': ui.zlT = d.v; zlNewSheet(); return;
+    case 'vflt': ui.vflt = ui.vflt === d.v ? '' : d.v; break;
+    case 'vgar': ui.vgar = d.v; break;
     case 'prC': brNav({ s: 'pr', c: d.v, err: null }, 380); break;
     case 'prMore': ui.prMore = (ui.prMore || 1) + 1; break;
     case 'prOpen': ui.cv = null; cvOpen(d.id, d.s); return;
@@ -6079,7 +6228,7 @@ document.addEventListener('click', e => {
   if (ui.place && e.target.closest('.lmap svg')) { placeAt(e, e.target.closest('.lmap svg')); return; }
   const t = e.target.closest('[data-a],[data-tab]');
   if (!t) { if (e.target.id === 'modal') $('modal').hidden = true; return; }
-  if (t.dataset.tab) { if (ui.tab === t.dataset.tab) { ui.camT = null; setSnap(ui.snap === 'peek' ? 'half' : ui.snap); } else if (t.dataset.tab === 'bazar') { ui.brOpen = Date.now(); brLoad(ui.brEver ? 380 : 750); ui.brEver = 1; } ui.tab = t.dataset.tab; $('view').scrollTop = 0; render(true); return; }
+  if (t.dataset.tab) { if (t.dataset.tab === 'budowa' && ui.tab !== 'budowa' && !ui.placeB) ui.psub = null; if (ui.tab === t.dataset.tab) { ui.camT = null; setSnap(ui.snap === 'peek' ? 'half' : ui.snap); } else if (t.dataset.tab === 'bazar') { ui.brOpen = Date.now(); brLoad(ui.brEver ? 380 : 750); ui.brEver = 1; } ui.tab = t.dataset.tab; $('view').scrollTop = 0; render(true); return; }
   if (t.disabled) return;
   act(t.dataset.a, t.dataset);
 });
