@@ -637,7 +637,7 @@ function trFeed(s, lid, L) { // zakład sam ściąga brakujący wsad z innych dz
       if (!bp) bp = posOf(lid, b);
       for (const { st, km } of srcs.map(st => { const q = stPos(lid, st); return { st, km: kmLL(bp[0], bp[1], q[0], q[1]) }; }).sort((x, y) => x.km - y.km)) { if (want <= 1e-6) break;
         const q = Math.min(want, st.inv[g]); st.inv[g] -= q; if (st.inv[g] < 1e-9) delete st.inv[g]; mLog(st.o, g, q, 'out', `→ ${d.n} (dowóz wewnętrzny)`, 1);
-        fee += trFee(q * G[g].w, km); free -= q * G[g].w; want -= q;
+        { const f1 = trFee(q * G[g].w, km); fee += f1; pxAdd(s, g, 't', f1, 0); } free -= q * G[g].w; want -= q;
         const t = Math.ceil((s.clock + trMin(km) * 6e4) / TRQ) * TRQ, fn = st.k === 'b' ? st.n : st.k === 'm' ? 'magazyn' : 'plac', ex = (L.tr || []).find(x => x.b === b.id && x.g === g && x.t === t);
         if (ex) ex.q += q; else (L.tr = L.tr || []).push({ b: b.id, g, q, fn, km: Math.round(km * 100) / 100, t }); } } }
   if (fee > 0) { payC(s, curOf(lid), fee); fin(s, 'wewn', -fee); }
@@ -851,7 +851,7 @@ function sellNPC(s, f, g, q) { // sprzedaż do firmy; najpierw kontrakt (stała 
   if (c) { const di = cDay(s, c), left = Math.max(0, c.per - (c.done[di] || 0)), qc = Math.min(qq, left); if (qc > 0) { rev += qc * c.price; c.done[di] = (c.done[di] || 0) + qc; qq -= qc; } }
   if (qq > 0) { rev += fPrice(s, f, g, qq / 2) * qq; const fm = (s.fm = s.fm || {})[f.id] || (s.fm[f.id] = {}); fm[g] = (fm[g] || 0) + qq; s.m[g].sat += qq * .02; mkAdd(f, g, qq); }
   rev *= (1 + .04 * s.perk.sell) * (1 - taxOf(f.lid));
-  earnC(s, curOf(f.lid), rev); fin(s, 'sprz', rev); fq(s, 2, g, q); if (s.tut) s.tut.sold = true; return rev;
+  earnC(s, curOf(f.lid), rev); fin(s, 'sprz', rev); fq(s, 2, g, q); pxAdd(s, g, 's', rev, q); if (s.tut) s.tut.sold = true; return rev;
 }
 function fxAuto(s, c, usd, why) { // tylko zakupy za granicą: brakującą walutę sprzedawcy wymienia z waluty siedziby (potem z innych), prowizja jak w kantorze
   let need = usd * rate(c, s) - wal(s, c); if (need <= 1e-6) return 0; const hc = homeCur(s), got0 = need;
@@ -867,7 +867,7 @@ function buyFrom(s, f, g, q) { // zakup od firmy (hurt, marża 15%); zwraca kupi
   if (c !== homeCur(s)) fxAuto(s, c, pu * q, `zakup: ${f.n} (${LOC[f.lid].n})`);
   const can = wal(s, c) / rate(c, s) / pu;
   q = fl(Math.min(q, can)); if (q <= 0) return 0;
-  payC(s, c, pu * q); fin(s, 'zak', -pu * q); fq(s, 3, g, q); const fm = (s.fm = s.fm || {})[f.id] || (s.fm[f.id] = {}); fm[g] = (fm[g] || 0) - q; s.m[g].sat -= q * .02; mkAdd(f, g, -q); return q;
+  payC(s, c, pu * q); fin(s, 'zak', -pu * q); fq(s, 3, g, q); pxAdd(s, g, 'b', pu * q, q); const fm = (s.fm = s.fm || {})[f.id] || (s.fm[f.id] = {}); fm[g] = (fm[g] || 0) - q; s.m[g].sat -= q * .02; mkAdd(f, g, -q); return q;
 }
 // ===== KONTRAKTY =====
 const DAY = 864e5;
@@ -908,12 +908,12 @@ function sell(s, lid, g, q) {
   if (q <= 0) return 0;
   const rev = sellPrice(g, q, s) * lpf(lid, g) * T(lid).sell * q * (1 - taxOf(lid));
   s.m[g].sat += q; L.inv[g] -= q; if (L.inv[g] < 1e-6) delete L.inv[g];
-  earnC(s, curOf(lid), rev); fin(s, 'sprz', rev); fq(s, 2, g, q); if (s.tut) s.tut.sold = true; return rev;
+  earnC(s, curOf(lid), rev); fin(s, 'sprz', rev); fq(s, 2, g, q); pxAdd(s, g, 's', rev, q); if (s.tut) s.tut.sold = true; return rev;
 }
 function buy(s, lid, g, q) {
   const cost = buyPrice(g, q, s) * lpf(lid, g) * q;
   if (q <= 0 || !canC(s, curOf(lid), cost)) return false;
-  payC(s, curOf(lid), cost); fin(s, 'zak', -cost); fq(s, 3, g, q); s.m[g].sat -= q; add(ensureL(s, lid), g, q); return cost;
+  payC(s, curOf(lid), cost); fin(s, 'zak', -cost); fq(s, 3, g, q); pxAdd(s, g, 'b', cost, q); s.m[g].sat -= q; add(ensureL(s, lid), g, q); return cost;
 }
 const taxOf = lid => TIERS[tierOf(LOC[lid].cc)].tax * (typeof S !== 'undefined' && S && sseOn(S, LOC[lid].rg) ? .5 : 1); // strefa ekonomiczna: połowa podatku
 const landOf = lid => Math.round(T(lid).land * TIERS[tierOf(LOC[lid].cc)].land);
@@ -1023,7 +1023,7 @@ const near = (a, b) => a && b && kmLL(a[0], a[1], b[0], b[1]) < .3;
 function depart(s, u, ship, p) { // wyjazd odcinka; zwraca koszt albo 0, gdy brak pieniędzy
   const T = planTimes(s, u, ship, p), from = p.from || u.at;
   if (!canC(s, curOf(from), T.fee)) return 0;
-  if (T.fee) { payC(s, curOf(from), T.fee); fin(s, 'trans', -T.fee); }
+  if (T.fee) { payC(s, curOf(from), T.fee); fin(s, 'trans', -T.fee); const gg = u.q > 0 ? u.g : (u.r && u.r.g) || u.wg; if (gg) pxAdd(s, gg, 't', T.fee, u.q > 0 ? u.q : 0); }
   if (!ship && p.rt && p.rt.km) { // licznik kilometrów i przegląd co 15 000 km
     u.odo = (u.odo || 0) + p.rt.km;
     while (u.odo - (u.svc || 0) >= SVC_KM) { u.svc = (u.svc || 0) + SVC_KM; const c = svcCost(u); payC(s, curOf(from), c); fin(s, 'poj', -c);
@@ -1258,6 +1258,14 @@ function tstr(h) { const t = new Date((S && S.clock) || gNow()), d = Math.floor(
 const FIN = { imp: 'Import: fracht, cło, terminal', wewn: 'Przewóz między działkami (wózek zakładu)', biuro: 'Biura w państwach (czynsz, otwarcie)', plac: 'Płace kierowców', placz: 'Płace pracowników zakładów (etat)', placa: 'Agencja pracy w zakładach', sprz: 'Sprzedaż towaru', zak: 'Zakup towaru', prod: 'Produkcja (płatna raz na dobę)', zakl: 'Utrzymanie zakładów (raz na dobę)', dz: 'Działki i magazyny',
   gar: 'Garaże (raz na dobę)', port: 'Porty', poj: 'Przeglądy pojazdów (co 15 000 km)', trans: 'Paliwo, kierowcy, cło', kary: 'Kary z kontraktów', kred: 'Odsetki i kary kredytów', dot: 'Dotacje' };
 function fin(s, k, v) { if (v) { const c = s.fc || (s.fc = {}); c[k] = (c[k] || 0) + v; } }
+// ----- opłacalność: średnie ceny towarów i koszty zakładów (ważone, starsze dane tracą połowę wagi co dobę) -----
+const PX_F = ['bv', 'bq', 'sv', 'sq', 'tv', 'tq'];
+function pxAdd(s, g, k, usd, q) { // k: b — kupno (z importem: fracht i cło), s — sprzedaż (netto), t — transport (koszt; ilość = przewiezione z ładunkiem)
+  if (!G[g] || !(usd > 0 || q > 0)) return; const P = s.px || (s.px = {}), o = P[g] || (P[g] = { t: s.clock }), w = Math.pow(.5, Math.max(0, s.clock - (o.t || s.clock)) / 864e5);
+  if (w < 1) for (const f of PX_F) if (o[f]) o[f] *= w; o.t = s.clock; o[k + 'v'] = (o[k + 'v'] || 0) + (usd || 0); o[k + 'q'] = (o[k + 'q'] || 0) + (q || 0); if (k !== 't') o[k + 'T'] = s.clock; }
+function ekAdd(s, b, c, outs, h) { // koszty zakładu (płace, agencja, utrzymanie, działka) i co wyprodukował; h — godziny
+  const e = b.ek || (b.ek = { c: 0, o: {}, h: 0, t: s.clock }), w = Math.pow(.5, Math.max(0, s.clock - e.t) / 864e5);
+  if (w < 1) { e.c *= w; e.h *= w; for (const x in e.o) e.o[x] *= w; } e.t = s.clock; if (c) e.c += c; if (h) e.h += h; if (outs) for (const g in outs) e.o[g] = (e.o[g] || 0) + outs[g]; }
 function fq(s, i, g, q) { if (q > 0 && G[g]) { const c = s.fc || (s.fc = {}), m = c.q || (c.q = {}), a = m[g] || (m[g] = [0, 0, 0, 0]); a[i] += q; } } // 0 wyprodukowane, 1 zużyte, 2 sprzedane, 3 kupione
 function finSum(s) { // średnio na godzinę: ostatnie (do) 24 pełne godziny + zaczęta godzina — liczy się od razu
   const fh = s.fh || [], fr = s.hT && s.clock ? clamp(1 - (s.hT - s.clock) / HOUR, 0, 1) : 0, H = fh.length + fr, r = {}, q = {};
@@ -1726,7 +1734,7 @@ function wkHourly(s) { // płace, rekrutacja, morale, strajki
   if (asleep(s)) return;
   const pay = {}, ulga = (s.hour || 0) < START_H ? .5 : 1; // na starcie gry płace załóg o połowę (jak utrzymanie)
   for (const { lid, b } of allB(s)) {
-    const c = curOf(lid), v = wkHourCost(b) * ulga; if (v > 0) pay[c] = (pay[c] || 0) + v;
+    const c = curOf(lid), v = wkHourCost(b) * ulga; if (v > 0) pay[c] = (pay[c] || 0) + v; if (B[b.t]) ekAdd(s, b, v, null, 1);
     const tg = wkTgt(b);
     if (b.wk < tg) { b.wkF = (b.wkF || 0) + wkRate(b, lid); const n = Math.min(tg - b.wk, Math.floor(b.wkF)); if (n > 0) { b.wk += n; b.wkF -= n; } }
     else { b.wkF = 0; if (b.wk > tg) b.wk = tg; }
@@ -2220,7 +2228,7 @@ function pendKt(p) { // dostawa na kontrakt gracza: zapłata z zablokowanej kwot
     return { took, price: x.price, name: x.from, day };
   })).then(r => {
     S.pend.shift();
-    if (r.took > 0) { const rev = r.took * r.price * (1 - taxOf(p.lid)); earnC(S, curOf(p.lid), rev); fin(S, 'sprz', rev); fq(S, 2, p.g, r.took);
+    if (r.took > 0) { const rev = r.took * r.price * (1 - taxOf(p.lid)); earnC(S, curOf(p.lid), rev); fin(S, 'sprz', rev); fq(S, 2, p.g, r.took); pxAdd(S, p.g, 's', rev, r.took);
       const c = (S.ct || []).find(c => c.fid === p.fid); if (c) c.done[r.day] = (c.done[r.day] || 0) + r.took;
       addNews(S, `📄 Kontrakt gracza ${clean(r.name || '?')}: zapłata ${mL(rev, p.lid)} za ${uq(r.took, p.g)} ${G[p.g].n}`); }
     if (p.q - (r.took || 0) > 1e-9) pendNPC({ ...p, q: p.q - (r.took || 0) }); // ponad normę — sprzedaż na miejscu
@@ -2648,7 +2656,7 @@ function drvHourly(s) { // co godzinę: płace (+25% nocą), nadgodziny (+25%), 
   for (const d of s.drv || []) if (d.vid != null && !s.veh.some(v => v.id === d.vid)) { d.vid = null; addNews(s, `👤 ${d.n} przechodzi do rezerwy — jego pojazdu nie ma już w firmie`); }
   for (const d of s.drv || []) {
     const u = s.veh.find(v => v.id === d.vid);
-    if (inWin({ h0: d.sh[0], h1: d.sh[1] }, h)) { const c = curOfCC(d.cc), v = d.w * (1 + (night ? NIGHT_K : 0)); pay[c] = (pay[c] || 0) + v; d.paidT = (d.paidT || 0) + v; if (night) d.nD = (d.nD || 0) + v - d.w; if (!onLeave(d)) { d.hW = (d.hW || 0) + 1; if (u && u.st !== 'idle') d.x = (d.x || 0) + 1; } } // urlop płatny
+    if (inWin({ h0: d.sh[0], h1: d.sh[1] }, h)) { const c = curOfCC(d.cc), v = d.w * (1 + (night ? NIGHT_K : 0)); pay[c] = (pay[c] || 0) + v; if (u && (u.st !== 'idle' || u.r)) { const gg = u.q > 0 ? u.g : (u.r && u.r.g) || u.wg; if (gg) pxAdd(s, gg, 't', v, 0); } d.paidT = (d.paidT || 0) + v; if (night) d.nD = (d.nD || 0) + v - d.w; if (!onLeave(d)) { d.hW = (d.hW || 0) + 1; if (u && u.st !== 'idle') d.x = (d.x || 0) + 1; } } // urlop płatny
     d.m = clamp((d.m ?? 70) + (drvTarget(d) - (d.m ?? 70)) * .04, 0, 100);
   }
   for (const u of s.veh) { // nadgodziny: zmiana się skończyła, a pojazd jeszcze jedzie (kończy kurs, wraca do bazy)
@@ -3048,16 +3056,16 @@ function prod(s, dt) { // produkcja i koszty za dt godzin
       const room = stores(L).filter(st => st.id === own || ((!auto || nd) && st.k === 'm')).reduce((a, st) => a + stFreeOf(st), 0);
       if (room < ow * k * f) { f = Math.max(0, room / (ow * k)); if (f <= 1e-4) { b.st = auto ? 'Czeka — pełny skład zakładu' : 'Stoi — pełny skład i magazyn'; continue; } miss.push('miejsca w składzie'); }
       const lim = fa < f; f = Math.min(f, fa);
-      { const tot = b.wk + (b.wa || 0), ag = Math.max(0, Math.min(b.wa || 0, tot * f - b.wk)); b.waU = ag; if (ag > 0) { const x = agHourCost(b, ag) * dt * ulga; agc += x; } } // agencja: tylko tylu, ilu trzeba do tej produkcji
+      { const tot = b.wk + (b.wa || 0), ag = Math.max(0, Math.min(b.wa || 0, tot * f - b.wk)); b.waU = ag; if (ag > 0) { const x = agHourCost(b, ag) * dt * ulga; agc += x; ekAdd(s, b, x); } } // agencja: tylko tylu, ilu trzeba do tej produkcji
       for (const g in d.in || {}) { takeLoc(L, b, g, d.in[g] * k * f); fq(s, 1, g, d.in[g] * k * f); }
-      for (const g in d.out) { const q = d.out[g] * k * f * locF(s, lid, d, g); putL(L, g, q, own, auto && !nd, `${d.n} (produkcja)`, own); fq(s, 0, g, q); }
+      { const oo = {}; for (const g in d.out) { const q = d.out[g] * k * f * locF(s, lid, d, g); putL(L, g, q, own, auto && !nd, `${d.n} (produkcja)`, own); fq(s, 0, g, q); oo[g] = q; } ekAdd(s, b, ox * f, oo); }
       L.pc = (L.pc || 0) + ox * f; fin(s, 'prod', -ox * f); b.cr = dt > 0 ? ox * f / dt : 0; // koszt produkcji narasta, płatny raz na dobę (daily)
       if (f >= .995 && sf < .98) { b.st = `Praca ${Math.round(sf * pw * 100)}% — za mało ludzi (${b.wk}/${staffNeed(b)})`; continue; }
       b.st = f < .995 ? (lim ? `Praca ${Math.round(f * pw * 100)}% — pod zbyt, towar schodzi wolniej` : `Praca ${Math.round(f * pw * 100)}% — mało: ${miss.join(', ')}`) : '';
     }
     } finally { STC.delete(L); STP.delete(L); }
     if (L.port) { const x = PORT_UPK * upkM * dt; u += x; fin(s, 'port', -x); }
-    for (const p of plots(L)) { const x = (plotCost(lid, p.sz) * PLOT_UPK * p.lv + (p.mg ? MAGC[p.sz] * MAG_UPK * p.mg : 0)) * upkM * dt; u += x; fin(s, 'dz', -x); }
+    for (const p of plots(L)) { const x = (plotCost(lid, p.sz) * PLOT_UPK * p.lv + (p.mg ? MAGC[p.sz] * MAG_UPK * p.mg : 0)) * upkM * dt; u += x; fin(s, 'dz', -x); const bs = L.bld.filter(b => b.p === p.id && B[b.t]); for (const b of bs) ekAdd(s, b, x / bs.length); }
     payC(s, curOf(lid), u); upk += u;
     if (agc > 0) { payC(s, curOf(lid), agc); fin(s, 'placa', -agc); }
   }
@@ -3067,7 +3075,7 @@ function daily(s) { // raz na dobę gry: produkcja z całej doby (suma faktyczne
   const upkM = Math.max(.3, 1 - .07 * s.perk.upk); let tot = 0, prd = 0;
   if (!asleep(s)) for (const cc in s.off || {}) { const o = s.off[cc]; if (!o || !LOC[o.lid]) continue; const r = offRent(o.lid); payC(s, curOf(o.lid), r); fin(s, 'biuro', -r); } // czynsz biur
   for (const lid in s.L) {
-    const L = s.L[lid], z = asleep(s) ? 0 : L.bld.reduce((a, b) => a + (B[b.t] ? cumCost(b.t, b.l) * .0002 * upkM : 0), 0), /* uśpione fabryki bez utrzymania */ g = L.gar ? GAR_UPK * L.gar * upkM : 0, pc = L.pc || 0;
+    const L = s.L[lid], z = asleep(s) ? 0 : L.bld.reduce((a, b) => { const x = B[b.t] ? cumCost(b.t, b.l) * .0002 * upkM : 0; if (x) ekAdd(s, b, x); return a + x; }, 0), /* uśpione fabryki bez utrzymania */ g = L.gar ? GAR_UPK * L.gar * upkM : 0, pc = L.pc || 0;
     L.pc = 0;
     if (z + g + pc > 0) { payC(s, curOf(lid), z + g + pc); fin(s, 'zakl', -z); fin(s, 'gar', -g); tot += z + g; prd += pc; }
   }
@@ -4207,7 +4215,7 @@ function vBudowa() {
     const d = B[b.t], k = capQ(b.t, b.l) * (1 + .08 * S.perk.prod), uc = upCost(b), mg = mainG(b.t);
     h += `<div class="card"><div class="row"><div class="grow"><span class="tier t${d.t}">${TIER[d.t]}</span><span class="bname">${d.n}</span> <span class="mut">poz. ${b.l}/${LVMAX}</span></div></div>
       <div class="lvbar"><i style="width:${b.l / LVMAX * 100}%"></i></div>
-      <div class="flow">${flowTxt(d, k * (b.pw || 1), lid)}</div>${b.st ? `<div class="warn">${esc(b.st)}</div>` : ''}${trBox(lid, b)}
+      <div class="flow">${flowTxt(d, k * (b.pw || 1), lid)}</div>${b.st ? `<div class="warn">${esc(b.st)}</div>` : ''}${trBox(lid, b)}${zLine(lid, b)}
       ${(() => { wkFix(b, lid); const need = staffNeed(b), r = b.wk / need; return `<button class="wkLine ${b.strike ? 'strike' : r < .98 ? 'low' : ''}" data-a="wkOpen" data-l="${lid}" data-id="${b.id}"><span>👷 <b>${b.wk.toLocaleString('pl-PL')}</b>${b.wa ? `+🏢${b.wa}` : ''}/${need.toLocaleString('pl-PL')}</span><span>${mIc(b.wm)} ${Math.round(b.wm)}%</span><span>${mL(b.ww, lid)}/h</span><span class="grow"></span><span class="go">${b.strike ? '✊ strajk' : b.wk < wkTgt(b) ? '🔎 rekrutacja ›' : 'Załoga ›'}</span></button>`; })()}
       <div class="pwrow"><span class="mut small">Moc</span><div class="seg4">${PWS.map(v => `<button class="${(b.pw || 1) === v ? 'on' : ''}" data-a="bPw" data-l="${lid}" data-id="${b.id}" data-v="${v}">${v * 100}%</button>`).join('')}</div>
         <button class="toggle ${b.auto !== false ? 'on' : ''}" data-a="bAuto" data-l="${lid}" data-id="${b.id}" title="Zwalnia, gdy towar nie schodzi">${b.auto !== false ? '✓ ' : ''}Pod zbyt</button></div>
@@ -4341,6 +4349,70 @@ function kontrakty() {
       <button class="btn s p" data-a="ctAcc" data-id="${esc(o.id)}" ${on.length >= CT_MAX ? 'disabled' : ''}>Przyjmij</button></div>`).join('') + `<button class="btn s p" style="margin-top:10px;width:100%" data-a="ktSite">📄 Wszystkie kontrakty — kontrakty.xyx</button>`;
   return h + `</div>`;
 }
+// ----- opłacalność: koszt i zysk na 1 sztukę wyrobu -----
+const PX_OLD = 3 * 864e5;
+function pxGet(g) { const o = S.px && S.px[g]; if (!o) return { b: null, s: null, t: 0, bq: 0, sq: 0 };
+  return { b: o.bq > 1e-9 && S.clock - (o.bT || 0) < PX_OLD ? o.bv / o.bq : null, s: o.sq > 1e-9 && S.clock - (o.sT || 0) < PX_OLD ? o.sv / o.sq : null, t: o.tq > 1e-9 ? o.tv / o.tq : 0, bq: o.bq || 0, sq: o.sq || 0 }; }
+function mkBuyP(lid, g) { let p = Infinity; for (const f of firmsOf(lid)) if (f.k !== 'hurtw' && f.gs.includes(g)) p = Math.min(p, fPrice(S, f, g) * 1.15); return isFinite(p) ? p : lBase(S, lid, g) * 1.15; } // rynek: kupno w tej miejscowości
+function mkSellP(lid, g) { const p = lPrice(S, lid, g); return (p > 0 ? p : lBase(S, lid, g)) * (1 + .04 * S.perk.sell) * (1 - taxOf(lid)); } // rynek: sprzedaż netto (po podatku)
+const ownMade = g => { let q = 0; for (const lid in S.L) for (const b of S.L[lid].bld) if (b.ek && b.ek.o[g]) q += b.ek.o[g]; return q; };
+function ovHour(lid, b) { // koszty zakładu na godzinę teraz (gdy nie ma jeszcze historii)
+  const L = S.L[lid], p = b.p != null && plots(L).find(x => x.id === b.p), upkM = Math.max(.3, 1 - .07 * S.perk.upk), n = p ? L.bld.filter(x => x.p === p.id && B[x.t]).length || 1 : 1;
+  return wkHourCost(b) + agHourCost(b, b.waU || 0) + cumCost(b.t, b.l) * .0002 * upkM / 24 + (p ? (plotCost(lid, p.sz) * PLOT_UPK * p.lv + (p.mg ? MAGC[p.sz] * MAG_UPK * p.mg : 0)) * upkM / n : 0); }
+function ownCost(g, depth) { // koszt własny towaru z Twoich zakładów (średnia ważona produkcją)
+  if (depth > 3) return null; let c = 0, q = 0;
+  for (const lid in S.L) for (const b of S.L[lid].bld) { const m = b.ek && b.ek.o[g]; if (!(m > 1e-9)) continue; const u = unitEcon(lid, b, depth), r = u && u.find(x => x.g === g); if (r) { c += r.cost * m; q += m; } }
+  return q > 0 ? c / q : null; }
+function inPrice(lid, g, depth) { // cena wsadu: kupowany (średnia + transport), własny (koszt własny + transport) albo rynek
+  const x = pxGet(g), own = ownMade(g);
+  if (own > x.bq || x.b == null) { const c = own > 0 ? ownCost(g, depth + 1) : null; if (c != null) return { p: c + x.t, src: 'own', tr: x.t, b: c }; }
+  if (x.b != null) return { p: x.b + x.t, src: 'buy', tr: x.t, b: x.b };
+  return { p: mkBuyP(lid, g), src: 'mk', tr: 0, b: mkBuyP(lid, g) };
+}
+function unitEcon(lid, b, depth = 0) { // na 1 jednostkę każdego wyrobu: wsady, koszty zakładu, sprzedaż, zysk (faktycznie i po cenach rynkowych)
+  const d = B[b.t]; if (!d || !d.out) return null; const e = b.ek, outs = Object.keys(d.out).map(g => ({ g, q: d.out[g] * locF(S, lid, d, g) }));
+  const vm = outs.map(o => o.q * Math.max(1e-9, mkSellP(lid, o.g))), vt = vm.reduce((a, v) => a + v, 0) || 1;
+  return outs.map(({ g, q }, i) => { const sh = vm[i] / vt, made = (e && e.o[g]) || 0;
+    const rows = Object.keys(d.in || {}).map(gi => { const per = d.in[gi] * sh / q, a = inPrice(lid, gi, depth), pm = mkBuyP(lid, gi); return { g: gi, per, pa: a.p, src: a.src, tr: a.tr, b: a.b, pm, ca: per * a.p, cm: per * pm }; });
+    let ov, ovS; if (made > 1e-6 && e.h > .5) { ov = e.c * sh / made; ovS = 'fakt'; }
+    else { const rate = capQ(b.t, b.l) * (1 + .08 * S.perk.prod) * (b.pw || 1) * Math.max(.05, staffF(b)) * q; ov = rate > 0 ? ovHour(lid, b) * sh / rate : 0; ovS = 'szac'; }
+    const sp = pxGet(g), saleM = mkSellP(lid, g), sale = sp.s != null ? sp.s - sp.t : saleM, inA = rows.reduce((a, r) => a + r.ca, 0), inM = rows.reduce((a, r) => a + r.cm, 0);
+    const rate = made > 1e-6 && e.h > .5 ? made / e.h : 0;
+    return { g, rows, ov, ovS, cost: inA + ov, costM: inM + ov, sale, saleSrc: sp.s != null ? 'sprz' : 'mk', saleTr: sp.s != null ? sp.t : 0, saleM, prof: sale - inA - ov, profM: saleM - inM - ov, rate }; });
+}
+const usedBy = g => { const n = new Set(); for (const lid in S.L) for (const b of S.L[lid].bld) { const d = B[b.t]; if (d && d.in && d.in[g]) n.add(d.n); } return [...n]; };
+const pctTxt = (a, b) => b > 1e-9 ? `${a >= 0 ? '+' : ''}${Math.round(a / b * 100)}%` : '';
+const sgn = (v, f) => `<b class="${v >= 0 ? 'pos' : 'neg'}">${v >= 0 ? '+' : '−'}${f(Math.abs(v))}</b>`;
+function zLine(lid, b) { // jedna linijka w karcie zakładu
+  const u = unitEcon(lid, b); if (!u || !u.length) return ''; const m = u.reduce((a, x) => (x.sale * (x.rate || 1) > a.sale * (a.rate || 1) ? x : a), u[0]), ph = u.reduce((a, x) => a + x.prof * x.rate, 0);
+  return `<button class="zLine" data-a="zysk" data-l="${lid}" data-id="${b.id}"><span>💰 Na 1 ${esc(G[m.g].u)} ${G[m.g].n.toLowerCase()}: ${sgn(m.prof, v => mL(v, lid))} <span class="mut">(${pctTxt(m.prof, m.sale)})</span></span><span class="mut">${ph ? `${ph >= 0 ? '+' : '−'}${mL(Math.abs(ph), lid)}/h` : ''} ›</span></button>`; }
+function zyskHtml(lid, b) { // rozpiska na 1 sztukę
+  const u = unitEcon(lid, b), d = B[b.t]; if (!u) return '';
+  const SRC = { buy: 'kupujesz', own: 'z Twojej produkcji', mk: 'nie kupujesz — cena rynkowa' }, M = v => mL(v, lid);
+  return u.map(x => { const nm = `${G[x.g].n.toLowerCase()}`, un = esc(G[x.g].u), sh = x.sale > 1e-9;
+    return `<div class="zT"><div class="zH">Na 1 ${un} ${nm}<span>Twoje</span><span>Rynek</span></div>
+      ${x.rows.map(r => `<div class="zR"><div class="grow"><b>${G[r.g].n}</b> <span class="mut">${uq(r.per, r.g)}</span><small>${SRC[r.src]}${r.src !== 'mk' ? ` · ${M(r.b)}/${esc(G[r.g].u)}${r.tr > 1e-9 ? ` + transport ${M(r.tr)}` : ''}` : ''}</small></div><span>${M(r.ca)}</span><span class="mut">${M(r.cm)}</span></div>`).join('')}
+      <div class="zR"><div class="grow"><b>Zakład</b><small>płace, agencja, utrzymanie, działka${x.ovS === 'szac' ? ' — szacunek z obecnej obsady' : ' — średnio z ostatnich dni'}</small></div><span>${M(x.ov)}</span><span class="mut">${M(x.ov)}</span></div>
+      <div class="zR zS"><div class="grow"><b>Koszt razem</b></div><span>${M(x.cost)}</span><span class="mut">${M(x.costM)}</span></div>
+      <div class="zR"><div class="grow"><b>Sprzedaż</b><small>${x.saleSrc === 'sprz' ? `średnio ze sprzedaży${x.saleTr > 1e-9 ? `, po odjęciu transportu ${M(x.saleTr)}` : ''}` : `jeszcze nie sprzedajesz — cena rynkowa${usedBy(x.g).length ? ` (używasz w: ${usedBy(x.g).join(', ')})` : ''}`}, po podatku</small></div><span>${M(x.sale)}</span><span class="mut">${M(x.saleM)}</span></div>
+      <div class="zR zP"><div class="grow"><b>Zysk na 1 ${un}</b></div><span>${sgn(x.prof, M)}<small>${pctTxt(x.prof, x.sale)}</small></span><span>${sgn(x.profM, M)}<small>${pctTxt(x.profM, x.saleM)}</small></span></div>
+      ${x.rate > 1e-9 ? `<div class="zF">Produkujesz ok. ${uq(x.rate, x.g)}/h → ${sgn(x.prof * x.rate, M)}/h, ${sgn(x.prof * x.rate * 24, M)}/dobę</div>` : '<div class="zF mut">Zakład jeszcze nie produkował — koszt zakładu szacowany.</div>'}</div>`; }).join('')
+    + `<div class="mut small" style="margin-top:8px">„Twoje” — średnie z Twoich zakupów i sprzedaży (świeższe ważą więcej), z transportem i płacami kierowców. „Rynek” — ceny teraz w ${esc(LOC[lid].n)}.</div>`; }
+function zyskSheet(lid, id) { const b = S.L[lid] && S.L[lid].bld.find(x => x.id == id); if (!b) return; $('modal').hidden = false;
+  $('modal').innerHTML = `<div class="sheet"><div class="row"><b class="grow" style="font-size:17px">💰 ${B[b.t].n} · ${esc(LOC[lid].n)}</b><button class="btn s" data-a="close">Zamknij</button></div>
+    <div class="mut small" style="margin:4px 0 10px">Ile kosztuje i ile zarabiasz na 1 sztuce wyrobu</div>${zyskHtml(lid, b)}</div>`; }
+function vZysk() { // wszystkie zakłady i towary
+  const rows = []; for (const lid in S.L) for (const b of S.L[lid].bld) { const u = unitEcon(lid, b); if (u) for (const x of u) rows.push({ lid, b, x }); }
+  rows.sort((a, c) => c.x.prof * c.x.rate - a.x.prof * a.x.rate || c.x.prof - a.x.prof); const H = v => mH(v), tot = rows.reduce((a, r) => a + r.x.prof * r.x.rate, 0);
+  let h = `${UI2 ? hSeg2() : ''}<h2>💰 Zyski na towarach</h2><div class="card"><div class="row"><span class="grow">Zakłady razem (przy obecnej produkcji)</span>${sgn(tot, H)}<span class="mut">/h</span></div>
+    <div class="mut small">Koszt = surowce (z transportem) + płace, agencja, utrzymanie zakładu i działki. Dotknij zakładu — rozpiska na 1 sztukę.</div></div>`;
+  h += rows.length ? `<div class="card zList"><div class="zH">Zakład · wyrób<span>Koszt / cena</span><span>Zysk</span></div>${rows.map(({ lid, b, x }) => `<button class="zR" data-a="zysk" data-l="${lid}" data-id="${b.id}"><div class="grow"><b>${B[b.t].n}</b> <span class="mut">${esc(LOC[lid].n)}</span><small>na 1 ${esc(G[x.g].u)} ${G[x.g].n.toLowerCase()}${x.rate > 1e-9 ? ` · ${uq(x.rate, x.g)}/h` : ''}</small></div>
+      <span>${H(x.cost)}<small>${H(x.sale)}</small></span><span>${sgn(x.prof, H)}<small>${x.rate > 1e-9 ? `${x.prof * x.rate >= 0 ? '+' : '−'}${H(Math.abs(x.prof * x.rate))}/h` : pctTxt(x.prof, x.sale)}</small></span></button>`).join('')}</div>` : '<div class="card mut">Nie masz jeszcze zakładów.</div>';
+  const gs = Object.keys(S.px || {}).filter(g => G[g]).map(g => ({ g, ...pxGet(g) })).filter(x => x.b != null || x.s != null || x.t > 0).sort((a, c) => G[a.g].n.localeCompare(G[c.g].n, 'pl'));
+  h += `<h2>Ceny Twoich towarów</h2>${gs.length ? `<div class="card zList"><div class="zH">Towar<span>Kupujesz</span><span>Sprzedajesz</span></div>${gs.map(x => `<div class="zR"><div class="grow"><b>${G[x.g].n}</b> <span class="mut">za 1 ${esc(G[x.g].u)}</span>${x.t > 1e-9 ? `<small>transport ${H(x.t)}/${esc(G[x.g].u)}</small>` : ''}</div>
+      <span>${x.b != null ? H(x.b) : '—'}<small>rynek ${H(mkBuyP(S.hl, x.g))}</small></span><span>${x.s != null ? H(x.s) : '—'}<small>rynek ${H(mkSellP(S.hl, x.g))}</small></span></div>`).join('')}
+    <div class="mut small" style="margin-top:6px">Średnie z ostatnich dni (świeższe ważą więcej); rynek — ${esc(LOC[S.hl].n)} teraz.</div></div>` : '<div class="card mut">Kup albo sprzedaj coś — tu pojawią się Twoje średnie ceny.</div>'}`;
+  return h; }
 function needH(lid, g) { // ile towaru g na godzinę biorą zakłady w miejscowości
   const L = S.L[lid]; if (!L) return 0; const pm = 1 + .08 * S.perk.prod; let n = 0;
   for (const b of L.bld) { const d = B[b.t]; if (!d || !d.in || !d.in[g] || b.off) continue; n += d.in[g] * capQ(b.t, b.l) * pm * (b.pw || 1) * Math.max(.3, staffF(b)); }
@@ -4361,7 +4433,7 @@ function vMagazyn() {
   const list = LOCS.filter(l => S.L[l.id]);
   if (!S.L[ui.ml]) ui.ml = S.L[S.hl] ? S.hl : list[0].id;
   const lid = ui.ml, L = S.L[lid], l = LOC[lid], ss = stores(L);
-  let h = kantor() + `<h2>Składy i magazyny</h2>` + locChips(list, lid, 'ml');
+  let h = (UI2 ? '' : `<button class="zGo" data-tab="zysk">💰 <b>Zyski na towarach</b><span class="mut small">koszt i zysk na 1 sztuce każdego wyrobu ›</span></button>`) + kantor() + `<h2>Składy i magazyny</h2>` + locChips(list, lid, 'ml');
   h += `<div class="card"><div class="row"><b class="grow">${flag(l.cc)} ${l.n}</b><span class="mut small">${qty(stUsed(S, lid))} / ${qty(stCap(S, lid))} t</span></div>
     <div class="mut small">Każdy zakład ma własny skład (~4 h produkcji), nadmiar idzie do magazynu. Zakłady w tej miejscowości same biorą surowce z magazynów — przywieziony towar szybko przechodzi do zakładu. Towar sprzedajesz, wysyłając pojazd do firmy.</div></div>` + incHtml(lid);
   for (const st of ss) {
@@ -4590,7 +4662,7 @@ function imBuy() {
   const Q = imQuote(o, I.m, I.to, I.q, g); if (!Q.ok) { toast(Q.why); return; }
   if (!canL(I.to, Q.tot)) { toast(`Za mało ${curOf(I.to)} — wymień w kantorze`); return; }
   payC(S, curOf(I.to), Q.tot); fin(S, 'zak', -Q.buy); fin(S, 'imp', -(Q.fr + Q.duty + Q.cus + Q.ins));
-  fq(S, 3, g, I.q); const fm = (S.fm = S.fm || {})[o.f.id] || (S.fm[o.f.id] = {}); fm[g] = (fm[g] || 0) - I.q; if (S.m[g]) S.m[g].sat -= I.q * .02; mkAdd(o.f, g, -I.q);
+  fq(S, 3, g, I.q); pxAdd(S, g, 'b', Q.tot, I.q); const fm = (S.fm = S.fm || {})[o.f.id] || (S.fm[o.f.id] = {}); fm[g] = (fm[g] || 0) - I.q; if (S.m[g]) S.m[g].sat -= I.q * .02; mkAdd(o.f, g, -I.q);
   (S.imp = S.imp || []).push({ id: 'im' + S.nid++, g, q: I.q, left: I.q, m: I.m, from: o.lid, fn: o.f.n, to: I.to, mid: I.m === 'road' ? I.mid : null, t0: S.clock, t1: S.clock + Q.t, st: 'go', tot: Q.tot });
   addNews(S, `🌍 Import: ${uq(I.q, g)} ${G[g].n} z ${LOC[o.lid].n} (${cName(LOC[o.lid].cc)}) — ${IMM[I.m].ic} ${IMM[I.m].n}, dotrze za ${durTxt(Q.t)} do: ${LOC[I.to].n}`);
   toast(`🌍 Zamówiono — ${IMM[I.m].ic} dotrze za ${durTxt(Q.t)}`); ui.im = null; $('modal').hidden = true; save(); render(true);
@@ -5082,8 +5154,8 @@ const NAV2 = [
   ['magazyn', 'Handel', '<path d="M4 4h16l-1.6 8.2a2 2 0 0 1-2 1.6H8.2L7.6 16H19v2H5l1.7-8.6L5.3 6H4V4Zm5 16.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Zm10 0a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z"/>'],
   ['wiecej', 'Więcej', '<path d="M5 10.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm7 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm7 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Z"/>'],
 ];
-const SEC2 = { pulpit: 'd', budowa: 'p', logistyka: 't', magazyn: 'h', gielda: 'h', bazar: 'h', firma: 'm', ranking: 'm', wiecej: 'm' };
-const NAVT2 = t => ({ gielda: 'magazyn', bazar: 'magazyn', firma: 'wiecej', ranking: 'wiecej' })[t] || t;
+const SEC2 = { pulpit: 'd', budowa: 'p', logistyka: 't', magazyn: 'h', gielda: 'h', bazar: 'h', zysk: 'h', firma: 'm', ranking: 'm', wiecej: 'm' };
+const NAVT2 = t => ({ gielda: 'magazyn', bazar: 'magazyn', zysk: 'magazyn', firma: 'wiecej', ranking: 'wiecej' })[t] || t;
 const v2 = () => document.body.classList.contains('v2');
 let UI2 = (() => { try { return localStorage.getItem('xyx_ui2') === '1'; } catch (e) { return false; } })();
 let SCH = (() => { try { return localStorage.getItem('xyx_sch') || 'auto'; } catch (e) { return 'auto'; } })();
@@ -5104,7 +5176,7 @@ function applyUI2(on) {
 }
 if (MQD && MQD.addEventListener) MQD.addEventListener('change', () => { if (v2() && SCH === 'auto') { applyUI2(true); render(true); } });
 function hSeg2() { // Handel: Rynek · Giełda · Internet
-  return `<div class="hSeg">${[['magazyn', 'Rynek', 'kantor, składy, ceny'], ['gielda', 'Giełda', 'gracze'], ['bazar', 'Internet', 'ogłoszenia, kontrakty, praca']].map(([t, n, d]) => `<button class="${ui.tab === t ? 'on' : ''}" data-tab="${t}"><b>${n}</b><small>${d}</small></button>`).join('')}</div>`;
+  return `<div class="hSeg">${[['magazyn', 'Rynek', 'kantor, składy, ceny'], ['zysk', 'Zyski', 'na towarach'], ['gielda', 'Giełda', 'gracze'], ['bazar', 'Internet', 'ogłoszenia, praca']].map(([t, n, d]) => `<button class="${ui.tab === t ? 'on' : ''}" data-tab="${t}"><b>${n}</b><small>${d}</small></button>`).join('')}</div>`;
 }
 function v2Todo() { // co wymaga uwagi — od najpilniejszego
   const T = [], stop = [], wait = [], strike = [];
@@ -5239,6 +5311,7 @@ function headOf() {
   if (t === 'budowa') { const l = LOC[ui.bl]; return l ? { t: esc(l.n), s: `${flag(l.cc)} ${esc(cName(l.cc))}${l.pop ? ', ' + popTxt(l.pop) + ' mieszk.' : ''}` } : { t: 'Budowa', s: '' }; }
   if (t === 'magazyn') return { t: 'Rynek', s: 'Kantor, składy, kontrakty, ceny', a: '<button class="btn s b" data-a="dpNew" data-v="buy">🛒 Zakupy</button>' };
   if (t === 'logistyka') { const all = allU(), mv = all.filter(([u]) => u.st !== 'idle').length; return { t: 'Transport', s: all.length ? `${mv} w trasie, ${all.length - mv} wolnych` : 'Pojazdy i statki' }; }
+  if (t === 'zysk') return { t: 'Zyski', s: 'Koszt i zysk na 1 sztuce każdego wyrobu', a: '<button class="btn s" data-tab="magazyn">Rynek</button>' };
   if (t === 'gielda') return { t: 'Giełda', s: 'Handel z innymi graczami' };
   if (t === 'bazar') return { t: 'Ogłoszenia', s: ui.bzSite === 'kt' ? 'Kontrakty firm i graczy' : ui.bzSite === 'pr' ? 'Kierowcy szukający pracy i Twoje ogłoszenia' : 'Pojazdy, działki i licytacje komornicze' };
   return { t: 'Ranking', s: `Sezon ${S.season}` };
@@ -5343,7 +5416,7 @@ function dpLaunch() { // wyjazd zaplanowanego kursu
   toast(`${uName(u, ship)} w drodze · ${durTxt(u.t1 - u.t0)}${u.r ? ' · trasa w kółko' : ''}`); render(true);
 }
 
-const VIEWS = { firma: vFirma, budowa: vBudowa, magazyn: vMagazyn, logistyka: vLogistyka, gielda: vGielda, bazar: vBazar, ranking: vRanking, pulpit: vPulpit, wiecej: vWiecej };
+const VIEWS = { zysk: vZysk, firma: vFirma, budowa: vBudowa, magazyn: vMagazyn, logistyka: vLogistyka, gielda: vGielda, bazar: vBazar, ranking: vRanking, pulpit: vPulpit, wiecej: vWiecej };
 const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 function tweenCash() { // licznik gotówki płynnie dobija do wartości
   const el = $('cash'), hc = homeCur(), to = wal(S, hc), from = ui.cashShown ?? to;
@@ -5389,9 +5462,9 @@ function render(force) {
     [...v.children].forEach((c, i) => c.style.setProperty('--i', Math.min(i, 12)));
     v.classList.add('enter'); clearTimeout(ui.animT); ui.animT = setTimeout(() => v.classList.remove('enter'), 1000);
   }
-  const nt = v2() ? NAVT2(ui.tab) : ui.tab;
+  const nt = v2() ? NAVT2(ui.tab) : ui.tab === 'zysk' ? 'magazyn' : ui.tab;
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === nt));
-  $('nav').style.setProperty('--ti', Math.max(0, v2() ? NAV2.findIndex(x => x[0] === nt) : TABS.indexOf(ui.tab)));
+  $('nav').style.setProperty('--ti', Math.max(0, v2() ? NAV2.findIndex(x => x[0] === nt) : TABS.indexOf(ui.tab === 'zysk' ? 'magazyn' : ui.tab)));
   renderHead(); renderUpd(); renderTut();
   const on = lmapOn(); document.body.classList.toggle('nomap', !on);
   const placing = !!(ui.placeB || ui.place);
@@ -5570,6 +5643,7 @@ function act(a, d) {
     case 'pMove': $('modal').hidden = true; ui.bc = LOC[d.l].c; ui.bl = d.l; ui.tab = 'budowa'; ui.placeB = { k: 'mvp', lid: d.l, id: +d.p }; ui.flyB = d.l; window.scrollTo({ top: 0, behavior: 'smooth' }); break;
     case 'bGo': $('modal').hidden = true; ui.bc = LOC[d.l].c; ui.bl = d.l; ui.tab = 'budowa'; ui.panTo = true; break;
     case 'pbOff': ui.placeB = null; break;
+    case 'zysk': zyskSheet(d.l, d.id); return;
     case 'snapT': ui.snap = ui.snap === false; try { localStorage.setItem('xyx_snap', ui.snap ? '1' : '0'); } catch (e) {} break;
     case 'pbAuto': { const p = ui.placeB; ui.placeB = null; if (!p || p.k !== 'plot') break; act('plotBuy', { l: p.lid, sz: p.sz }); return; }
     case 'plotBuy': {
@@ -6454,7 +6528,7 @@ function recvPay(doc) {
     addNews(S, `🏷️ Sprzedane z ogłoszenia: ${clean(x.ad.name || '')} — kupił(a) ${clean(x.fromName || '?')}, +${mL(x.amt, lid)}`); save();
     setTimeout(() => toast(`🏷️ Sprzedane: +${mL(x.amt, lid)}`), 300); doc.ref.delete().catch(() => {}); return;
   }
-  const lid = LOC[x.lid] ? x.lid : S.hl; earnC(S, curOf(lid), x.amt * (1 - taxOf(lid))); fin(S, 'sprz', x.amt * (1 - taxOf(lid))); fq(S, 2, x.g, x.q);
+  const lid = LOC[x.lid] ? x.lid : S.hl; earnC(S, curOf(lid), x.amt * (1 - taxOf(lid))); fin(S, 'sprz', x.amt * (1 - taxOf(lid))); fq(S, 2, x.g, x.q); pxAdd(S, x.g, 's', x.amt * (1 - taxOf(lid)), x.q);
   S.gotDel[doc.id] = Date.now();
   addNews(S, `Gracz ${clean(x.fromName || '?')} odebrał ${uq(x.q, x.g)} ${G[x.g] ? G[x.g].n : x.g} z Twojej oferty — +${mL(x.amt * (1 - taxOf(lid)), lid)}`); save();
   doc.ref.delete().catch(() => {});
@@ -6486,7 +6560,7 @@ function pendOffer(p) { // kupno z oferty gracza przy odbiorze
     const x = d.data(), afford = wal(S, c) / rate(c) / x.price, took = fl(Math.min(p.q, x.left, afford));
     if (took > 0) { tx.update(ref, { left: x.left - took, ts: Date.now() }); tx.set(DB.collection('payments').doc(), { to: x.uid, from: USER.uid, fromName: S.name, lid: x.lid, g: x.g, q: took, amt: took * x.price, ts: Date.now() }); }
     return { took, price: x.price, name: x.name };
-  })).then(r => { S.pend.shift(); if (r.took > 0) { payC(S, c, r.took * r.price); fin(S, 'zak', -r.took * r.price); fq(S, 3, p.g, r.took); } done(r.took, r.took > 0 ? `Kupiono od gracza ${clean(r.name || '?')}: ${uq(r.took, p.g)} ${G[p.g].n} za ${mL(r.took * r.price, p.lid)}` : 'Oferta gracza już niedostępna albo brak pieniędzy'); })
+  })).then(r => { S.pend.shift(); if (r.took > 0) { payC(S, c, r.took * r.price); fin(S, 'zak', -r.took * r.price); fq(S, 3, p.g, r.took); pxAdd(S, p.g, 'b', r.took * r.price, r.took); } done(r.took, r.took > 0 ? `Kupiono od gracza ${clean(r.name || '?')}: ${uq(r.took, p.g)} ${G[p.g].n} za ${mL(r.took * r.price, p.lid)}` : 'Oferta gracza już niedostępna albo brak pieniędzy'); })
     .catch(() => {}).finally(() => { ui.pendBusy = false; });
 }
 function processPend() { // rozliczenia z innymi graczami
@@ -6504,7 +6578,7 @@ function processPend() { // rozliczenia z innymi graczami
     return { took, price: x.price, name: x.name };
   })).then(r => {
     S.pend.shift();
-    if (r.took > 0) { const rev = r.took * r.price * (1 - taxOf(p.lid)); earnC(S, curOf(p.lid), rev); fin(S, 'sprz', rev); fq(S, 2, p.g, r.took); if (S.tut) S.tut.sold = true; addNews(S, `Gracz ${clean(r.name || '?')} zapłacił ${mL(rev, p.lid)} za ${uq(r.took, p.g)} ${G[p.g].n}`); }
+    if (r.took > 0) { const rev = r.took * r.price * (1 - taxOf(p.lid)); earnC(S, curOf(p.lid), rev); fin(S, 'sprz', rev); fq(S, 2, p.g, r.took); pxAdd(S, p.g, 's', rev, r.took); if (S.tut) S.tut.sold = true; addNews(S, `Gracz ${clean(r.name || '?')} zapłacił ${mL(rev, p.lid)} za ${uq(r.took, p.g)} ${G[p.g].n}`); }
     if (p.q - (r.took || 0) > 1e-9) pendNPC({ ...p, q: p.q - (r.took || 0) });
     save(); render(false);
   }).catch(() => {}).finally(() => { ui.pendBusy = false; });
@@ -6830,7 +6904,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { save(); cloudSave(true); }
   else if (S.setup) { advance(S, gNow()); save(); render(true); }
 });
-if (VERSION === 'dev') window.__xyx = { get S() { return S; }, plotGeo, contSellers, firmsOf, cxMap, snapCalc, roadNear, setRDF: f => { RDF = f; }, placeBld, pkStat, msgMakeB, msgAnsB, wkTarget, wkWhy, msgCondB, wkDaily, get PKV() { return PKV; }, bumpPK: () => PKV++, fxAuto, buyFrom, firmsOf, imOffers, imQuote, imTick, imBest, onUser, AUP, get au() { return au; }, get ui() { return ui; }, staffNeed, save, offCost, offRent, wkHourly, drvHourly, ktSync, processPend, recvDeliv, ktAi, get KT() { return KT; }, grpTick, drvOn, drvsOf, drvTarget, minW, drvDaily, drvF, sellNPC, ensureL, ctMag, notifPlan, mkOthers, mkFlush, MK, MKP, asleep, firmById, NET, sessClaim, netSet, onUser, planTimes, estRoute, loadMin, get ADM() { return ADM; }, FBMY, openAdmin, listenMyFb, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = ui.ktUnsub = ui.prUnsub = null; listenBz(); listenAuc(); listenKt(); listenPr(); }, drvPool, jobsHourly, drvAutoAssign, get PR() { return PR; }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
+if (VERSION === 'dev') window.__xyx = { get S() { return S; }, plotGeo, pxAdd, unitEcon, buyFrom, sellNPC, contSellers, firmsOf, cxMap, snapCalc, roadNear, setRDF: f => { RDF = f; }, placeBld, pkStat, msgMakeB, msgAnsB, wkTarget, wkWhy, msgCondB, wkDaily, get PKV() { return PKV; }, bumpPK: () => PKV++, fxAuto, buyFrom, firmsOf, imOffers, imQuote, imTick, imBest, onUser, AUP, get au() { return au; }, get ui() { return ui; }, staffNeed, save, offCost, offRent, wkHourly, drvHourly, ktSync, processPend, recvDeliv, ktAi, get KT() { return KT; }, grpTick, drvOn, drvsOf, drvTarget, minW, drvDaily, drvF, sellNPC, ensureL, ctMag, notifPlan, mkOthers, mkFlush, MK, MKP, asleep, firmById, NET, sessClaim, netSet, onUser, planTimes, estRoute, loadMin, get ADM() { return ADM; }, FBMY, openAdmin, listenMyFb, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = ui.ktUnsub = ui.prUnsub = null; listenBz(); listenAuc(); listenKt(); listenPr(); }, drvPool, jobsHourly, drvAutoAssign, get PR() { return PR; }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
 registerCustom(null);
 let LISTEN = false; // ciężkie nasłuchy dopiero po wczytaniu firmy — żeby pobranie zapisu z chmury nie stało w kolejce
 function bootListen() { if (LISTEN || !FB) return; LISTEN = true; listenBld(); listenOrders(); listenOffers(); listenAuc(); listenBz(); listenKt(); listenPr(); }
