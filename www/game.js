@@ -438,7 +438,7 @@ function newState(o = {}) {
     v: 2, created: Date.now(), setup: !!o.done, ceo: o.ceo || '', name: o.name || 'Moja Firma', color: o.color || COLORS[0], hq, hl, diff,
     w: { [curOfCC(LOC[hl].cc)]: cash * (FX0[curOfCC(LOC[hl].cc)] || 1) }, fx: {}, fxp: {}, hour: 0, last: Date.now(), tep: TCFG.ep,
     c: { [hq]: {} }, lic: { [LOC[hl].cc]: true }, L: { [hl]: newLoc() }, ships: [], veh: [], custom: [], nid: 1, m, ai: mkAI(cash, diff),
-    pl: 1, ec: 2, tr: 1, rt: 2, ec3: 1, ec4: 1, cr: 60, loans: [], clock: gNow(), fm: {}, ct: [], pend: [], season: 1, pp: 0, perk: { prod: 0, upk: 0, ship: 0, sell: 0 }, ev: [],
+    pl: 1, ec: 2, tr: 1, rt: 2, ec3: 1, ec4: 1, cr: 60, loans: [], clock: gNow(), pkG: gNow() + 2 * DAY, fm: {}, ct: [], pend: [], season: 1, pp: 0, perk: { prod: 0, upk: 0, ship: 0, sell: 0 }, ev: [],
     news: [], inc: 0, upk: 0, lastSeason: null, tut: { step: o.tut === false ? 99 : 0, sold: false, rew: false },
   };
   for (const g of GK) m[g].h = Array(8).fill(price(g, s));
@@ -549,7 +549,24 @@ const pSizeCost = (lid, p) => plotCost(lid, p.sz + 1) - plotCost(lid, p.sz);
 const pAF = lv => Math.pow(1 + .25 * ((lv || 1) - 1), 2);                                   // powierzchnia działki względem poz. 1
 const pLvCost = (lid, p) => r2(m2Of(lid) * PSZ[p.sz].m * PSZ[p.sz].m * (pAF(p.lv + 1) - pAF(p.lv)) * 1.1); // dokupienie gruntu (+10% przygotowanie)
 const pVal = (lid, p) => plotCost(lid, p.sz) * pAF(p.lv) * .6 + (p.mg ? MAGC[p.sz] * .5 * magCapP(p) / MAGB[p.sz] : 0);
-const pItems = (L, p) => [...(p.g ? ['gar'] : []), ...(p.mg ? ['mag'] : []), ...L.bld.filter(b => b.p === p.id)];
+const pItems = (L, p) => [...(p.g ? ['gar'] : []), ...(p.mg ? ['mag'] : []), ...(p.pk ? ['park'] : []), ...L.bld.filter(b => b.p === p.id)];
+// ----- parking dla pracowników: miejsca = ludzie na największej zmianie +10% (w całym kompleksie), działa tylko z wjazdem z ulicy -----
+const PKB = [40, 150, 500], PKMAX = 5;
+const pkCap = p => p && p.pk ? PKB[p.sz] * p.pk : 0;
+const pkUpCost = (lid, p) => r2(PKB[p.sz] * (25 * m2Of(lid) * 1.6 + 300)); // każdy poziom: kolejne miejsca (asfalt, linie, oświetlenie)
+const wjLen = (p, sd) => 15 + (hashS('wj' + p.id + ':' + sd) % 90); // metry drogi dojazdowej do ulicy
+const wjCost = (lid, p, sd) => r2(6000 + wjLen(p, sd) * 180);
+let PKV = 0; const PKM = new WeakMap();
+function pkStat(L) { // per kompleks: { need, cap, eff (gdy jest wjazd), wj }
+  const k = (S ? S.hour : 0) + ':' + PKV, c = PKM.get(L); if (c && c.k === k) return c.m;
+  const M = cxMap(L), m = {}, E = id => m[id] || (m[id] = { need: 0, cap: 0, wj: 0 });
+  for (const b of L.bld) if (B[b.t] && b.p != null) E(M[b.p] ?? b.p).need += ((b.wk || 0) + (b.waU || 0)) / 3 * 1.1;
+  for (const p of plots(L)) { const e = E(M[p.id] ?? p.id); e.cap += pkCap(p); if (p.wj != null) e.wj = 1; }
+  for (const id in m) { m[id].need = Math.ceil(m[id].need - 1e-6); m[id].eff = m[id].wj ? m[id].cap : 0; }
+  PKM.set(L, { k, m, M }); return m;
+}
+const pkOf = (lid, b) => { const L = S && S.L[lid]; if (!L || b.p == null) return null; const m = pkStat(L), M = PKM.get(L).M; return m[M[b.p] ?? b.p] || null; };
+const pkPen = (lid, b) => { if (!S || S.clock < (S.pkG || 0)) return 0; const e = pkOf(lid, b); if (!e || e.need <= 0) return 0; return 15 * (1 - Math.min(1, e.eff / e.need)); };
 // magazyny: pojemność w tonach wg rozmiaru działki, 10 poziomów (×10 od poz. 1 do 10)
 const MAGB = [300, 3000, 30000], MAGC = [90000, 700000, 5000000], MAGMAX = 10; // v0.43: budowa −40%
 const magCapP = p => p.mg ? MAGB[p.sz] * Math.pow(10, (p.mg - 1) / (MAGMAX - 1)) : 0;
@@ -1637,13 +1654,14 @@ function staffF(b) { // mnożnik produkcji od obsady i morale
 }
 function wkTarget(b, lid) {
   const r = wkR(b), q = b.ww / wkExp(wkCC(lid));
-  return clamp(70 + clamp((q - 1) * 80, -50, 25) + (r < 1 ? -(1 - r) * 60 : Math.min(WK_OVER, r - 1) * 30) + (b.mbU && S && S.clock < b.mbU ? b.mb || 0 : 0), 0, 100);
+  return clamp(70 + clamp((q - 1) * 80, -50, 25) + (r < 1 ? -(1 - r) * 60 : Math.min(WK_OVER, r - 1) * 30) + (b.mbU && S && S.clock < b.mbU ? b.mb || 0 : 0) - pkPen(lid, b), 0, 100);
 }
 function wkWhy(b, lid) {
   const r = wkR(b), q = b.ww / wkExp(wkCC(lid)), o = [];
   if (r < .98) o.push(`za mało ludzi (${Math.round(r * 100)}%) — pracują za innych`); else if (r > 1.02) o.push(`więcej ludzi (${Math.round(r * 100)}%) — lżejsza praca`);
   if (q < .97) o.push(`płaca ${Math.round((1 - q) * 100)}% poniżej oczekiwań`); else if (q > 1.05) o.push(`dobra płaca (+${Math.round((q - 1) * 100)}%)`);
   if (b.mbU && S && S.clock < b.mbU && b.mb) o.push('docenia Twoją decyzję');
+  const pe = pkOf(lid, b); if (pe && pe.need > 0 && pe.eff < pe.need) o.push(!pe.cap ? `🅿️ brak parkingu (${pe.need} na zmianie)${S.clock < (S.pkG || 0) ? ' — jeszcze nie narzekają' : ''}` : !pe.wj ? '🅿️ parking bez wjazdu z ulicy' : `🅿️ za mało miejsc: ${pe.cap}/${pe.need}`);
   if (b.strike) o.push('✊ strajk');
   return o;
 }
@@ -1668,6 +1686,9 @@ function wkHourly(s) { // płace, rekrutacja, morale, strajki
 function wkDaily(s) { // kto ma dość — odchodzi
   if (asleep(s)) return; let tot = 0; const ls = [];
   for (const { lid, b } of allB(s)) if (b.wm < 40 && b.wk > 0) { const q = Math.min(b.wk, Math.max(1, Math.round(b.wk * (40 - b.wm) / 400))); b.wk -= q; tot += q; ls.push(`${B[b.t].n} −${q}`); }
+  let pk = 0; if (s.clock >= (s.pkG || 0)) for (const { lid, b } of allB(s)) { const e = pkOf(lid, b); if (!e || !e.need || b.wk <= 0) continue; const sh = 1 - Math.min(1, e.eff / e.need); // duży brak parkingu: część ludzi szuka pracy bliżej / z parkingiem
+    if (sh > .4) { const q = Math.min(b.wk, Math.round(b.wk * sh * .012)); if (q > 0) { b.wk -= q; pk += q; } } }
+  if (pk) addNews(s, `🅿️ Przez brak parkingu odeszło ${pk} ${pl(pk, 'osoba', 'osoby', 'osób')} — dobuduj miejsca i wjazd z ulicy`);
   if (tot) addNews(s, `😠 Z zakładów odeszło ${tot} ${pl(tot, 'osoba', 'osoby', 'osób')} (niskie morale): ${ls.slice(0, 4).join(', ')}${ls.length > 4 ? '…' : ''}`);
 }
 function wkCut(lid, b) { // mniej etatów niż ludzi — zwolnienie od razu (reszta załogi trochę się martwi)
@@ -1690,6 +1711,7 @@ function wkSheet(lid, id) { // okno załogi zakładu: etat (zawsze) + agencja (n
     <div class="mut small" style="margin:4px 0 10px">${esc(LOC[lid].n)} ${flag(cc)} · poz. ${b.l} · moc ${Math.round((b.pw || 1) * 100)}% · praca 24/7 na 3 zmiany${b.strike ? ' · <b class="neg">✊ STRAJK — zakład stoi</b>' : ''}</div>
     <div class="wkBig q4"><div><b>${fmt(b.wk)}</b><span>na etacie</span></div><div><b class="${wa ? 'sec' : ''}">${fmt(waU)}<small>/${fmt(wa)}</small></b><span>z agencji teraz</span></div><div><b>${fmt(need)}</b><span>potrzeba</span></div><div><b class="${sf < .98 ? 'neg' : sf > 1.01 ? 'pos' : ''}">${Math.round(sf * 100)}%</b><span>możliwa produkcja</span></div></div>
     <div class="wkBar"><i style="width:${Math.min(100, b.wk / need / (1 + WK_OVER) * 100)}%" class="${b.wk / need < .98 ? 'low' : b.wk / need > 1.02 ? 'hi' : ''}"></i>${wa ? `<u style="left:${Math.min(100, b.wk / need / (1 + WK_OVER) * 100)}%;width:${Math.max(0, Math.min(100, r / (1 + WK_OVER) * 100) - Math.min(100, b.wk / need / (1 + WK_OVER) * 100))}%"></u>` : ''}<b style="left:${100 / (1 + WK_OVER)}%"></b></div>
+    ${(() => { const e = pkOf(lid, b); return e && e.need ? `<div class="pkLine ${e.eff < e.need ? 'bad' : ''}">🅿️ Parking w kompleksie: ${e.cap}/${e.need} miejsc${e.cap && !e.wj ? ' — brak wjazdu z ulicy' : ''}${e.eff < e.need ? ` · morale −${Math.round(15 * (1 - Math.min(1, e.eff / e.need)))} pkt${S.clock < (S.pkG || 0) ? ` od ${durTxt(S.pkG - S.clock)}` : ''}` : ' ✓'}${b.p != null ? ` <button class="lnk" data-a="pInfo" data-l="${lid}" data-p="${b.p}">działka ›</button>` : ''}</div>` : ''; })()}
     <div class="mut small" style="margin-top:4px">Za mało ludzi — produkcja słabsza i morale spada. Pełna obsada — morale stoi albo rośnie. Więcej ludzi (do +50%) — produkcja do +15% i morale rośnie.</div>
     <h3>Etat — pracują i są płaceni cały czas</h3>
     <div class="row" style="gap:8px"><input type="number" inputmode="numeric" min="0" step="1" data-in="wkT" value="${tg}" style="flex:1"><span class="mut small">${b.wt == null ? 'tyle, ile potrzeba (auto)' : 'ustawione ręcznie'}</span></div>
@@ -1731,6 +1753,7 @@ function msgCondB(s, lid, b) {
   const r = wkR(b), q = b.ww / wkExp(wkCC(lid)), L = b.mT || {}, ok = t => !(L[t] > s.clock);
   if (b.strike) return ok('zstrike') ? 'zstrike' : null;
   if (ok('zstaff') && r < .85) return 'zstaff';
+  { const pe = pkOf(lid, b); if (ok('zpark') && pe && pe.need > 0 && pe.eff < pe.need * .9 && s.clock >= (s.pkG || 0)) return 'zpark'; }
   if (ok('zraise') && (q < .97 || (b.wm < 55 && q < 1.08 && Math.random() < .3))) return 'zraise';
   if (ok('zthx') && b.wm >= 85 && Math.random() < .1) return 'zthx';
   return null;
@@ -1741,6 +1764,10 @@ function msgMakeB(s, lid, b, t) {
     m.txt = `Związek zawodowy: ogłaszamy strajk, zakład stoi. Żądamy podwyżki o ${pct}% (do ${W(b.ww * (1 + pct / 100))})${gap ? ` i zatrudnienia brakujących ${gap} ${pl(gap, 'osoby', 'osób', 'osób')}` : ''}. Do tego czasu nie wracamy do pracy.`; }
   else if (t === 'zraise') { const pct = b.ww / ex < .9 ? 10 : 5; m.p = { pct };
     m.txt = rPick([`Związek zawodowy: płacicie ${W(b.ww)}, a w okolicy płacą ok. ${W(ex)}. Prosimy o podwyżkę o ${pct}% (do ${W(b.ww * (1 + pct / 100))}).`, `Załoga prosi o podwyżkę o ${pct}%. Ceny rosną, a od dawna nie było zmian w płacach.`]); }
+  else if (t === 'zpark') { const pe = pkOf(lid, b) || { need: 0, cap: 0, wj: 0 }; m.p = { need: pe.need, cap: pe.cap };
+    m.txt = !pe.cap ? rPick([`Nie mamy gdzie zaparkować! Na zmianie jest nas ${pe.need}, a parkingu nie ma wcale. Stoimy na trawie i na poboczu, sypią się mandaty i spóźnienia.`, `Codziennie szukamy miejsca do parkowania po pół godziny. ${pe.need} ${pl(pe.need, 'osoba', 'osoby', 'osób')} na zmianie — zbudujcie parking dla pracowników!`])
+      : !pe.wj ? `Parking jest, ale nie ma do niego wjazdu z ulicy — nie da się na niego wjechać. Zróbcie wjazd!`
+      : `Za mało miejsc na parkingu: ${pe.cap} miejsc, a na zmianie jest nas ${pe.need}. Reszta parkuje gdzie popadnie.`; }
   else if (t === 'zstaff') { m.p = { gap }; m.txt = `Brakuje nas ${gap} ${pl(gap, 'osoby', 'osób', 'osób')} (${b.wk}/${need}). Pracujemy za innych i jesteśmy zmęczeni — zatrudnijcie ludzi!`; }
   else m.txt = rPick(['Załoga dziękuje — dobre warunki i dobra atmosfera 👍', 'Dzięki za pełną obsadę i uczciwą płacę. Robota idzie jak trzeba!']);
   return m;
@@ -1763,6 +1790,7 @@ function msgOptsB(m, b) {
     case 'zraise': return [['ok', `Zgoda: +${m.p.pct}%`, 'p'], ['half', `+${m.p.pct / 2}%`], ['no', 'Odmów']];
     case 'zstaff': { const g = Math.max(0, staffNeed(b) - b.wk - (b.wa || 0)); return [['ag', `Agencja: +${g} na wezwanie`, 'p'], ['ok', 'Ruszamy z rekrutacją'], ['no', 'Odmów']]; }
     case 'zthx': return [['ok', 'Odpisz: dziękuję!', 'p']];
+    case 'zpark': return [['go', 'Zbudujemy — pokaż działkę', 'p'], ['no', 'Niech dojeżdżają autobusem']];
   }
   return [];
 }
@@ -1777,7 +1805,8 @@ function msgAnsB(m, k) {
     case 'zstaff:ag': { const g = Math.max(0, staffNeed(b) - b.wk - (b.wa || 0)); wkAgency(m.lid, b, (b.wa || 0) + g); dm = 6; r = `Agencja: +${g} ${pl(g, 'osoba', 'osoby', 'osób')} na wezwanie`; break; }
     case 'zstaff:ok': if (b.wt != null && b.wt < staffNeed(b)) b.wt = null; dm = 2; r = 'Rekrutacja do pełnej obsady'; break;
     case 'zthx:ok': dm = 2; r = 'Odpisano'; break;
-    default: if (k !== 'no') return; dm = ({ zstrike: -5, zraise: -6, zstaff: -5 })[m.t] || -3; r = m.t === 'zstrike' ? 'Odmowa — strajk trwa' : 'Odmowa';
+    case 'zpark:go': dm = 2; mb = 3; mbD = 2; r = 'Obiecano parking'; setTimeout(() => { const L = S.L[m.lid]; if (L && b.p != null) { $('modal').hidden = false; ui.bl = m.lid; plotSheet(m.lid, b.p); } }, 300); break;
+    default: if (k !== 'no') return; dm = ({ zstrike: -5, zraise: -6, zstaff: -5, zpark: -5 })[m.t] || -3; r = m.t === 'zstrike' ? 'Odmowa — strajk trwa' : 'Odmowa';
   }
   b.wm = clamp(b.wm + dm, 0, 100); if (mb) { b.mb = mb; b.mbU = S.clock + mbD * DAY; }
   m.st = dm >= 0 ? 'ok' : 'no'; m.dm = dm; m.r = r; m.rt = S.clock;
@@ -1789,7 +1818,7 @@ const MSGT = {
   raise: { ic: '💰', s: 'Prośba o podwyżkę' }, short: { ic: '⏱️', s: 'Za długa zmiana' }, night: { ic: '🌙', s: 'Chcę jeździć w dzień' },
   ot: { ic: '🕐', s: 'Za dużo nadgodzin' }, leave: { ic: '🏖️', s: 'Prośba o urlop' }, tir: { ic: '🚛', s: 'Chcę jeździć TIR-em' },
   idle: { ic: '🪑', s: 'Chcę wrócić za kierownicę' }, thx: { ic: '👍', s: 'Podziękowanie' },
-  zstrike: { ic: '✊', s: 'Strajk — żądania związku' }, zraise: { ic: '💰', s: 'Związek żąda podwyżki' }, zstaff: { ic: '👷', s: 'Za mało ludzi' }, zthx: { ic: '👍', s: 'Podziękowanie załogi' }
+  zstrike: { ic: '✊', s: 'Strajk — żądania związku' }, zraise: { ic: '💰', s: 'Związek żąda podwyżki' }, zstaff: { ic: '👷', s: 'Za mało ludzi' }, zpark: { ic: '🅿️', s: 'Brak miejsc parkingowych' }, zthx: { ic: '👍', s: 'Podziękowanie załogi' }
 };
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const msgNew = s => (s.msgs || []).filter(m => m.st === 'new').length;
@@ -3678,9 +3707,25 @@ function boxF(la, lo, cx, cy, w, d, h, c, b0 = 0, pr = {}) { // prostokąt w met
   const P = (x, y) => { [x, y] = rotXY(x, y, ROTD); return [lo + M2LO(x, la), la - M2LA(y)]; }, x0 = cx - w / 2, x1 = cx + w / 2, y0 = cy - d / 2, y1 = cy + d / 2;
   return { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[P(x0, y0), P(x1, y0), P(x1, y1), P(x0, y1), P(x0, y0)]] }, properties: { h, b: b0, c, ...pr } };
 }
+let PKOCC = .6; // zajętość parkingu rysowanego teraz (0–1)
+function boxMP(la, lo, R, h, c, b0 = 0, pr = {}) { // wiele prostokątów (cx, cy, w, d w metrach) jako jedna bryła — mniej obiektów na mapie
+  const P = (x, y) => { [x, y] = rotXY(x, y, ROTD); return [lo + M2LO(x, la), la - M2LA(y)]; };
+  return { type: 'Feature', geometry: { type: 'MultiPolygon', coordinates: R.map(([cx, cy, w, d]) => { const x0 = cx - w / 2, x1 = cx + w / 2, y0 = cy - d / 2, y1 = cy + d / 2; return [[P(x0, y0), P(x1, y0), P(x1, y1), P(x0, y1), P(x0, y0)]]; }) }, properties: { h, b: b0, c, ...pr } };
+}
 function shape3d(t, la, lo, c, pr) { // bryły budynku na komórce o boku c metrów
   const F = [], k = clamp(c / 40, .6, 1.8), bx = (x, y, w, d, h, col, b0 = 0) => F.push(boxF(la, lo, x * c, y * c, w * c, d * c, h * k, col, b0 * k, pr));
   if (t === 'gar') { bx(0, 0, .95, .62, 6, '#3b4a5c'); bx(0, .31, .7, .02, 4.6, '#d6dde5'); bx(-.3, -.33, .25, .04, 1, '#e0823f'); return F; }
+  if (t === 'park') { // rzędy miejsc 2,6×5 m i alejki 6 m (na małej komórce w mniejszej skali); auta = ilu ludzi jest na zmianie
+    const u = clamp(c / 60, .35, 1), m = 2 * u, bw = 2.6 * u, bl = 5 * u, ai = 6 * u, MD = 2 * bl + ai + u, x0 = -c / 2 + m + ai, x1 = c / 2 - m, y0 = -c / 2 + m;
+    const nb = Math.max(1, Math.floor((x1 - x0) / bw)), nm = Math.max(1, Math.floor((c - 2 * m + u) / MD)), ln = [], cars = {}, occ = PKOCC;
+    const CC = ['#c8ccd2', '#2b2f36', '#a83a32', '#2f5fa8', '#e6e6e6', '#5b6168', '#7a8a3c', '#c9a227'], key = la.toFixed(5) + lo.toFixed(5);
+    F.push(boxF(la, lo, 0, 0, c * .97, c * .97, .22, '#2c3035', 0, pr), boxF(la, lo, -c / 2 + m + ai / 2, 0, ai, c - 2 * m, .24, '#3a3e44', 0, pr));
+    for (let j = 0; j < nm; j++) for (const ry of [y0 + j * MD + bl / 2, y0 + j * MD + bl * 1.5 + ai]) {
+      if (ry + bl / 2 > c / 2 - m + .01) continue;
+      for (let i = 0; i <= nb; i++) ln.push([x0 + i * bw, ry, .14 * u + .06, bl]);
+      for (let i = 0; i < nb; i++) { const h = hashS(key + ':' + j + ':' + ry.toFixed(1) + ':' + i); if ((h % 1000) / 1000 < occ) (cars[CC[h % CC.length]] = cars[CC[h % CC.length]] || []).push([x0 + (i + .5) * bw, ry, 1.8 * u, 4.4 * u]); } }
+    F.push(boxMP(la, lo, ln, .27, '#e8eaed', 0, pr)); for (const col in cars) F.push(boxMP(la, lo, cars[col], 1.5 * u + .3, col, .3, pr));
+    return F; }
   if (t === 'mag') { bx(0, 0, .95, .7, 11, '#8b97a6'); bx(0, 0, .95, .12, 2, '#5b6573', 11); for (const x of [-.3, 0, .3]) bx(x, .36, .18, .02, 5, '#e0823f'); return F; }
   const d = B[t] ? B[t].d : 'mech', col = DCOL[d] || '#777';
   if (d === 'uprawa' || d === 'pasza') { bx(0, 0, 1, 1, .3, d === 'pasza' ? '#8a7a3a' : '#6b8a2a'); bx(-.15, .1, .5, .38, 8, '#8b3a2b'); bx(.3, -.2, .16, .16, 16, '#c9ccd1'); bx(.3, .05, .16, .16, 14, '#c9ccd1'); }
@@ -3691,20 +3736,41 @@ function shape3d(t, la, lo, c, pr) { // bryły budynku na komórce o boku c metr
   else { bx(-.05, -.05, .8, .55, 10, col); bx(-.32, .3, .3, .25, 14, '#cfd6de'); bx(.3, .32, .26, .2, 4, '#e3e7ec'); }
   return F;
 }
-function fence(p, col, pr, open) { const s = pSide(p), t = .7, F = []; // open — boki połączone z sąsiednią działką kompleksu (bez płotu)
-  [[0, -s / 2, s, t], [s / 2, 0, t, s], [0, s / 2, s, t], [-s / 2, 0, t, s]].forEach(([x, y, w, d], i) => { if (!(open && open.has(i))) F.push(boxF(p.la, p.lo, x, y, w, d, 2.2, col, 0, pr)); });
+function fence(p, col, pr, open) { const s = pSide(p), t = .7, F = [], gw = Math.max(10, s * .055 + 3); // open — boki połączone z sąsiednią działką kompleksu (bez płotu); wjazd — brama w płocie
+  [[0, -s / 2, s, t], [s / 2, 0, t, s], [0, s / 2, s, t], [-s / 2, 0, t, s]].forEach(([x, y, w, d], i) => { if (open && open.has(i)) return;
+    if (p.wj === i) { const hz = i % 2 === 0, L = (s - gw) / 2, o = gw / 2 + L / 2; for (const k of [-1, 1]) F.push(boxF(p.la, p.lo, hz ? x + k * o : x, hz ? y : y + k * o, hz ? L : t, hz ? t : L, 2.2, col, 0, pr));
+      for (const k of [-1, 1]) F.push(boxF(p.la, p.lo, hz ? x + k * gw / 2 : x, hz ? y : y + k * gw / 2, 1.2, 1.2, 3.2, '#c9cdd2', 0, pr)); return; }
+    F.push(boxF(p.la, p.lo, x, y, w, d, 2.2, col, 0, pr)); });
   return F; }
+function plotDeco(p, ly, pr) { // trawa, uliczki, chodniki, place pod budynkami, drzewa, droga dojazdowa — żeby działka wyglądała jak zakład, nie jak pole
+  const s = pSide(p), F = [], aw = Math.max(3.5, s * .055), sw = Math.max(1, s * .016), e = s - 1.6, B0 = (x, y, w, d, h, c, b = 0) => F.push(boxF(p.la, p.lo, x, y, w, d, h, c, b, pr));
+  B0(0, 0, e, e, .05, '#4c7a38');                                                     // trawa
+  B0(0, 0, e, aw, .1, '#3a3e44'); B0(0, 0, aw, e, .1, '#3a3e44');                      // uliczki (krzyż przez działkę)
+  for (const o of [-1, 1]) { B0(0, o * (aw / 2 + sw / 2), e, sw, .16, '#b7bcc3'); B0(o * (aw / 2 + sw / 2), 0, sw, e, .16, '#b7bcc3'); } // chodniki
+  for (const q of ly) if (q) F.push(boxF(q[0], q[1], 0, 0, q[2] * 1.04, q[2] * 1.04, .2, '#8b9198', 0, pr));        // betonowe place pod budynkami
+  const n = ly.length, sl = n ? PSLOT[clamp(n, 1, 5)] : [], cr = clamp(s * .03, 3, 6), cl = s * (n <= 1 ? .6 : n === 2 ? .4 : .34) * .52, inn = s / 2 - cr / 2 - 1.5, K = clamp(Math.round(s / 15), 2, 16), T1 = [], T2 = [];
+  const tr = (x, y) => { if (Math.abs(x) < aw / 2 + sw + cr || Math.abs(y) < aw / 2 + sw + cr || sl.some(([fx, fy]) => Math.abs(x - fx * s) < cl + cr / 2 && Math.abs(y - fy * s) < cl + cr / 2)) return;
+    T1.push([x, y, .8, .8]); T2.push([x, y, cr, cr]); };
+  for (let i = 0; i < K; i++) { const v = -inn + (i + .5) * (2 * inn / K); for (const [x, y] of [[v, -inn], [v, inn], [-inn, v], [inn, v]]) tr(x, y); }
+  if (T1.length) F.push(boxMP(p.la, p.lo, T1, 2, '#6b4a2f', 0, pr), boxMP(p.la, p.lo, T2, cr * 1.9, '#2f6a34', 1.8, pr));
+  if (p.wj != null) { const [vx, vy] = SD_V[p.wj], Lm = wjLen(p, p.wj), hz = vx !== 0, d0 = s / 2 + Lm / 2, d1 = s / 2 + Lm + 4.5, SL = Math.max(s * 1.4, 140); // droga do ulicy i kawałek ulicy
+    B0(vx * d0, vy * d0, hz ? Lm : 7, hz ? 7 : Lm, .1, '#3a3e44');
+    B0(vx * d1, vy * d1, hz ? 9 : SL, hz ? SL : 9, .1, '#30343a');
+    const DL = []; for (let k = -SL / 2 + 6; k < SL / 2 - 4; k += 12) DL.push([hz ? vx * d1 : k, hz ? k : vy * d1, hz ? .35 : 4, hz ? 4 : .35]); F.push(boxMP(p.la, p.lo, DL, .14, '#e9e2c4', 0, pr)); }
+  return F;
+}
 function plotGeo() { // ziemia + płot + budynki 3D (Twoje i innych)
   const G2 = [], E = [], me = USER && USER.uid;
   const one = (p, items, col, pr, open) => {
-    const s = pSide(p); ROTD = p.rot || 0; G2.push(boxF(p.la, p.lo, 0, 0, s, s, 0, col, 0, pr)); E.push(...fence(p, col, pr, open));
-    const ly = pLayout(p, items.length); items.forEach((t, i) => { const q = ly[i]; if (q) E.push(...shape3d(t, q[0], q[1], q[2], pr)); }); ROTD = 0;
+    const s = pSide(p), ly = pLayout(p, items.length); ROTD = p.rot || 0;
+    if (p.pk) { const L = pr.own && S && S.L[pr.lid], e = L && pkStat(L)[cxMap(L)[p.id] ?? p.id]; PKOCC = L ? (e && e.wj && e.cap ? Math.min(1, e.need / e.cap) : 0) : .6; } G2.push(boxF(p.la, p.lo, 0, 0, s, s, 0, col, 0, pr)); E.push(...plotDeco(p, ly.slice(0, items.length), pr), ...fence(p, col, pr, open));
+    items.forEach((t, i) => { const q = ly[i]; if (q) E.push(...shape3d(t, q[0], q[1], q[2], pr)); }); ROTD = 0;
   };
   if (S) for (const lid in S.L) { const L = S.L[lid]; if (!LOC[lid]) continue; const by = {}, op = {}; for (const p of plots(L)) by[p.id] = p;
     for (const p of plots(L)) if (p.att && by[p.att.to]) { (op[p.id] = op[p.id] || new Set()).add((p.att.sd + 2) % 4); (op[p.att.to] = op[p.att.to] || new Set()).add(p.att.sd); }
     for (const p of plots(L)) one(p, pItems(L, p).map(x => typeof x === 'string' ? x : x.t), S.color, { own: 1, lid, pid: p.id }, op[p.id]); }
   for (const o of OTH) { if (o.uid === me) continue;
-    for (const p of o.p || []) if (isFinite(p.la) && isFinite(p.lo) && PSZ[p.sz]) one(p, [...(p.g ? ['gar'] : []), ...(p.mg ? ['mag'] : []), ...(p.b || [])].filter(t => t === 'gar' || t === 'mag' || B[t]), '#9aa4ae',
+    for (const p of o.p || []) if (isFinite(p.la) && isFinite(p.lo) && PSZ[p.sz]) one(p, [...(p.g ? ['gar'] : []), ...(p.mg ? ['mag'] : []), ...(p.pk ? ['park'] : []), ...(p.b || [])].filter(t => t === 'gar' || t === 'mag' || t === 'park' || B[t]), '#9aa4ae',
       { own: 0, uid: o.uid, lid: p.lid || '', t: (p.b && p.b[0]) || 'plot', l: p.lv || 1 }); }
   return { ground: G2, ext: E };
 }
@@ -3729,6 +3795,8 @@ function bldFeatures() {
       properties: { own: 1, ic: 'ic-' + KIND(b.t), col: S.color, lb: `${bName(b.t)} ${b.l}`, lid, pid: b.p || '' } }); }
     for (const p of plots(L)) if (p.mg) { const [la, lo] = pLayout(p, pUsed(L, p))[p.g ? 1 : 0]; F.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [lo, la] },
       properties: { own: 1, ic: 'ic-garage', col: S.color, lb: `Magazyn ${p.mg}`, lid, pid: p.id } }); }
+    for (const p of plots(L)) if (p.pk) { const [la, lo] = pLayout(p, pUsed(L, p))[(p.g ? 1 : 0) + (p.mg ? 1 : 0)]; F.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [lo, la] },
+      properties: { own: 1, ic: 'ic-garage', col: S.color, lb: `Parking ${pkCap(p)}`, lid, pid: p.id } }); }
     for (const p of plots(L)) if (p.g) { const [la, lo] = pLayout(p, pUsed(L, p))[0]; F.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [lo, la] },
       properties: { own: 1, ic: 'ic-garage', col: S.color, lb: `Garaż ${p.g}`, lid, pid: p.id } }); }
   }
@@ -3773,11 +3841,15 @@ function pLayBox(lid, L, p) { // ustawienie działki (obrót, przeniesienie) i k
     <div class="row pRotR"><span class="mut small grow">Obrót ${m.rot || 0}°${parts.length > 1 ? ' (cały kompleks)' : ''}</span>
       <button class="btn s" data-a="pRot" data-l="${lid}" data-p="${p.id}" data-v="-15" aria-label="Obróć w lewo">⟲ 15°</button><button class="btn s" data-a="pRot" data-l="${lid}" data-p="${p.id}" data-v="15" aria-label="Obróć w prawo">⟳ 15°</button>
       ${lmapOn() ? `<button class="btn s" data-a="pMove" data-l="${lid}" data-p="${p.id}">Przenieś${parts.length > 1 ? ' kompleks' : ''}</button>` : ''}</div>
+    ${(() => { const e = pkStat(L)[cxMap(L)[p.id] ?? p.id] || { need: 0, cap: 0, wj: 0 }, wjP = parts.find(q => q.wj != null), att = sdTaken(L, p); // zajęte boki tej działki (połączone) — tam wjazdu nie ma
+      return `<div class="pkBox ${e.need > 0 && e.eff < e.need ? 'bad' : ''}"><b>🅿️ Parking dla pracowników</b><span class="mut small">${e.need ? `na zmianie ${e.need} ${pl(e.need, 'osoba', 'osoby', 'osób')} · miejsc ${e.cap}${e.cap && !e.wj ? ' (bez wjazdu nie działa)' : ''}` : 'tu nikt nie pracuje'}${e.need && e.eff < e.need ? ` — <span class="neg">brakuje ${e.need - e.eff}</span>` : e.need ? ' ✓' : ''}</span></div>
+        <label class="f">Wjazd z ulicy${wjP ? ` — jest: ${wjP === p ? SD_N[p.wj] : 'na innej działce kompleksu'} (droga ${wjLen(wjP, wjP.wj)} m)` : ' — bez niego parking nie działa'}</label>
+        <div class="pSd">${SD_N.map((n, i) => `<button class="toggle ${p.wj === i ? 'on' : ''}" data-a="pWj" data-l="${lid}" data-p="${p.id}" data-v="${i}" ${att.has(i) || p.wj === i ? 'disabled' : ''} title="${att.has(i) ? 'tu jest połączona działka' : `droga ${wjLen(p, i)} m — ${mL(wjCost(lid, p, i), lid)}`}">${['⬆', '➡', '⬇', '⬅'][i]} ${n}<small>${att.has(i) ? 'połączona' : mL(wjCost(lid, p, i), lid)}</small></button>`).join('')}</div>`; })()}
     <label class="f">Dołącz nową działkę z boku${p.lv >= PMAX ? ' — ta jest już na maksa' : ''}</label>
     <div class="pSd">${SD_N.map((n, i) => `<button class="toggle ${sd === i ? 'on' : ''}" data-a="pJs" data-l="${lid}" data-p="${p.id}" data-v="${i}" ${tk.has(i) ? 'disabled' : ''}>${['⬆', '➡', '⬇', '⬅'][i]} ${n}</button>`).join('')}</div>
     ${sd != null && !tk.has(sd) ? `<div class="pSz">${PSZ.map((z, k) => { const c = plotCost(lid, k), lim = pCount(L, k) >= PLIM[l.t][k];
       return `<button class="btn ${k === p.sz ? 'p' : ''}" data-a="pJoin" data-l="${lid}" data-p="${p.id}" data-sd="${sd}" data-sz="${k}" ${lim || !canL(lid, c) || !canOp(lid) ? 'disabled' : ''}><b>${z.n}</b><small>${lim ? 'limit działek' : mL(c, lid)}</small></button>`; }).join('')}</div>` : ''}
-    ${near.length ? `<label class="f">Połącz z działką obok</label>${near.slice(0, 4).map(({ q, d }) => `<button class="btn s pLnk" data-a="pLink" data-l="${lid}" data-p="${p.id}" data-v="${q.id}">🔗 ${pName(q)} poz. ${q.lv}${pItems(L, q).length ? ` · ${pItems(L, q).map(x => x === 'mag' ? 'magazyn' : x === 'gar' ? 'garaż' : B[x.t].n.toLowerCase()).slice(0, 2).join(', ')}` : ''} <span class="mut">· ${Math.round(d)} m</span></button>`).join('')}` : ''}
+    ${near.length ? `<label class="f">Połącz z działką obok</label>${near.slice(0, 4).map(({ q, d }) => `<button class="btn s pLnk" data-a="pLink" data-l="${lid}" data-p="${p.id}" data-v="${q.id}">🔗 ${pName(q)} poz. ${q.lv}${pItems(L, q).length ? ` · ${pItems(L, q).map(x => x === 'mag' ? 'magazyn' : x === 'gar' ? 'garaż' : x === 'park' ? 'parking' : B[x.t].n.toLowerCase()).slice(0, 2).join(', ')}` : ''} <span class="mut">· ${Math.round(d)} m</span></button>`).join('')}` : ''}
     ${p.att ? `<button class="btn s" data-a="pUnlink" data-l="${lid}" data-p="${p.id}" style="margin-top:8px">Odłącz tę działkę od kompleksu</button>` : ''}
   </div>`;
 }
@@ -3790,6 +3862,9 @@ function plotSheet(lid, pid) {
     <div class="card">${it.length ? it.map(x => x === 'mag'
         ? `<div class="row pit"><span class="grow">📦 <b>Magazyn</b> poz. ${p.mg}/${MAGMAX} <span class="mut small">· ${qty(magCapP(p))} t</span></span>
            ${p.mg < MAGMAX ? `<button class="btn s g" data-a="magUp" data-l="${lid}" data-p="${p.id}" ${!canL(lid, magUpCost(p)) ? 'disabled' : ''}>→ ${qty(MAGB[p.sz] * Math.pow(10, p.mg / (MAGMAX - 1)))} t — ${mL(magUpCost(p), lid)}</button>` : ''}</div>`
+        : x === 'park'
+        ? (() => { const e = pkStat(L)[cxMap(L)[p.id] ?? p.id] || { need: 0, cap: 0, wj: 0 }; return `<div class="row pit"><span class="grow">🅿️ <b>Parking</b> poz. ${p.pk}/${PKMAX} <span class="mut small">· ${pkCap(p)} miejsc${e.need ? ` · na zmianie ${e.need} ${pl(e.need, 'osoba', 'osoby', 'osób')}${e.cap < e.need ? ` — <span class="neg">brakuje ${e.need - e.cap}</span>` : ' ✓'}` : ''}${e.wj ? '' : ' · <span class="neg">brak wjazdu z ulicy</span>'}</span></span>
+           ${p.pk < PKMAX ? `<button class="btn s g" data-a="pkUp" data-l="${lid}" data-p="${p.id}" ${!canL(lid, pkUpCost(lid, p)) ? 'disabled' : ''}>+${PKB[p.sz]} miejsc — ${mL(pkUpCost(lid, p), lid)}</button>` : '<span class="mut small">maks. poziom</span>'}</div>`; })()
         : x === 'gar'
         ? `<div class="row pit"><span class="grow">🚚 <b>Garaż</b> poz. ${p.g} <span class="mut small">· ${garUsed(S, lid)}/${garCap(S, lid)} pojazdów · do: ${['dostawczaków', 'ciężarówek', 'TIR-ów'][p.sz]}</span></span>
            ${p.g >= GARMAX ? '<span class="mut small">maks. poziom</span>' : `<button class="btn s g" data-a="garUp" data-l="${lid}" data-p="${p.id}" ${!canL(lid, garUpP(p)) ? 'disabled' : ''}>+${GSLOT[p.sz]} miejsca — ${mL(garUpP(p), lid)}</button>`}</div>`
@@ -3800,6 +3875,7 @@ function plotSheet(lid, pid) {
       ${fr > 0 ? `<button class="btn p" data-a="pBuild" data-l="${lid}" data-p="${p.id}">Buduj tutaj (${fr} wolne)</button>` : ''}
       ${fr > 0 && !p.g ? `<button class="btn g" data-a="pGar" data-l="${lid}" data-p="${p.id}" ${!canL(lid, garCost(p)) ? 'disabled' : ''}>Garaż — ${mL(garCost(p), lid)}</button>` : ''}
       ${fr > 0 && !p.mg ? `<button class="btn g" data-a="pMag" data-l="${lid}" data-p="${p.id}" ${!canL(lid, MAGC[p.sz]) ? 'disabled' : ''}>Magazyn ${qty(MAGB[p.sz])} t — ${mL(MAGC[p.sz], lid)}</button>` : ''}
+      ${fr > 0 && !p.pk ? `<button class="btn g" data-a="pkUp" data-l="${lid}" data-p="${p.id}" ${!canL(lid, pkUpCost(lid, p)) ? 'disabled' : ''}>🅿️ Parking ${PKB[p.sz]} miejsc — ${mL(pkUpCost(lid, p), lid)}</button>` : ''}
       ${p.lv < PMAX ? `<button class="btn" data-a="pLv" data-l="${lid}" data-p="${p.id}" ${!canL(lid, pLvCost(lid, p)) ? 'disabled' : ''}>Poziom ${p.lv + 1} — ${mL(pLvCost(lid, p), lid)}</button>` : ''}
       ${p.sz < 2 ? `<button class="btn" data-a="pSize" data-l="${lid}" data-p="${p.id}" ${!canL(lid, pSizeCost(lid, p)) ? 'disabled' : ''}>Powiększ do ${['', 'średniej', 'dużej'][p.sz + 1]} — ${mL(pSizeCost(lid, p), lid)}</button>` : ''}
       ${!it.length && !plots(L).some(q => q.att && q.att.to === p.id) ? `<button class="btn" data-a="pSell" data-l="${lid}" data-p="${p.id}">Sprzedaj za ${mL(pVal(lid, p), lid)}</button>` : ''}
@@ -4002,7 +4078,7 @@ function vBudowa() {
     <div class="plots"><div class="row"><b class="grow">Twoje działki tutaj (${plots(L).length})</b></div>
     ${plots(L).map(p => { const it = pItems(L, p), fr = pFree(L, p);
       return `<div class="prow ${ui.plot == p.id ? 'on' : ''}"><button class="pmain" data-a="pSel" data-l="${lid}" data-p="${p.id}"><span class="psz s${p.sz}"></span>
-        <span class="grow"><b>${pName(p)}</b> <span class="mut small">poz. ${p.lv} · ${it.length}/${p.lv}</span>${p.att || plots(L).some(q => q.att && q.att.to === p.id) ? ' <span class="ltag o">🔗 kompleks</span>' : ''}<div class="mut small">${it.length ? it.map(x => x === 'gar' ? 'Garaż' : x === 'mag' ? 'Magazyn' : B[x.t].n).join(', ') : 'pusta'}</div></span></button>
+        <span class="grow"><b>${pName(p)}</b> <span class="mut small">poz. ${p.lv} · ${it.length}/${p.lv}</span>${p.att || plots(L).some(q => q.att && q.att.to === p.id) ? ' <span class="ltag o">🔗 kompleks</span>' : ''}<div class="mut small">${it.length ? it.map(x => x === 'gar' ? 'Garaż' : x === 'mag' ? 'Magazyn' : x === 'park' ? `Parking ${pkCap(p)}` : B[x.t].n).join(', ') : 'pusta'}</div></span></button>
         <div class="pbtn">${fr > 0 && !p.mg ? `<button class="btn s g" data-a="pMag" data-l="${lid}" data-p="${p.id}" ${!canL(lid, MAGC[p.sz]) ? 'disabled' : ''}>+ Magazyn · ${mL(MAGC[p.sz], lid)}</button>` : ''}
         ${fr > 0 && !p.g ? `<button class="btn s g" data-a="pGar" data-l="${lid}" data-p="${p.id}" ${!canL(lid, garCost(p)) ? 'disabled' : ''}>+ Garaż · ${mL(garCost(p), lid)}</button>` : ''}
         ${p.lv < PMAX ? `<button class="btn s" data-a="pLv" data-l="${lid}" data-p="${p.id}" ${!canL(lid, pLvCost(lid, p)) ? 'disabled' : ''}>Poziom +1 · ${mL(pLvCost(lid, p), lid)}</button>` : ''}
@@ -4903,11 +4979,13 @@ function v2Todo() { // co wymaga uwagi — od najpilniejszego
   for (const cc in S.lic || {}) if (!offOf(cc)) T.push({ s: 'p', ic: '🏢', t: `Brak biura: ${cName(cc)}`, d: 'Masz licencję, ale bez biura nie kupisz tam działki', tab: 'budowa', b: 'Budowa' });
   for (const x of (S.imp || []).filter(y => y.st === 'term' && y.left > 1e-6).slice(0, 3)) { const fr = (x.freeT || 0) - S.clock;
     T.push({ s: 't', ic: '📦', t: `W terminalu czeka: ${uq(x.left, x.g)} ${G[x.g].n}`, d: `${LOC[x.to] ? LOC[x.to].n : ''} · ${fr > 0 ? `składowanie za darmo jeszcze ${durTxt(fr)}` : 'płacisz składowe za każdą dobę'}`, a: 'dpNew', v: 'in', b: 'Odbierz' }); }
+  for (const lid in S.L) { const L = S.L[lid], st = pkStat(L), M = cxMap(L); for (const k in st) { const e = st[k]; if (e.need > 0 && e.eff < e.need) { const pid = plots(L).find(p => (M[p.id] ?? p.id) == k);
+    T.push({ s: 'p', ic: '🅿️', t: `Za mało parkingu: ${LOC[lid].n}`, d: `${e.need} ${pl(e.need, 'osoba', 'osoby', 'osób')} na zmianie, ${e.cap ? `${e.cap} miejsc${e.wj ? '' : ' bez wjazdu z ulicy'}` : 'brak parkingu'}${S.clock < (S.pkG || 0) ? ` — skargi zaczną się za ${durTxt(S.pkG - S.clock)}` : ' — morale spada'}`, a: 'pInfo', l: lid, p: pid ? pid.id : '', b: 'Buduj' }); } } }
   if (fbUnread()) T.push({ s: 'd', ic: '📬', t: 'Odpowiedź na Twoje zgłoszenie', d: 'Twórca gry odpisał albo zmienił status', a: 'fbMine', b: 'Otwórz' });
   if (!Object.values(S.L).some(L => L.bld.length)) T.push({ s: 'p', ic: '🏗️', t: 'Postaw pierwszy zakład', d: 'Kup działkę w Produkcji i zbuduj farmę albo kopalnię', tab: 'budowa', b: 'Zacznij' });
   return T;
 }
-const v2At = r => r.a ? `data-a="${r.a}"${r.l ? ` data-l="${r.l}"` : ''}${r.v ? ` data-v="${r.v}"` : ''}` : r.go ? `data-a="v2Go" data-v="${r.go}"` : `data-tab="${r.tab}"`;
+const v2At = r => r.a ? `data-a="${r.a}"${r.l ? ` data-l="${r.l}"` : ''}${r.p ? ` data-p="${r.p}"` : ''}${r.v ? ` data-v="${r.v}"` : ''}` : r.go ? `data-a="v2Go" data-v="${r.go}"` : `data-tab="${r.tab}"`;
 function vPulpit() {
   const T = v2Todo(), F = finSum(S), R = F.r || {}, all = allU(), mv = all.filter(([u]) => u.st !== 'idle').length;
   const bs = []; for (const lid in S.L) for (const b of S.L[lid].bld) if (B[b.t]) bs.push(b);
@@ -5367,6 +5445,14 @@ function act(a, d) {
       toast(a === 'pLv' ? `${pName(p)}: poziom ${p.lv} — miejsce na ${p.lv} budynki` : `Działka powiększona: ${pName(p).toLowerCase()}`);
       if (!$('modal').hidden) { save(); plotSheet(d.l, p.id); render(); return; } break;
     }
+    case 'pkUp': { const L = S.L[d.l], p = L && plots(L).find(x => x.id == d.p); if (!p) return; const c = pkUpCost(d.l, p);
+      if ((p.pk || 0) >= PKMAX || (!p.pk && pFree(L, p) < 1)) return; if (!canL(d.l, c)) { toast(`Za mało ${curOf(d.l)}`); return; }
+      payC(S, curOf(d.l), c); fin(S, 'dz', -c); p.pk = (p.pk || 0) + 1; PKV++;
+      const e = pkStat(L)[cxMap(L)[p.id] ?? p.id]; toast(`🅿️ Parking: ${pkCap(p)} miejsc${e && !e.wj ? ' — dodaj wjazd z ulicy' : ''}`); save(); plotSheet(d.l, p.id); render(); return; }
+    case 'pWj': { const L = S.L[d.l], p = L && plots(L).find(x => x.id == d.p), sd = +d.v; if (!p) return; const c = wjCost(d.l, p, sd);
+      if (!canL(d.l, c)) { toast(`Za mało ${curOf(d.l)}`); return; }
+      for (const q of plots(L)) if (cxIds(L, p.id).has(q.id) && q !== p) delete q.wj; // jeden wjazd na kompleks
+      payC(S, curOf(d.l), c); fin(S, 'dz', -c); p.wj = sd; PKV++; toast(`Wjazd z ulicy: ${SD_N[sd]} — droga ${wjLen(p, sd)} m`); save(); plotSheet(d.l, p.id); render(); return; }
     case 'pRot': { const L = S.L[d.l], m = L && cxMain(L, +d.p); if (!m) return; m.rot = ((((m.rot || 0) + +d.v) % 90) + 90) % 90; cxLay(L); save(); plotSheet(d.l, +d.p); render(); return; }
     case 'pJs': ui.pjs = ui.pjs === +d.v ? null : +d.v; plotSheet(d.l, +d.p); return;
     case 'pJoin': { // dokup działkę przyklejoną do boku i od razu połącz w kompleks
@@ -5377,6 +5463,7 @@ function act(a, d) {
       if (!canL(d.l, c)) { toast(`Za mało ${curOf(d.l)}`); return; }
       const np = { id: S.nid++, sz, lv: 1, la: a.la, lo: a.lo, g: 0, att: { to: a.id, sd } }; plots(L).push(np); cxLay(L);
       const er = spotErr(d.l, np.la, np.lo, rotS(np), cxIds(L, a.id)); if (er) { L.P = plots(L).filter(x => x !== np); toast(er.startsWith('Tu już') ? `Po tej stronie (${SD_N[sd]}) stoi inna działka — wybierz inny bok albo przenieś kompleks` : er); return; }
+      if (a.wj === sd) { delete a.wj; toast('Wjazd z ulicy był po tej stronie — ustaw nowy'); } PKV++;
       payC(S, curOf(d.l), c); fin(S, 'dz', -c); ui.pjs = null; addNews(S, `🔗 Dołączono ${pName(np).toLowerCase()} do kompleksu w: ${l.n} (${SD_N[sd]})`); toast(`🔗 ${pName(np)} dołączona — ${SD_N[sd]}`);
       save(); plotSheet(d.l, np.id); render(); return; }
     case 'pLink': { // połącz z działką obok: jej kompleks przykleja się do wybranego boku
@@ -5386,8 +5473,9 @@ function act(a, d) {
       const pref = Math.abs(lx) > Math.abs(ly) ? (lx > 0 ? [1, 2, 0, 3] : [3, 0, 2, 1]) : (ly > 0 ? [2, 1, 3, 0] : [0, 1, 3, 2]), sd = pref.find(x => !tk.has(x)); if (sd == null) { toast('Wszystkie boki tej działki są zajęte'); return; }
       const keep = plots(L).map(q => [q, q.la, q.lo, q.rot, q.att]); bm.att = { to: a.id, sd }; cxLay(L);
       const ids = cxIds(L, a.id); for (const q of plots(L)) if (ids.has(q.id)) { const er = spotErr(d.l, q.la, q.lo, rotS(q), ids); if (er) { for (const [q2, la, lo, rot, att] of keep) { q2.la = la; q2.lo = lo; q2.rot = rot; q2.att = att; } if (!keep.find(k => k[0] === bm)[4]) delete bm.att; toast('Nie ma miejsca, żeby je połączyć — przesuń działki bliżej albo w wolne miejsce'); return; } }
+      if (a.wj === sd) delete a.wj; if (bm.wj === (sd + 2) % 4) delete bm.wj; PKV++;
       addNews(S, `🔗 Połączono działki w kompleks: ${LOC[d.l].n} (${ids.size} działki)`); toast(`🔗 Połączono — ${SD_N[sd]}`); save(); plotSheet(d.l, a.id); render(); return; }
-    case 'pUnlink': { const L = S.L[d.l], p = L && plots(L).find(x => x.id == d.p); if (!p || !p.att) return; delete p.att; cxLay(L); toast('Działka odłączona od kompleksu'); save(); plotSheet(d.l, p.id); render(); return; }
+    case 'pUnlink': { const L = S.L[d.l], p = L && plots(L).find(x => x.id == d.p); if (!p || !p.att) return; delete p.att; cxLay(L); PKV++; toast('Działka odłączona od kompleksu'); save(); plotSheet(d.l, p.id); render(); return; }
     case 'pGar': {
       const L = S.L[d.l], p = plots(L).find(x => x.id == d.p); if (!p || p.g || pFree(L, p) < 1 || !canL(d.l, garCost(p))) return;
       payC(S, curOf(d.l), garCost(p)); p.g = 1; syncGar(L); ui.garAt = d.l; toast(`Garaż — ${LOC[d.l].n}`);
@@ -5896,7 +5984,7 @@ function cloudSave(now) {
     // budynki widoczne dla innych graczy na mapie
     const items = []; for (const lid in S.L) { const L = S.L[lid]; for (const b of L.bld) { const [la, lo] = posOf(lid, b); items.push({ t: b.t, l: b.l, la, lo, lid }); }
       for (const p of plots(L)) if (p.g) { const [la, lo] = pLayout(p, pUsed(L, p))[0]; items.push({ t: 'gar', l: p.g, la, lo, lid }); } }
-    const pl = []; for (const lid in S.L) for (const p of plots(S.L[lid])) pl.push({ lid, la: p.la, lo: p.lo, sz: p.sz, lv: p.lv, g: p.g || 0, mg: p.mg || 0, rot: p.rot || 0, b: S.L[lid].bld.filter(b => b.p === p.id).map(b => b.t) });
+    const pl = []; for (const lid in S.L) for (const p of plots(S.L[lid])) pl.push({ lid, la: p.la, lo: p.lo, sz: p.sz, lv: p.lv, g: p.g || 0, mg: p.mg || 0, rot: p.rot || 0, pk: p.pk || 0, wj: p.wj ?? null, b: S.L[lid].bld.filter(b => b.p === p.id).map(b => b.t) });
     DB.collection('bld').doc(USER.uid).set({ uid: USER.uid, name: S.name, ceo: S.ceo, color: S.color, worth: Math.round(worth()), ts: now, items, p: pl }).catch(() => {});
     // podsumowanie dla panelu admina (bez całego zapisu)
     DB.collection('stats').doc(USER.uid).set({ uid: USER.uid, email: USER.email || '', name: S.name, ceo: S.ceo, color: S.color, hq: S.hq, hl: S.hl, diff: S.diff ?? 1,
@@ -6073,6 +6161,7 @@ function startGame(s) {
   ui.bc = S.hq; ui.bl = ui.ml = S.hl; ui.tab = UI2 ? 'pulpit' : 'firma'; applyUI2(UI2);
   if (S.setup) {
     timeSync(S); if (S.act == null) S.act = S.clock || gNow();
+    if (!S.pkG) { S.pkG = S.clock + 2 * DAY; if (Object.values(S.L).some(L => L.bld.length)) addNews(S, '🅿️ Nowość: pracownicy potrzebują parkingu (miejsca = ludzie na zmianie +10%) z wjazdem z ulicy. Masz 2 doby — potem bez parkingu morale spada, a załogi się skarżą. Działka → Parking, a w Ustawieniu i łączeniu: Wjazd z ulicy.'); }
     if (!S.mig79) { S.mig79 = 1; if (Object.keys(S.L).length) addNews(S, '🚜 Nowość: zakład bierze wsad od razu tylko z tej samej działki (jego skład, magazyn i inne zakłady na niej). Z innej działki towar dowozi wózek zakładu — liczy się czas przejazdu i mała opłata (Finanse: Przewóz między działkami).'); }
     if (!S.mig74) { S.mig74 = 1; S.off = S.off || {}; const hc = homeCC(), made = [];
       for (const lid in S.L) { const cc = LOC[lid] && LOC[lid].cc, L = S.L[lid]; if (!cc || cc === hc || S.off[cc] || !(plots(L).length || (L.bld || []).length)) continue; S.off[cc] = { lid, t: S.clock, auto: 1 }; made.push(`${LOC[lid].n} (${cName(cc)})`); }
@@ -6573,7 +6662,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { save(); cloudSave(true); }
   else if (S.setup) { advance(S, gNow()); save(); render(true); }
 });
-if (VERSION === 'dev') window.__xyx = { get S() { return S; }, plotGeo, cxMap, fxAuto, buyFrom, firmsOf, imOffers, imQuote, imTick, imBest, onUser, AUP, get au() { return au; }, get ui() { return ui; }, staffNeed, save, offCost, offRent, wkHourly, drvHourly, ktSync, processPend, recvDeliv, ktAi, get KT() { return KT; }, grpTick, drvOn, drvsOf, drvTarget, minW, drvDaily, drvF, sellNPC, ensureL, ctMag, notifPlan, mkOthers, mkFlush, MK, MKP, asleep, firmById, NET, sessClaim, netSet, onUser, planTimes, estRoute, loadMin, get ADM() { return ADM; }, FBMY, openAdmin, listenMyFb, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = ui.ktUnsub = ui.prUnsub = null; listenBz(); listenAuc(); listenKt(); listenPr(); }, drvPool, jobsHourly, drvAutoAssign, get PR() { return PR; }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
+if (VERSION === 'dev') window.__xyx = { get S() { return S; }, plotGeo, cxMap, pkStat, msgMakeB, msgAnsB, wkTarget, wkWhy, msgCondB, wkDaily, get PKV() { return PKV; }, bumpPK: () => PKV++, fxAuto, buyFrom, firmsOf, imOffers, imQuote, imTick, imBest, onUser, AUP, get au() { return au; }, get ui() { return ui; }, staffNeed, save, offCost, offRent, wkHourly, drvHourly, ktSync, processPend, recvDeliv, ktAi, get KT() { return KT; }, grpTick, drvOn, drvsOf, drvTarget, minW, drvDaily, drvF, sellNPC, ensureL, ctMag, notifPlan, mkOthers, mkFlush, MK, MKP, asleep, firmById, NET, sessClaim, netSet, onUser, planTimes, estRoute, loadMin, get ADM() { return ADM; }, FBMY, openAdmin, listenMyFb, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = ui.ktUnsub = ui.prUnsub = null; listenBz(); listenAuc(); listenKt(); listenPr(); }, drvPool, jobsHourly, drvAutoAssign, get PR() { return PR; }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
 registerCustom(null);
 let LISTEN = false; // ciężkie nasłuchy dopiero po wczytaniu firmy — żeby pobranie zapisu z chmury nie stało w kolejce
 function bootListen() { if (LISTEN || !FB) return; LISTEN = true; listenBld(); listenOrders(); listenOffers(); listenAuc(); listenBz(); listenKt(); listenPr(); }
