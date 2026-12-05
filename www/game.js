@@ -589,16 +589,21 @@ const stFreeOf = st => Math.max(0, st.cap - invW(st.inv));
 const invOf = (L, g) => L ? stores(L).reduce((a, st) => a + (st.inv[g] || 0), 0) : 0;
 function invAll(L) { const r = {}; if (L) for (const st of stores(L)) for (const g in st.inv) r[g] = (r[g] || 0) + st.inv[g]; return r; }
 const KO = { y: 0, m: 1, b: 2 };
-function takeL(L, g, q, pref) { // bierze z: wybranego składu, placu, magazynów, innych zakładów w miejscowości
+function takeL(L, g, q, pref, why) { // bierze z: wybranego składu, placu, magazynów, innych zakładów w miejscowości
   const ss = stores(L).slice().sort((a, b) => (b.id === pref) - (a.id === pref) || KO[a.k] - KO[b.k]); let got = 0;
-  for (const st of ss) { if (got >= q - 1e-12) break; const h = st.inv[g] || 0; if (h <= 0) continue; const t = Math.min(h, q - got); st.inv[g] = h - t; if (st.inv[g] < 1e-9) delete st.inv[g]; got += t; }
+  for (const st of ss) { if (got >= q - 1e-12) break; const h = st.inv[g] || 0; if (h <= 0) continue; const t = Math.min(h, q - got); st.inv[g] = h - t; if (st.inv[g] < 1e-9) delete st.inv[g]; got += t; if (why) mLog(st.o, g, t, 'out', why); }
   return got;
 }
 const inCap = (b, g) => 4 * capQ(b.t, b.l) * (((B[b.t] || {}).in || {})[g] || 0); // skład zakładu mieści każdego wsadu na 4 h pracy — jeden wsad nie zajmie miejsca innym
 const stRoomG = (st, g) => { let r = stFreeOf(st) / G[g].w; if (st.k === 'b') { const d = B[st.o.t]; if (d && d.in && d.in[g]) r = Math.min(r, inCap(st.o, g) - (st.inv[g] || 0)); } return Math.max(0, r); };
-function putL(L, g, q, pref, only) { // kładzie do: wybranego składu, potem do magazynów (only — tylko do wybranego)
+// ruch towaru w składzie (przywiezione, wywiezione, zabrane przez zakład) — widać w Magazynie, łączone w okna do 6 h
+const ML_MAX = 8, ML_WIN = 6 * 36e5; // ml — pojazdy i import, mi — wewnątrz miejscowości (dowóz do zakładu, produkcja, nadmiar)
+function mLog(o, g, q, k, n, int) { if (!o || !S || !(q > 1e-9) || !G[g]) return; const f = int ? 'mi' : 'ml', a = o[f] || (o[f] = []), c = S.clock;
+  for (let i = a.length - 1; i >= Math.max(0, a.length - 10); i--) { const e = a[i]; if (e.g === g && e.k === k && e.n === n && c - e.t0 < ML_WIN) { e.q += q; e.t = c; return; } }
+  a.push({ t0: c, t: c, g, q, k, n }); if (a.length > ML_MAX) a.splice(0, a.length - ML_MAX); }
+function putL(L, g, q, pref, only, why, noLog) { // kładzie do: wybranego składu, potem do magazynów (only — tylko do wybranego); why — kto przywiózł (do historii)
   const ss = stores(L).filter(st => st.k !== 'y' && (st.id === pref || (!only && st.k === 'm'))).sort((a, b) => (b.id === pref) - (a.id === pref)); let put = 0;
-  for (const st of ss) { if (put >= q - 1e-12) break; const room = stRoomG(st, g); if (room <= 0) continue; const t = Math.min(room, q - put); st.inv[g] = (st.inv[g] || 0) + t; put += t; }
+  for (const st of ss) { if (put >= q - 1e-12) break; const room = stRoomG(st, g); if (room <= 0) continue; const t = Math.min(room, q - put); st.inv[g] = (st.inv[g] || 0) + t; put += t; if (why && st.id !== noLog) mLog(st.o, g, t, 'in', why, noLog !== undefined || /\(nadmiar/.test(why)); }
   return put;
 }
 // ----- działki: wsad z tej samej działki od razu, z innej — dowozi wózek zakładu (czas przejazdu + mała opłata) -----
@@ -609,7 +614,7 @@ const stPlot = (st, M) => { const id = st.k === 'b' ? st.o.p : st.k === 'm' ? st
 const locSt = (L, b) => { const m = STP.get(L); if (m && b.p != null) return m.P[m.M[b.p] ?? b.p] || []; const M = cxMap(L), k = M[b.p] ?? b.p; return stores(L).filter(st => st.k !== 'y' && (b.p == null || stPlot(st, M) === k)); }; // bez numeru działki (stare zapisy) — jak dawniej
 const locQ = (L, b, g) => locSt(L, b).reduce((a, st) => a + (st.inv[g] || 0), 0);
 function takeLoc(L, b, g, q) { const own = 'b' + b.id; let got = 0;
-  for (const st of locSt(L, b).sort((x, y) => (y.id === own) - (x.id === own) || KO[x.k] - KO[y.k])) { if (got >= q - 1e-12) break; const h = st.inv[g] || 0; if (h <= 0) continue; const t = Math.min(h, q - got); st.inv[g] = h - t; if (st.inv[g] < 1e-9) delete st.inv[g]; got += t; }
+  for (const st of locSt(L, b).sort((x, y) => (y.id === own) - (x.id === own) || KO[x.k] - KO[y.k])) { if (got >= q - 1e-12) break; const h = st.inv[g] || 0; if (h <= 0) continue; const t = Math.min(h, q - got); st.inv[g] = h - t; if (st.inv[g] < 1e-9) delete st.inv[g]; got += t; if (st.id !== own) mLog(st.o, g, t, 'use', B[b.t].n, 1); }
   return got; }
 const trOf = (L, b) => (L.tr || []).filter(x => x.b === b.id);
 const trIn = (L, b, g) => trOf(L, b).reduce((a, x) => a + (x.g === g ? x.q : 0), 0);
@@ -624,14 +629,14 @@ function trFeed(s, lid, L) { // zakład sam ściąga brakujący wsad z innych dz
     const own = SL.find(st => st.id === 'b' + b.id), ph = capQ(b.t, b.l) * prodM * (b.pw || 1) * Math.max(.3, staffF(b)); if (!own || !(ph > 0)) continue;
     for (const g in own.inv) { const q = own.inv[g] || 0; if (q <= 1e-9 || !G[g]) continue; // nadmiar wsadu i obcy towar ze składu zakładu → do magazynu (żeby było miejsce na brakujący wsad)
       const ex = d.in[g] ? q - inCap(b, g) * 1.02 : d.out[g] ? 0 : q; if (ex <= 1e-6) continue;
-      own.inv[g] = q - ex; const put = putL(L, g, ex); own.inv[g] += ex - put; if (own.inv[g] < 1e-9) delete own.inv[g]; }
+      own.inv[g] = q - ex; const put = putL(L, g, ex, undefined, false, `${d.n} (nadmiar ze składu zakładu)`); own.inv[g] += ex - put; if (put > 1e-9) mLog(b, g, put, 'out', 'do magazynu (nadmiar)', 1); if (own.inv[g] < 1e-9) delete own.inv[g]; }
     const mine = trs.filter(x => x.b === b.id); let bp = null, free = stFreeOf(own) - mine.reduce((a, x) => a + x.q * G[x.g].w, 0);
     for (const g in d.in) { if (!G[g] || free <= 1e-6) continue; const need = d.in[g] * ph, have = locQ(L, b, g) + mine.reduce((a, x) => a + (x.g === g ? x.q : 0), 0); if (have >= need * 2) continue;
       let want = Math.min(need * 4 - have, free / G[g].w, inCap(b, g) - (own.inv[g] || 0) - mine.reduce((a, x) => a + (x.g === g ? x.q : 0), 0)); if (want <= 1e-6) continue;
       const CM = (STP.get(L) || {}).M || cxMap(L), bk = CM[b.p] ?? b.p, srcs = SL.filter(st => (st.inv[g] || 0) > 1e-6 && !(st.k !== 'y' && stPlot(st, CM) === bk)); if (!srcs.length) continue;
       if (!bp) bp = posOf(lid, b);
       for (const { st, km } of srcs.map(st => { const q = stPos(lid, st); return { st, km: kmLL(bp[0], bp[1], q[0], q[1]) }; }).sort((x, y) => x.km - y.km)) { if (want <= 1e-6) break;
-        const q = Math.min(want, st.inv[g]); st.inv[g] -= q; if (st.inv[g] < 1e-9) delete st.inv[g];
+        const q = Math.min(want, st.inv[g]); st.inv[g] -= q; if (st.inv[g] < 1e-9) delete st.inv[g]; mLog(st.o, g, q, 'out', `→ ${d.n} (dowóz wewnętrzny)`, 1);
         fee += trFee(q * G[g].w, km); free -= q * G[g].w; want -= q;
         const t = Math.ceil((s.clock + trMin(km) * 6e4) / TRQ) * TRQ, fn = st.k === 'b' ? st.n : st.k === 'm' ? 'magazyn' : 'plac', ex = (L.tr || []).find(x => x.b === b.id && x.g === g && x.t === t);
         if (ex) ex.q += q; else (L.tr = L.tr || []).push({ b: b.id, g, q, fn, km: Math.round(km * 100) / 100, t }); } } }
@@ -640,7 +645,7 @@ function trFeed(s, lid, L) { // zakład sam ściąga brakujący wsad z innych dz
 function trArrive(s) { // dowóz między działkami dotarł do zakładu
   for (const lid in s.L) { const L = s.L[lid]; if (!L.tr || !L.tr.length) continue;
     L.tr = L.tr.filter(x => { if (x.t > s.clock) return true; const b = L.bld.find(y => y.id === x.b);
-      if (b) { b.inv = b.inv || {}; b.inv[x.g] = (b.inv[x.g] || 0) + x.q; } else { const put = putL(L, x.g, x.q); if (x.q - put > 1e-9) (L.yard = L.yard || {})[x.g] = (L.yard[x.g] || 0) + x.q - put; } return false; }); }
+      if (b) { b.inv = b.inv || {}; b.inv[x.g] = (b.inv[x.g] || 0) + x.q; mLog(b, x.g, x.q, 'in', `← ${x.fn} (dowóz wewnętrzny)`, 1); } else { const put = putL(L, x.g, x.q); if (x.q - put > 1e-9) (L.yard = L.yard || {})[x.g] = (L.yard[x.g] || 0) + x.q - put; } return false; }); }
 }
 const stoRoom = (L, g) => L ? stores(L).reduce((a, st) => a + (st.k === 'm' || (st.k === 'b' && B[st.o.t].out[g]) ? st.cap : 0), 0) : 0; // ile ton towaru g zmieszczą składy w miejscowości
 function fullNeed(s, lid) { // ile ton czekają trasy „pełny ładunek” z tej miejscowości (wg towaru)
@@ -1043,7 +1048,7 @@ function goDrop(s, u, ship, ldT) { // jazda z ładunkiem do celu
 }
 function doPick(s, u, ship) { // odbiór w punkcie: swój skład / zakup u firmy; oferta gracza — rozliczana przez serwer
   const pk = u.pk, g = u.wg, want = u.want; let got = 0;
-  if (pk.k === 'st') { const L = s.L[pk.lid], full = u.r && u.r.full && !(u.r.mag && pk.lid === u.r.mag.lid && pk.id === u.r.mag.id); const one = pkOnly(u.r, pk); got = !L ? 0 : full && (one ? stQ(L, pk.id, g) : invOf(L, g)) < want - 1e-6 ? 0 : fl(one ? takeSt(L, pk.id, g, want) : takeL(L, g, want, pk.id)); } // trasa „pełny ładunek”: nie bierze mniej
+  if (pk.k === 'st') { const L = s.L[pk.lid], full = u.r && u.r.full && !(u.r.mag && pk.lid === u.r.mag.lid && pk.id === u.r.mag.id); const one = pkOnly(u.r, pk); got = !L ? 0 : full && (one ? stQ(L, pk.id, g) : invOf(L, g)) < want - 1e-6 ? 0 : fl(one ? takeSt(L, pk.id, g, want, uName(u, ship)) : takeL(L, g, want, pk.id, uName(u, ship))); } // trasa „pełny ładunek”: nie bierze mniej
   else if (pk.k === 'f') { const f = firmById(pk.lid, pk.id); got = f ? buyFrom(s, f, g, want) : 0; if (got) addNews(s, `${uName(u, ship)}: kupiono ${uq(got, g)} ${G[g].n} — ${f.n}`); }
   else if (pk.k === 'of') { (s.pend = s.pend || []).push({ t: 'of', vid: u.id, ship, oid: pk.id, g, q: want, lid: pk.lid }); u.wait = 'rozliczenie z graczem…'; u.pend = 1; return 'async'; }
   else if (pk.k === 'imp') { const x = (s.imp || []).find(y => y.id === pk.id && y.st === 'term'); got = x ? fl(Math.min(want, x.left)) : 0;
@@ -1092,7 +1097,7 @@ function arrive(s, u, ship) {
       else addNews(s, `${nm}: w ${LOC[lid].n} nikt nie kupuje: ${G[u.g].n}`);
     }
   } else if (job === 'unload' && u.q) {
-    const L = s.L[lid], fit = L ? fl(putL(L, u.g, u.q, u.dr && u.dr.id)) : 0;
+    const L = s.L[lid], fit = L ? fl(putL(L, u.g, u.q, u.dr && u.dr.id, false, nm)) : 0;
     u.q = fl(u.q - fit);
     const Q = u.r && u.r.iq && s.iq && s.iq[u.r.iq]; if (Q && Q.lid === lid && fit > 0) { Q.done += fit; if (Q.m === 'tot' && Q.done >= Q.x - 1e-6) iqEnd(s, Q.id, u); }
     addNews(s, `${nm}: rozładowano ${uq(fit, u.g)} ${G[u.g].n} w ${LOC[lid].n}` + (u.q > 0 ? ` — brak miejsca na ${uq(u.q, u.g)}` : ''));
@@ -1152,11 +1157,11 @@ function iqEnd(s, id, skip) { const Q = (s.iq || {})[id]; if (!Q) return; delete
     if (v.r && v.r.iq === id) { v.rNext = null; if (v !== skip && v.st === 'idle' && !v.pend && !(v.q > 0)) routeNext(s, v, !v.k); } }
 }
 const iqTxt = r => { const Q = r && r.iq && S.iq && S.iq[r.iq]; if (!Q) return ''; if (Q.m === 'tot') return `przywiezione ${uq(Q.done, Q.g)} z ${uq(Q.x, Q.g)}`;
-  const st = stById(S.L[Q.lid], Q.mid); return `zapas w magazynie ${uq(st ? st.inv[Q.g] || 0 : 0, Q.g)} / ${uq(Q.x, Q.g)}`; };
+  const st = stById(S.L[Q.lid], Q.mid), nh = needH(Q.lid, Q.g); return `zapas w magazynie ${uq(st ? st.inv[Q.g] || 0 : 0, Q.g)} / ${uq(Q.x, Q.g)}${nh > 1e-9 ? ` · zakłady biorą ~${uq(nh, Q.g)}/h` : ''}`; };
 // trasa w obrębie jednej miejscowości do swojego składu: bierze tylko z wybranego składu (nie z magazynu docelowego)
 const pkOnly = (r, pk) => !!(r && r.dr && r.dr.k === 'st' && pk && pk.k === 'st' && r.dr.lid === pk.lid);
 const stQ = (L, id, g) => { const st = stById(L, id); return st ? st.inv[g] || 0 : 0; };
-function takeSt(L, id, g, q) { const st = stById(L, id); if (!st) return 0; const t = Math.min(st.inv[g] || 0, q); st.inv[g] = (st.inv[g] || 0) - t; if (st.inv[g] < 1e-9) delete st.inv[g]; return t; }
+function takeSt(L, id, g, q, why) { const st = stById(L, id); if (!st) return 0; const t = Math.min(st.inv[g] || 0, q); st.inv[g] = (st.inv[g] || 0) - t; if (st.inv[g] < 1e-9) delete st.inv[g]; if (why) mLog(st.o, g, t, 'out', why); return t; }
 function routeNext(s, u, ship) { // trasa w kółko: odbiór → dostawa → odbiór …
   if (u.rNext !== undefined && !(u.q > 0) && u.st === 'idle' && !u.pend) { u.r = u.rNext; delete u.rNext; if (!u.r) { delete u.r; return goHome(s, u); } } // grupa: nowa trasa z harmonogramu
   const r = u.r; if (!r || !r.pk || !G[r.g]) { delete u.r; return; }
@@ -1167,7 +1172,9 @@ function routeNext(s, u, ship) { // trasa w kółko: odbiór → dostawa → odb
   u.dr = r.dr;
   if (u.q > 0 && u.g) { rtDrop(s, u, ship); if (!goDrop(s, u, ship, 0)) u.wait = 'brak pieniędzy na kurs'; return; }
   if (r.iq) { const Q = (s.iq || {})[r.iq];
-    if (Q) { const rem = iqRem(s, Q, u);
+    if (Q) { let rem = iqRem(s, Q, u);
+      if (Q.m === 'keep') { const nh = needH(Q.lid, Q.g); if (nh > 1e-9 && r.dr) { // zapas: doliczy to, co zakłady zużyją, zanim pojazd wróci — w magazynie ma być ~X po dowozie
+        const a = u.pos || [LOC[u.at].la, LOC[u.at].lo], b = spPos(pk), c = spPos(r.dr), hT = (kmLL(a[0], a[1], b[0], b[1]) + kmLL(b[0], b[1], c[0], c[1])) * 1.3 / 60 + .5; rem += Math.min(nh * hT, Q.x * .5); } }
       if (Q.m === 'tot' ? rem <= 1e-6 : rem <= 1e-6 || rem < Math.min(want, Q.x) * .25) {
         u.wait = Q.m === 'tot' ? `📥 reszta (${uq(Math.max(0, Q.x - Q.done), Q.g)}) już w drodze — czeka na koniec przywozu` : `📥 w magazynie jest zapas — ${iqTxt(r)}; dowiezie, gdy spadnie`; return; }
       want = fl(Math.min(want, rem)); } }
@@ -1183,8 +1190,8 @@ function routeNext(s, u, ship) { // trasa w kółko: odbiór → dostawa → odb
     // pełny ładunek: czeka, aż w składach będzie cała ustawiona ilość; inaczej bierze tyle, ile jest (pusto — stoi)
     if (full ? have < want - 1e-6 : q * G[r.g].w < .01) { const w = G[r.g].w, room = stoRoom(L, r.g);
       u.wait = full ? (want * w > room + 1e-6 ? `czeka na pełny ładunek — w składach zmieści się tylko ${qty(room)} t z ${qty(want * w)} t` : `czeka na pełny ładunek: ${qty(have * w)} z ${qty(want * w)} t`) : 'stoi — brak towaru w składzie'; return; }
-    u.g = r.g; u.q = fl(one ? takeSt(L, pk.id, r.g, q) : takeL(L, r.g, q, pk.id)); rtDrop(s, u, ship);
-    if (!goDrop(s, u, ship, u.q * G[r.g].w)) { putL(L, r.g, u.q, pk.id); u.g = null; u.q = 0; u.wait = 'brak pieniędzy na kurs'; }
+    u.g = r.g; u.q = fl(one ? takeSt(L, pk.id, r.g, q, uName(u, ship)) : takeL(L, r.g, q, pk.id, uName(u, ship))); rtDrop(s, u, ship);
+    if (!goDrop(s, u, ship, u.q * G[r.g].w)) { putL(L, r.g, u.q, pk.id, false, uName(u, ship) + ' (zwrot — brak pieniędzy)'); u.g = null; u.q = 0; u.wait = 'brak pieniędzy na kurs'; }
     return;
   }
   if (!goPick(s, u, ship, pk, r.dr, r.g, want)) u.wait = 'brak pieniędzy na kurs';
@@ -2993,7 +3000,7 @@ function prod(s, dt) { // produkcja i koszty za dt godzin
       const lim = fa < f; f = Math.min(f, fa);
       { const tot = b.wk + (b.wa || 0), ag = Math.max(0, Math.min(b.wa || 0, tot * f - b.wk)); b.waU = ag; if (ag > 0) { const x = agHourCost(b, ag) * dt * ulga; agc += x; } } // agencja: tylko tylu, ilu trzeba do tej produkcji
       for (const g in d.in || {}) { takeLoc(L, b, g, d.in[g] * k * f); fq(s, 1, g, d.in[g] * k * f); }
-      for (const g in d.out) { const q = d.out[g] * k * f * locF(s, lid, d, g); putL(L, g, q, own, auto && !nd); fq(s, 0, g, q); }
+      for (const g in d.out) { const q = d.out[g] * k * f * locF(s, lid, d, g); putL(L, g, q, own, auto && !nd, `${d.n} (produkcja)`, own); fq(s, 0, g, q); }
       L.pc = (L.pc || 0) + ox * f; fin(s, 'prod', -ox * f); b.cr = dt > 0 ? ox * f / dt : 0; // koszt produkcji narasta, płatny raz na dobę (daily)
       if (f >= .995 && sf < .98) { b.st = `Praca ${Math.round(sf * pw * 100)}% — za mało ludzi (${b.wk}/${staffNeed(b)})`; continue; }
       b.st = f < .995 ? (lim ? `Praca ${Math.round(f * pw * 100)}% — pod zbyt, towar schodzi wolniej` : `Praca ${Math.round(f * pw * 100)}% — mało: ${miss.join(', ')}`) : '';
@@ -3860,8 +3867,9 @@ function plotSheet(lid, pid) {
   $('modal').innerHTML = `<div class="sheet"><div class="row"><span class="dot" style="background:${esc(S.color)}"></span><b class="grow" style="font-size:17px">${pName(p)} · poz. ${p.lv}</b><button class="btn s" data-a="close">Zamknij</button></div>
     <div class="mut small" style="margin:4px 0 8px">${flag(l.cc)} ${esc(l.n)} · ${s}×${s} m · zajęte ${it.length}/${p.lv}</div>
     <div class="card">${it.length ? it.map(x => x === 'mag'
-        ? `<div class="row pit"><span class="grow">📦 <b>Magazyn</b> poz. ${p.mg}/${MAGMAX} <span class="mut small">· ${qty(magCapP(p))} t</span></span>
-           ${p.mg < MAGMAX ? `<button class="btn s g" data-a="magUp" data-l="${lid}" data-p="${p.id}" ${!canL(lid, magUpCost(p)) ? 'disabled' : ''}>→ ${qty(MAGB[p.sz] * Math.pow(10, p.mg / (MAGMAX - 1)))} t — ${mL(magUpCost(p), lid)}</button>` : ''}</div>`
+        ? `<div class="row pit"><span class="grow">📦 <b>Magazyn</b> poz. ${p.mg}/${MAGMAX} <span class="mut small">· ${qty(invW(p.inv || {}))} / ${qty(magCapP(p))} t</span></span>
+           ${p.mg < MAGMAX ? `<button class="btn s g" data-a="magUp" data-l="${lid}" data-p="${p.id}" ${!canL(lid, magUpCost(p)) ? 'disabled' : ''}>→ ${qty(MAGB[p.sz] * Math.pow(10, p.mg / (MAGMAX - 1)))} t — ${mL(magUpCost(p), lid)}</button>` : ''}</div>
+           <div class="pMagIn small">${Object.entries(p.inv || {}).filter(([g, q]) => G[g] && q > 1e-3).map(([g, q]) => `<span>${G[g].n} <b>${uq(q, g)}</b></span>`).join('') || '<span class="mut">pusty</span>'}</div>${mlogHtml(p, 4)}`
         : x === 'park'
         ? (() => { const e = pkStat(L)[cxMap(L)[p.id] ?? p.id] || { need: 0, cap: 0, wj: 0 }; return `<div class="row pit"><span class="grow">🅿️ <b>Parking</b> poz. ${p.pk}/${PKMAX} <span class="mut small">· ${pkCap(p)} miejsc${e.need ? ` · na zmianie ${e.need} ${pl(e.need, 'osoba', 'osoby', 'osób')}${e.cap < e.need ? ` — <span class="neg">brakuje ${e.need - e.cap}</span>` : ' ✓'}` : ''}${e.wj ? '' : ' · <span class="neg">brak wjazdu z ulicy</span>'}</span></span>
            ${p.pk < PKMAX ? `<button class="btn s g" data-a="pkUp" data-l="${lid}" data-p="${p.id}" ${!canL(lid, pkUpCost(lid, p)) ? 'disabled' : ''}>+${PKB[p.sz]} miejsc — ${mL(pkUpCost(lid, p), lid)}</button>` : '<span class="mut small">maks. poziom</span>'}</div>`; })()
@@ -4283,22 +4291,39 @@ function kontrakty() {
       <button class="btn s p" data-a="ctAcc" data-id="${esc(o.id)}" ${on.length >= CT_MAX ? 'disabled' : ''}>Przyjmij</button></div>`).join('') + `<button class="btn s p" style="margin-top:10px;width:100%" data-a="ktSite">📄 Wszystkie kontrakty — kontrakty.xyx</button>`;
   return h + `</div>`;
 }
+function needH(lid, g) { // ile towaru g na godzinę biorą zakłady w miejscowości
+  const L = S.L[lid]; if (!L) return 0; const pm = 1 + .08 * S.perk.prod; let n = 0;
+  for (const b of L.bld) { const d = B[b.t]; if (!d || !d.in || !d.in[g] || b.off) continue; n += d.in[g] * capQ(b.t, b.l) * pm * (b.pw || 1) * Math.max(.3, staffF(b)); }
+  return n; }
+const tHM = t => { const d = new Date(t), n = new Date(S.clock), hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`,
+  dd = Math.round((new Date(n.getFullYear(), n.getMonth(), n.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
+  return dd <= 0 ? hm : dd === 1 ? `wczoraj ${hm}` : `${d.getDate()}.${String(d.getMonth() + 1).padStart(2, '0')} ${hm}`; };
+function mlogHtml(o, max = 5) { // ostatni ruch towaru w składzie
+  const a = [...((o && o.ml) || []).slice(-2), ...((o && o.mi) || []).slice(-(max - 1))].filter(e => G[e.g]).sort((x, y) => y.t - x.t).slice(0, max); if (!a.length) return '';
+  return `<div class="mlog"><div class="mut small">Ostatni ruch towaru</div>${a.map(e => `<div class="mlr ${e.k}"><b>${e.k === 'in' ? '+' : '−'}${uq(e.q, e.g)}</b> ${G[e.g].n}
+    <span class="mut">· ${esc(e.k === 'use' ? `zabrała do produkcji: ${e.n}` : e.n)} · ${tHM(e.t0)}${e.t - e.t0 > 3e5 ? '–' + tHM(e.t).replace(/^wczoraj /, '') : ''}</span></div>`).join('')}</div>`; }
+function incHtml(lid) { // co jedzie do składów w tej miejscowości
+  const L = S.L[lid], vs = [...S.veh, ...S.ships].filter(v => v.st !== 'idle' && v.job === 'unload' && v.to === lid && v.q > 0 && G[v.g]), tr = (L && L.tr) || [];
+  if (!vs.length && !tr.length) return '';
+  return `<div class="card inc"><b>🚚 W drodze do: ${esc(LOC[lid].n)}</b>${vs.map(v => `<div class="row small"><span class="grow">${esc(uName(v, !v.k))} — <b>${uq(v.q, v.g)} ${G[v.g].n}</b> → ${esc(stripN(v.dr || {}) || 'skład')}</span><span class="mut">za ${durTxt(Math.max(0, (v.tA || v.t1) - S.clock))}</span></div>`).join('')}
+    ${tr.map(x => { const b = L.bld.find(y => y.id === x.b); return `<div class="row small"><span class="grow">↪ ${uq(x.q, x.g)} ${G[x.g].n}: ${esc(x.fn)} → ${esc(b ? B[b.t].n : 'skład')} <span class="mut">(wewnątrz miejscowości)</span></span><span class="mut">za ${durTxt(Math.max(0, x.t - S.clock))}</span></div>`; }).join('')}</div>`; }
 function vMagazyn() {
   const list = LOCS.filter(l => S.L[l.id]);
   if (!S.L[ui.ml]) ui.ml = S.L[S.hl] ? S.hl : list[0].id;
   const lid = ui.ml, L = S.L[lid], l = LOC[lid], ss = stores(L);
   let h = kantor() + `<h2>Składy i magazyny</h2>` + locChips(list, lid, 'ml');
   h += `<div class="card"><div class="row"><b class="grow">${flag(l.cc)} ${l.n}</b><span class="mut small">${qty(stUsed(S, lid))} / ${qty(stCap(S, lid))} t</span></div>
-    <div class="mut small">Każdy zakład ma własny skład (~4 h produkcji), nadmiar idzie do magazynu. Zakłady w tej miejscowości same biorą od siebie surowce. Towar sprzedajesz, wysyłając pojazd do firmy.</div></div>`;
+    <div class="mut small">Każdy zakład ma własny skład (~4 h produkcji), nadmiar idzie do magazynu. Zakłady w tej miejscowości same biorą surowce z magazynów — przywieziony towar szybko przechodzi do zakładu. Towar sprzedajesz, wysyłając pojazd do firmy.</div></div>` + incHtml(lid);
   for (const st of ss) {
     const used = invW(st.inv), gs = Object.entries(st.inv).filter(([, q]) => q > 1e-3);
     h += `<div class="card"><div class="row"><b class="grow">${st.k === 'm' ? '📦 ' : st.k === 'y' ? '🧱 ' : '🏭 '}${esc(st.n)}</b>${st.k !== 'y' ? `<span class="mut small">${qty(used)} / ${qty(st.cap)} t</span>` : ''}</div>
       ${st.k !== 'y' ? `<div class="bar ${used > st.cap * .9 ? 'r' : ''}"><i style="width:${Math.min(100, used / st.cap * 100)}%"></i></div>` : ''}
       ${st.k === 'b' && st.o.off ? '<div class="warn">Produkcja zatrzymana</div>' : ''}
       ${gs.length ? gs.map(([g, q]) => { const bn = bestNear(lid, g);
-        return `<div class="row" style="padding:7px 0;border-top:1px solid var(--line)"><div class="grow"><b>${G[g].n}</b> <span class="mut">· ${uq(q, g)}</span>
+        const nh = st.k !== 'b' ? needH(lid, g) : 0;
+        return `<div class="row" style="padding:7px 0;border-top:1px solid var(--line)"><div class="grow"><b>${G[g].n}</b> <span class="mut">· ${uq(q, g)}</span>${nh > 1e-9 ? ` <span class="mut small">· zakłady biorą ~${uq(nh, g)}/h (starczy na ${durTxt(q / nh * 36e5)})</span>` : ''}
           ${bn ? `<div class="mut small">Najlepiej: ${esc(bn.f.n)}, ${esc(LOC[bn.id].n)} — ${mL(bn.p, bn.id)}/${G[g].u}</div>` : ''}</div>
-          <button class="btn s g" data-a="goSell" data-l="${lid}" data-src="${st.id}" data-g="${g}">Wyślij</button></div>`; }).join('') : '<div class="mut small" style="margin-top:6px">Pusto.</div>'}</div>`;
+          <button class="btn s g" data-a="goSell" data-l="${lid}" data-src="${st.id}" data-g="${g}">Wyślij</button></div>`; }).join('') : '<div class="mut small" style="margin-top:6px">Pusto.</div>'}${st.o ? mlogHtml(st.o) : ''}</div>`;
   }
   h += kontrakty();
   // rynek w wybranej miejscowości: firmy i ceny
@@ -4391,8 +4416,10 @@ function dpSources(g) { // Twoje składy z towarem i pojazdy z ładunkiem (dla g
   return res.sort((a, b) => b.val - a.val);
 }
 function iqHint(d, P, cap, have) { const g = P.g, x = +d.iqX || 0, who = d.grp ? 'Grupa' : 'Pojazd';
-  return d.iqM === 'tot' ? `${who} przywiezie łącznie ${uq(x, g)} (ok. ${Math.max(1, Math.ceil(x / Math.max(1e-9, P.mx)))} ${pl(Math.ceil(x / Math.max(1e-9, P.mx)), 'kurs', 'kursy', 'kursów')} po ${uq(P.mx, g)}), potem trasa się kończy, a pojazdy wracają do garażu.${x > cap - have + 1e-6 ? ` <span class="neg">W magazynie zmieści się jeszcze tylko ${uq(Math.max(0, cap - have), g)}.</span>` : ''}`
-    : `Gdy w magazynie jest mniej niż ${uq(x, g)}, ${who.toLowerCase()} dowozi brakującą ilość. Teraz jest ${uq(have, g)}, pojemność ${uq(cap, g)}.${x > cap + 1e-6 ? ` <span class="neg">To więcej, niż mieści magazyn.</span>` : ''}`; }
+  return (d.iqM === 'tot' ? `${who} przywiezie łącznie ${uq(x, g)} (ok. ${Math.max(1, Math.ceil(x / Math.max(1e-9, P.mx)))} ${pl(Math.ceil(x / Math.max(1e-9, P.mx)), 'kurs', 'kursy', 'kursów')} po ${uq(P.mx, g)}), potem trasa się kończy, a pojazdy wracają do garażu.${x > cap - have + 1e-6 ? ` <span class="neg">W magazynie zmieści się jeszcze tylko ${uq(Math.max(0, cap - have), g)}.</span>` : ''}`
+    : `Gdy w magazynie jest mniej niż ${uq(x, g)}, ${who.toLowerCase()} dowozi brakującą ilość. Teraz jest ${uq(have, g)}, pojemność ${uq(cap, g)}.${x > cap + 1e-6 ? ` <span class="neg">To więcej, niż mieści magazyn.</span>` : ''}`)
+    + (() => { const nh = needH(P.drop.lid, g); if (!(nh > 1e-9)) return ''; const h = x / nh;
+      return ` <br>Zakłady w ${esc(LOC[P.drop.lid].n)} biorą ~${uq(nh, g)}/h — towar z magazynu od razu przechodzi do zakładu${x > 0 ? `, ${uq(x, g)} starczy na ${durTxt(h * 36e5)}` : ''}.${x > 0 && h < 12 && P.mx > x * 1.5 ? ` <span class="neg">Pojazd zabierze ${uq(P.mx, g)} naraz — ustaw więcej, żeby nie jeździł po małe ilości.</span>` : ''}`; })(); }
 // ===== IMPORT z całego świata: statek, pociąg, samolot albo TIR przewoźnika — bez własnych statków i samolotów =====
 // czasy morskie, kolejowe i lotnicze skrócone ×10 (statek Chiny→Polska ~3 doby gry zamiast ~30 dni); TIR jedzie jak Twoje ciężarówki
 const IMK = 10, IM_FREE_D = 2, IM_STOR = 1.5; // terminal: 2 doby za darmo, potem $1,5 za tonę na dobę
@@ -4521,7 +4548,7 @@ function imEnd(s, id, skip) { // import odebrany do końca: trasy, które z nieg
 function imTick(s) { // co godzinę: dotarcie do terminalu (TIR: rozładunek w magazynie)
   if (!s.imp || !s.imp.length) return;
   for (const x of s.imp) { if (x.st !== 'go' || s.clock < x.t1 || !G[x.g]) continue; x.st = 'term'; x.freeT = s.clock + IM_FREE_D * DAY;
-    if (x.m === 'road' && s.L[x.to]) { const put = fl(putL(s.L[x.to], x.g, x.left, x.mid)); x.left = fl(x.left - put);
+    if (x.m === 'road' && s.L[x.to]) { const put = fl(putL(s.L[x.to], x.g, x.left, x.mid, false, `import ${IMM.road.n}`)); x.left = fl(x.left - put);
       addNews(s, `🚛 Import dojechał: ${uq(put, x.g)} ${G[x.g].n} w magazynie (${LOC[x.to].n})${x.left > 1e-6 ? ` — ${uq(x.left, x.g)} nie zmieściło się i czeka przy magazynie` : ''}`); }
     else addNews(s, `📦 ${IMM[x.m].ic} Dotarło do terminalu ${LOC[x.to].n}: ${uq(x.left, x.g)} ${G[x.g].n}. Odbierz ciężarówkami: Transport → Przywóz. Za darmo przez ${IM_FREE_D} doby.`); }
   const gone = s.imp.filter(x => x.st === 'term' && x.left <= 1e-6); if (gone.length) { s.imp = s.imp.filter(x => !gone.includes(x)); gone.forEach(x => imEnd(s, x.id)); }
@@ -5237,7 +5264,7 @@ function dpLaunch() { // wyjazd zaplanowanego kursu
       u.r = dpRte(P, g, want, full); rtRev(P.pp, P.dp);
       u.pos = P.pp; routeNext(S, u, ship); ui.dp = null; ui.camT = null; save(); toast(`${uName(u, ship)}: trasa ustawiona — ${full ? 'czeka na pełny ładunek' : 'czeka na towar'}`); render(true); return;
     }
-    const took = fl(one ? takeSt(L, P.pick.id, g, full ? want : Math.min(want, have)) : takeL(L, g, full ? want : Math.min(want, have), P.pick.id)); if (took <= 0) { toast('Tego towaru już tu nie ma'); render(true); return; }
+    const took = fl(one ? takeSt(L, P.pick.id, g, full ? want : Math.min(want, have), uName(u, ship)) : takeL(L, g, full ? want : Math.min(want, have), P.pick.id, uName(u, ship))); if (took <= 0) { toast('Tego towaru już tu nie ma'); render(true); return; }
     u.g = g; u.q = took; u.pos = P.pp; fee = goDrop(S, u, ship, took * G[g].w);
     if (!fee) { putL(L, g, took, P.pick.id); u.g = null; u.q = 0; }
   } else fee = goPick(S, u, ship, P.pick, P.drop, g, want);
@@ -6724,7 +6751,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { save(); cloudSave(true); }
   else if (S.setup) { advance(S, gNow()); save(); render(true); }
 });
-if (VERSION === 'dev') window.__xyx = { get S() { return S; }, plotGeo, cxMap, snapCalc, roadNear, setRDF: f => { RDF = f; }, placeBld, pkStat, msgMakeB, msgAnsB, wkTarget, wkWhy, msgCondB, wkDaily, get PKV() { return PKV; }, bumpPK: () => PKV++, fxAuto, buyFrom, firmsOf, imOffers, imQuote, imTick, imBest, onUser, AUP, get au() { return au; }, get ui() { return ui; }, staffNeed, save, offCost, offRent, wkHourly, drvHourly, ktSync, processPend, recvDeliv, ktAi, get KT() { return KT; }, grpTick, drvOn, drvsOf, drvTarget, minW, drvDaily, drvF, sellNPC, ensureL, ctMag, notifPlan, mkOthers, mkFlush, MK, MKP, asleep, firmById, NET, sessClaim, netSet, onUser, planTimes, estRoute, loadMin, get ADM() { return ADM; }, FBMY, openAdmin, listenMyFb, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = ui.ktUnsub = ui.prUnsub = null; listenBz(); listenAuc(); listenKt(); listenPr(); }, drvPool, jobsHourly, drvAutoAssign, get PR() { return PR; }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
+if (VERSION === 'dev') window.__xyx = { get S() { return S; }, plotGeo, contSellers, firmsOf, cxMap, snapCalc, roadNear, setRDF: f => { RDF = f; }, placeBld, pkStat, msgMakeB, msgAnsB, wkTarget, wkWhy, msgCondB, wkDaily, get PKV() { return PKV; }, bumpPK: () => PKV++, fxAuto, buyFrom, firmsOf, imOffers, imQuote, imTick, imBest, onUser, AUP, get au() { return au; }, get ui() { return ui; }, staffNeed, save, offCost, offRent, wkHourly, drvHourly, ktSync, processPend, recvDeliv, ktAi, get KT() { return KT; }, grpTick, drvOn, drvsOf, drvTarget, minW, drvDaily, drvF, sellNPC, ensureL, ctMag, notifPlan, mkOthers, mkFlush, MK, MKP, asleep, firmById, NET, sessClaim, netSet, onUser, planTimes, estRoute, loadMin, get ADM() { return ADM; }, FBMY, openAdmin, listenMyFb, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = ui.ktUnsub = ui.prUnsub = null; listenBz(); listenAuc(); listenKt(); listenPr(); }, drvPool, jobsHourly, drvAutoAssign, get PR() { return PR; }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
 registerCustom(null);
 let LISTEN = false; // ciężkie nasłuchy dopiero po wczytaniu firmy — żeby pobranie zapisu z chmury nie stało w kolejce
 function bootListen() { if (LISTEN || !FB) return; LISTEN = true; listenBld(); listenOrders(); listenOffers(); listenAuc(); listenBz(); listenKt(); listenPr(); }
