@@ -4220,8 +4220,10 @@ function bStat(lid, b) { // stan zakładu krótko: tekst i kategoria
 function bStock(lid, b) { // ile czego jest: wsad (u siebie / na działce / w drodze, na ile godzin) i wyroby
   const L = S.L[lid], d = B[b.t]; if (!L || !d) return null; const inv = b.inv || {};
   const ph = b.off ? 0 : capQ(b.t, b.l) * (1 + .08 * S.perk.prod) * (b.pw || 1) * Math.max(.3, staffF(b));
+  const pn = capQ(b.t, b.l) * (1 + .08 * S.perk.prod) * (b.pw || 1), SL = locSt(L, b);
   const ins = Object.entries(d.in || {}).filter(([g]) => G[g]).map(([g, v]) => { const own = inv[g] || 0, here = locQ(L, b, g), tr = trIn(L, b, g), r = v * ph;
-    return { g, own, here, tr, cap: inCap(b, g), r, h: r > 0 ? (here + tr) / r : Infinity }; });
+    const at = SL.filter(st => (st.inv[g] || 0) > 1e-6).map(st => [st.k === 'b' ? (st.o === b ? 'w zakładzie' : st.n) : st.k === 'm' ? 'w magazynie' : 'na placu', st.inv[g]]);
+    return { g, own, here, tr, at, r, h: r > 0 ? (here + tr) / r : Infinity, hb: (here + tr) / (r || v * pn || 1) }; });
   const outs = Object.entries(d.out).filter(([g]) => G[g]).map(([g, v]) => ({ g, own: inv[g] || 0, all: invOf(L, g), r: v * ph * locF(S, lid, d, g) }));
   return { ins, outs, w: invW(inv), cap: capB(b) }; }
 const hLv = h => h < .75 ? 'lo' : h < 2 ? 'md' : '';
@@ -4232,8 +4234,9 @@ function bStkHtml(lid, b) { // sekcja „Zapasy” w karcie zakładu
   const row = (g, q, cap, bar, cls, sub) => `<div class="sk ${cls}"><i>${gIc(g)}</i><b>${G[g].n}</b><span class="q">${qty(q)}${cap ? `<em> / ${qty(cap)}</em>` : ''} ${G[g].u}</span>
     <span class="skB"><i style="width:${Math.max(0, Math.min(100, bar * 100))}%"></i></span>${sub ? `<small>${sub}</small>` : ''}</div>`;
   let h = `<div class="bStk"><div class="bStkH"><b>📦 Zapasy</b><span>skład zakładu ${qty(k.w)} / ${qty(k.cap)} t (${Math.round(pc)}%)</span></div>`;
-  if (k.ins.length) h += `<div class="skG">Wsad</div>` + k.ins.map(x => row(x.g, x.own, x.cap, x.own / x.cap, hLv(x.h),
-    [x.r > 0 ? (x.h < 1e-3 ? '<span class="neg">brak — produkcja stoi</span>' : `starczy na ${hTxt(x.h)}`) : '', x.r > 0 ? `zużycie ${uq(x.r, x.g)}/h` : '', x.here - x.own > 1e-6 ? `+${uq(x.here - x.own, x.g)} na działce` : '', x.tr > 1e-6 ? `🚜 w drodze ${uq(x.tr, x.g)}` : ''].filter(Boolean).join(' · '))).join('');
+  if (k.ins.length) h += `<div class="skG">Wsad <span>dostępne na działce · pasek: zapas na 24 h</span></div>` + k.ins.map(x => row(x.g, x.here, 0, x.hb / 24, hLv(x.h),
+    [x.r > 0 ? (x.h < 1e-3 ? '<span class="neg">brak — produkcja stoi</span>' : `starczy na ${hTxt(x.h)}`) : '', x.r > 0 ? `zużycie ${uq(x.r, x.g)}/h` : '',
+     x.at.length > 1 || (x.at[0] && x.at[0][0] !== 'w zakładzie') ? x.at.map(([n, q]) => `${n} ${uq(q, x.g)}`).join(', ') : '', x.tr > 1e-6 ? `🚜 w drodze ${uq(x.tr, x.g)}` : ''].filter(Boolean).join(' · '))).join('');
   if (k.outs.length) h += `<div class="skG">Wyrób</div>` + k.outs.map(x => row(x.g, x.own, 0, x.own * G[x.g].w / k.cap, '',
     [x.r > 0 ? `+${uq(x.r, x.g)}/h` : '', x.all - x.own > 1e-6 ? `razem w ${esc(LOC[lid].n)}: ${uq(x.all, x.g)}` : ''].filter(Boolean).join(' · '))).join('');
   return h + '</div>'; }
@@ -4705,7 +4708,8 @@ function revEst(f, g, q, lid) {
 // ===== TRANSPORT: nowy kurs — mapa + panel od dołu =====
 const VIC = { van: '🚐', truck: '🚚', tir: '🚛', law4: '🚚', law8: '🚛', law12: '🚛' };
 const uIc = (u, ship) => ship ? '🚢' : VIC[u.k] || '🚚';
-const gIc = g => (DEP.find(x => x.id === GDEP(g)) || {}).i || '📦';
+const GIC = { opony: '🛞', chipy: '💻', auta: '🚗', stal: '🔩', wegiel: '⚫', ruda: '🪨' };
+const gIc = g => GIC[g] || (DEP.find(x => x.id === GDEP(g)) || {}).i || '📦';
 const stIc = st => st.k === 'm' ? '🏬' : st.k === 'y' ? '🧱' : (DEP.find(x => x.id === (B[st.o.t] || {}).d) || {}).i || '🏭';
 const idleU = u => u.st === 'idle' && !u.r && !u.pend;
 const allU = () => [...S.veh.map(u => [u, false]), ...S.ships.map(u => [u, true])];
