@@ -4217,10 +4217,34 @@ function bStat(lid, b) { // stan zakładu krótko: tekst i kategoria
   if (r < .9 && !(b.wa > 0)) return { t: `👷 za mało ludzi: ${b.wk}/${need}`, c: 'warn' };
   if (b.st) return { t: b.st, c: /mało/.test(b.st) ? 'warn' : 'ok' };
   return { t: `Pracuje ${Math.round((b.pw || 1) * 100)}%`, c: 'ok' }; }
+function bStock(lid, b) { // ile czego jest: wsad (u siebie / na działce / w drodze, na ile godzin) i wyroby
+  const L = S.L[lid], d = B[b.t]; if (!L || !d) return null; const inv = b.inv || {};
+  const ph = b.off ? 0 : capQ(b.t, b.l) * (1 + .08 * S.perk.prod) * (b.pw || 1) * Math.max(.3, staffF(b));
+  const ins = Object.entries(d.in || {}).filter(([g]) => G[g]).map(([g, v]) => { const own = inv[g] || 0, here = locQ(L, b, g), tr = trIn(L, b, g), r = v * ph;
+    return { g, own, here, tr, cap: inCap(b, g), r, h: r > 0 ? (here + tr) / r : Infinity }; });
+  const outs = Object.entries(d.out).filter(([g]) => G[g]).map(([g, v]) => ({ g, own: inv[g] || 0, all: invOf(L, g), r: v * ph * locF(S, lid, d, g) }));
+  return { ins, outs, w: invW(inv), cap: capB(b) }; }
+const hLv = h => h < .75 ? 'lo' : h < 2 ? 'md' : '';
+const hTxt = h => !isFinite(h) ? '' : h < 1 ? `${Math.max(0, Math.round(h * 60))} min` : h < 48 ? `${(Math.round(h * 10) / 10).toString().replace('.', ',')} h` : `${Math.round(h / 24)} dni`;
+function bStkHtml(lid, b) { // sekcja „Zapasy” w karcie zakładu
+  const k = bStock(lid, b); if (!k || (!k.ins.length && !k.outs.length)) return '';
+  const pc = Math.min(100, k.w / k.cap * 100);
+  const row = (g, q, cap, bar, cls, sub) => `<div class="sk ${cls}"><i>${gIc(g)}</i><b>${G[g].n}</b><span class="q">${qty(q)}${cap ? `<em> / ${qty(cap)}</em>` : ''} ${G[g].u}</span>
+    <span class="skB"><i style="width:${Math.max(0, Math.min(100, bar * 100))}%"></i></span>${sub ? `<small>${sub}</small>` : ''}</div>`;
+  let h = `<div class="bStk"><div class="bStkH"><b>📦 Zapasy</b><span>skład zakładu ${qty(k.w)} / ${qty(k.cap)} t (${Math.round(pc)}%)</span></div>`;
+  if (k.ins.length) h += `<div class="skG">Wsad</div>` + k.ins.map(x => row(x.g, x.own, x.cap, x.own / x.cap, hLv(x.h),
+    [x.r > 0 ? (x.h < 1e-3 ? '<span class="neg">brak — produkcja stoi</span>' : `starczy na ${hTxt(x.h)}`) : '', x.r > 0 ? `zużycie ${uq(x.r, x.g)}/h` : '', x.here - x.own > 1e-6 ? `+${uq(x.here - x.own, x.g)} na działce` : '', x.tr > 1e-6 ? `🚜 w drodze ${uq(x.tr, x.g)}` : ''].filter(Boolean).join(' · '))).join('');
+  if (k.outs.length) h += `<div class="skG">Wyrób</div>` + k.outs.map(x => row(x.g, x.own, 0, x.own * G[x.g].w / k.cap, '',
+    [x.r > 0 ? `+${uq(x.r, x.g)}/h` : '', x.all - x.own > 1e-6 ? `razem w ${esc(LOC[lid].n)}: ${uq(x.all, x.g)}` : ''].filter(Boolean).join(' · '))).join('');
+  return h + '</div>'; }
+function bSkLine(lid, b) { // krótko w wierszu: wsad (kolor = na ile starczy) → wyroby
+  const k = bStock(lid, b); if (!k) return '';
+  const i = k.ins.map(x => `<span class="${hLv(x.h)}">${G[x.g].n} <b>${qty(x.here)}</b></span>`).join(' · '), o = k.outs.map(x => `${G[x.g].n} <b>${qty(x.own)}</b> ${G[x.g].u}`).join(' · ');
+  return `<span class="bSkL">${i ? i + ' → ' : '📦 '}${o}</span>`; }
 function bRow(lid, b) {
   const d = B[b.t], st = bStat(lid, b), u = unitEcon(lid, b) || [], mg = mainG(b.t), e = b.ek, rate = e && e.h > .5 && e.o[mg] ? e.o[mg] / e.h : 0, ph = u.reduce((a, x) => a + x.prof * x.rate, 0);
   return `<button class="bRow ${st.c}" data-a="bOpen" data-l="${lid}" data-id="${b.id}"><span class="vI">${(DEP.find(x => x.id === d.d) || { i: '🏭' }).i}</span><span class="vT"><span class="vN"><b>${d.n}</b><em>poz. ${b.l} · ${esc(LOC[lid].n)}</em></span>
-    <small>${st.c === 'ok' ? esc(st.t) : `<span class="${st.c === 'bad' ? 'neg' : 'warnT'}">${esc(st.t)}</span>`}${rate > 1e-6 && G[mg] ? ` · ${uq(rate, mg)} ${G[mg].n.toLowerCase()}/h` : ''}</small></span>
+    <small>${st.c === 'ok' ? esc(st.t) : `<span class="${st.c === 'bad' ? 'neg' : 'warnT'}">${esc(st.t)}</span>`}${rate > 1e-6 && G[mg] ? ` · ${uq(rate, mg)} ${G[mg].n.toLowerCase()}/h` : ''}</small>${bSkLine(lid, b)}</span>
     <span class="vE">${ph ? `<b class="${ph >= 0 ? 'pos' : 'neg'}">${ph >= 0 ? '+' : '−'}${mH(Math.abs(ph))}/h</b>` : ''}<i>›</i></span></button>`; }
 function vProd2() {
   const locs = Object.keys(S.L).filter(l => S.L[l].bld.some(b => B[b.t])).sort((a, b) => S.L[b].bld.length - S.L[a].bld.length), fl0 = locs.includes(ui.pfl) ? ui.pfl : '';
@@ -4242,7 +4266,7 @@ function bCardHtml(lid, b) { // pełna karta zakładu (Produkcja i okno zakładu
     const d = B[b.t], k = capQ(b.t, b.l) * (1 + .08 * S.perk.prod), uc = upCost(b), mg = mainG(b.t);
     return `<div class="card"><div class="row"><div class="grow"><span class="tier t${d.t}">${TIER[d.t]}</span><span class="bname">${d.n}</span> <span class="mut">poz. ${b.l}/${LVMAX}</span></div></div>
       <div class="lvbar"><i style="width:${b.l / LVMAX * 100}%"></i></div>
-      <div class="flow">${flowTxt(d, k * (b.pw || 1), lid)}</div>${b.st ? `<div class="warn">${esc(b.st)}</div>` : ''}${trBox(lid, b)}${zLine(lid, b)}
+      <div class="flow">${flowTxt(d, k * (b.pw || 1), lid)}</div>${b.st ? `<div class="warn">${esc(b.st)}</div>` : ''}${bStkHtml(lid, b)}${trBox(lid, b)}${zLine(lid, b)}
       ${(() => { wkFix(b, lid); const need = staffNeed(b), r = b.wk / need; return `<button class="wkLine ${b.strike ? 'strike' : r < .98 ? 'low' : ''}" data-a="wkOpen" data-l="${lid}" data-id="${b.id}"><span>👷 <b>${b.wk.toLocaleString('pl-PL')}</b>${b.wa ? `+🏢${b.wa}` : ''}/${need.toLocaleString('pl-PL')}</span><span>${mIc(b.wm)} ${Math.round(b.wm)}%</span><span>${mL(b.ww, lid)}/h</span><span class="grow"></span><span class="go">${b.strike ? '✊ strajk' : b.wk < wkTgt(b) ? '🔎 rekrutacja ›' : 'Załoga ›'}</span></button>`; })()}
       <div class="pwrow"><span class="mut small">Moc</span><div class="seg4">${PWS.map(v => `<button class="${(b.pw || 1) === v ? 'on' : ''}" data-a="bPw" data-l="${lid}" data-id="${b.id}" data-v="${v}">${v * 100}%</button>`).join('')}</div>
         <button class="toggle ${b.auto !== false ? 'on' : ''}" data-a="bAuto" data-l="${lid}" data-id="${b.id}" title="Zwalnia, gdy towar nie schodzi">${b.auto !== false ? '✓ ' : ''}Pod zbyt</button></div>
