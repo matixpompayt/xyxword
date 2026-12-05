@@ -184,7 +184,15 @@ const VEH = {
   van:   { n: 'Dostawczy',     cap: 1.5, spd: 90, cost: 45000,  fuel: .3, l100: 9,  sf: 1.05 },  // ładowność t, spalanie l/100 km, mnożnik czasu jazdy (ograniczenia prędkości)
   truck: { n: 'Ciężarówka',    cap: 12,  spd: 80, cost: 120000, fuel: .6, l100: 24, sf: 1.2 },
   tir:   { n: 'TIR z naczepą', cap: 25,  spd: 75, cost: 170000, fuel: .9, l100: 31, sf: 1.25 },
+  // lawety: wożą tylko pojazdy (sl — miejsca na auta), bez ulepszeń
+  law4:  { n: 'Laweta (4 auta)', cap: 8, sl: 4, spd: 80, cost: 140000, fuel: .65, l100: 27, sf: 1.2 },
+  law8:  { n: 'Autotransporter (8 aut)', cap: 15, sl: 8, spd: 75, cost: 230000, fuel: .9, l100: 33, sf: 1.25 },
+  law12: { n: 'Autotransporter z przyczepą (12 aut)', cap: 22, sl: 12, spd: 70, cost: 320000, fuel: 1.05, l100: 37, sf: 1.3 },
 };
+const LAW = { auta: 1, traktory: 3 }; // towary tylko na lawetę: ile miejsc zajmuje 1 szt.
+const SZT = g => !!G[g] && G[g].u === 'szt.'; // tylko całe sztuki w transporcie i sprzedaży
+const qI = (g, q) => SZT(g) ? Math.floor(q + 1e-6) : q;
+const qMin = g => SZT(g) ? 1 : 1e-9;
 // ulepszenia pojazdów: c — koszt jako część ceny pojazdu, cap — ładowność, fuel — spalanie, tm — czas jazdy
 const VUP = [
   { n: 'Seryjny', d: 'fabryczna zabudowa', cap: 1, fuel: 1, tm: 1, c: 0 },
@@ -195,7 +203,7 @@ const VUP = [
 ];
 const vLv = u => Math.min(VUP.length, Math.max(1, u.lv || 1));
 const vUp = u => VUP[vLv(u) - 1];
-const vUpCost = u => vLv(u) >= VUP.length ? Infinity : Math.round(VEH[u.k].cost * VUP[vLv(u)].c);
+const vUpCost = u => vLv(u) >= VUP.length || VEH[u.k].sl ? Infinity : Math.round(VEH[u.k].cost * VUP[vLv(u)].c);
 const vVal = u => VEH[u.k].cost * (1 + VUP.slice(1, vLv(u)).reduce((a, x) => a + x.c, 0)); // cena pojazdu z ulepszeniami
 const vSellP = u => Math.round(vVal(u) * Math.max(.25, .6 - (u.odo || 0) / 1e6)); // odsprzedaż: 60% ceny z ulepszeniami, −10% na każde 100 000 km, min. 25%
 const POS = { eu: [52, 24], na: [21, 26], sa: [31, 62], af: [53, 54], as: [77, 30], au: [86, 68] };
@@ -538,7 +546,7 @@ const PLIM = { w: [6, 10, 5], m: [14, 6, 2] }; // limit działek gracza w jednej
 const PMAX = 5;                                  // maks. poziom działki = maks. liczba budynków
 const HEAVY = new Set(['drzew', 'metal', 'plast', 'chem', 'papier', 'elektr', 'mech']);
 const REQ = t => t === 'gar' ? 0 : (B[t].sz ?? (HEAVY.has(B[t].d) ? 2 : 1)); // minimalny rozmiar działki
-const VCLS = { van: 0, truck: 1, tir: 2 };     // pojazd → minimalny rozmiar działki z garażem
+const VCLS = { van: 0, truck: 1, tir: 2, law4: 1, law8: 2, law12: 2 };     // pojazd → minimalny rozmiar działki z garażem
 const plots = L => L.P || (L.P = []);
 const pSide = p => PSZ[p.sz].m * (1 + .25 * ((p.lv || 1) - 1)); // bok działki w metrach
 // v0.43: cena gruntu za m² wg wielkości miejscowości (wieś ~30–60 zł/m², miasto ~100–330 zł/m²), nigdy drożej niż przed zmianą
@@ -649,7 +657,7 @@ function trArrive(s) { // dowóz między działkami dotarł do zakładu
 }
 const stoRoom = (L, g) => L ? stores(L).reduce((a, st) => a + (st.k === 'm' || (st.k === 'b' && B[st.o.t].out[g]) ? st.cap : 0), 0) : 0; // ile ton towaru g zmieszczą składy w miejscowości
 function fullNeed(s, lid) { // ile ton czekają trasy „pełny ładunek” z tej miejscowości (wg towaru)
-  const n = {}; for (const v of [...s.veh, ...s.ships]) { const r = v.r; if (r && r.full && r.pk && r.pk.k === 'st' && r.pk.lid === lid && G[r.g]) n[r.g] = Math.max(n[r.g] || 0, Math.min(r.want || Infinity, uCap(v, !v.k) / G[r.g].w) * G[r.g].w); }
+  const n = {}; for (const v of [...s.veh, ...s.ships]) { const r = v.r; if (r && r.full && r.pk && r.pk.k === 'st' && r.pk.lid === lid && G[r.g]) n[r.g] = Math.max(n[r.g] || 0, Math.min(r.want || Infinity, uCapG(v, !v.k, r.g)) * G[r.g].w); }
   return n;
 }
 const stCap = (s, lid) => s.L[lid] ? stores(s.L[lid]).reduce((a, st) => a + st.cap, 0) : 0;
@@ -866,7 +874,7 @@ function buyFrom(s, f, g, q) { // zakup od firmy (hurt, marża 15%); zwraca kupi
   const c = curOf(f.lid), pu = fPrice(s, f, g, -q / 2) * 1.15;
   if (c !== homeCur(s)) fxAuto(s, c, pu * q, `zakup: ${f.n} (${LOC[f.lid].n})`);
   const can = wal(s, c) / rate(c, s) / pu;
-  q = fl(Math.min(q, can)); if (q <= 0) return 0;
+  q = qI(g, fl(Math.min(q, can))); if (q <= 0) return 0;
   payC(s, c, pu * q); fin(s, 'zak', -pu * q); fq(s, 3, g, q); pxAdd(s, g, 'b', pu * q, q); const fm = (s.fm = s.fm || {})[f.id] || (s.fm[f.id] = {}); fm[g] = (fm[g] || 0) - q; s.m[g].sat -= q * .02; mkAdd(f, g, -q); return q;
 }
 // ===== KONTRAKTY =====
@@ -966,7 +974,10 @@ const GSLOT = [2, 3, 4], GARMAX = 10; // miejsca na poziom garażu: mała / śre
 const garCap = (s, lid) => s.L[lid] ? plots(s.L[lid]).reduce((a, p) => a + (p.g || 0) * GSLOT[p.sz], 0) : 0;
 const garUsed = (s, lid) => s.veh.filter(v => v.home === lid).length;
 // ===== TRANSPORT (czas rzeczywisty, prawdziwe drogi) =====
-const uCap = (u, ship) => ship ? SHIP_CAP : Math.round(VEH[u.k].cap * vUp(u).cap * 100) / 100; // ładowność w tonach (z ulepszeniami)
+const uCap = (u, ship) => ship ? SHIP_CAP : Math.round(VEH[u.k].cap * (VEH[u.k].sl ? 1 : vUp(u).cap) * 100) / 100; // ładowność w tonach (z ulepszeniami)
+const uCapG = (u, ship, g) => !G[g] ? 0 : ship ? uCap(u, ship) / G[g].w : VEH[u.k].sl ? (LAW[g] ? Math.floor(VEH[u.k].sl / LAW[g]) : 0) : LAW[g] ? 0 : uCap(u, ship) / G[g].w; // ile sztuk/jednostek towaru g zabierze naraz
+const capTxt = (u, ship) => !ship && VEH[u.k].sl ? `${VEH[u.k].sl} aut` : `${String(uCap(u, ship)).replace('.', ',')} t`;
+const noCarry = (u, ship, g) => uCapG(u, ship, g) >= qMin(g) ? '' : LAW[g] ? `${G[g].n} wozi tylko laweta` : `${VEH[u.k].n.replace(/ \(.*/, '')} wozi tylko pojazdy`;
 const uName = (u, ship) => ship ? `Statek #${u.id}` : `${VEH[u.k].n} #${u.id}`;
 const DIESEL = cc => [1.75, 1.35, 1.05][tierOf(cc)] * (.9 + (hashS('d' + cc) % 21) / 100); // $/l
 const WAGE = cc => [28, 12, 5][tierOf(cc)];                                                   // kierowca $/h
@@ -1047,11 +1058,12 @@ function goDrop(s, u, ship, ldT) { // jazda z ładunkiem do celu
   return depart(s, u, ship, { from: u.at, to: dr.lid, a, b, rt: legRt(a, b, ship, u.r && u.r.rt2), job: dr.k === 'st' ? 'unload' : 'sell', g: u.g, q: u.q, dr, ldT, endT: u.q * G[u.g].w });
 }
 function doPick(s, u, ship) { // odbiór w punkcie: swój skład / zakup u firmy; oferta gracza — rozliczana przez serwer
-  const pk = u.pk, g = u.wg, want = u.want; let got = 0;
-  if (pk.k === 'st') { const L = s.L[pk.lid], full = u.r && u.r.full && !(u.r.mag && pk.lid === u.r.mag.lid && pk.id === u.r.mag.id); const one = pkOnly(u.r, pk); got = !L ? 0 : full && (one ? stQ(L, pk.id, g) : invOf(L, g)) < want - 1e-6 ? 0 : fl(one ? takeSt(L, pk.id, g, want, uName(u, ship)) : takeL(L, g, want, pk.id, uName(u, ship))); } // trasa „pełny ładunek”: nie bierze mniej
+  const pk = u.pk, g = u.wg, want = qI(g, Math.min(u.want, uCapG(u, ship, g))); let got = 0;
+  if (!(want >= qMin(g))) return 0;
+  if (pk.k === 'st') { const L = s.L[pk.lid], full = u.r && u.r.full && !(u.r.mag && pk.lid === u.r.mag.lid && pk.id === u.r.mag.id); const one = pkOnly(u.r, pk), av = !L ? 0 : one ? stQ(L, pk.id, g) : invOf(L, g), tk = qI(g, fl(Math.min(want, av))); got = !L || tk < qMin(g) ? 0 : full && av < want - 1e-6 ? 0 : fl(one ? takeSt(L, pk.id, g, tk, uName(u, ship)) : takeL(L, g, tk, pk.id, uName(u, ship))); } // trasa „pełny ładunek”: nie bierze mniej
   else if (pk.k === 'f') { const f = firmById(pk.lid, pk.id); got = f ? buyFrom(s, f, g, want) : 0; if (got) addNews(s, `${uName(u, ship)}: kupiono ${uq(got, g)} ${G[g].n} — ${f.n}`); }
   else if (pk.k === 'of') { (s.pend = s.pend || []).push({ t: 'of', vid: u.id, ship, oid: pk.id, g, q: want, lid: pk.lid }); u.wait = 'rozliczenie z graczem…'; u.pend = 1; return 'async'; }
-  else if (pk.k === 'imp') { const x = (s.imp || []).find(y => y.id === pk.id && y.st === 'term'); got = x ? fl(Math.min(want, x.left)) : 0;
+  else if (pk.k === 'imp') { const x = (s.imp || []).find(y => y.id === pk.id && y.st === 'term'); got = x ? qI(g, fl(Math.min(want, x.left + 1e-6))) : 0;
     if (got > 0) { x.left = fl(x.left - got); addNews(s, `${uName(u, ship)}: odebrano ${uq(got, g)} ${G[g].n} z terminalu ${LOC[x.to].n}`); if (x.left <= 1e-6) { s.imp = s.imp.filter(y => y !== x); imEnd(s, x.id, u); } } }
   if (got > 0) { u.g = g; u.q = got; }
   return got;
@@ -1083,7 +1095,7 @@ function afterPick(s, u, ship) { // po odbiorze: dalej do celu
 function arrive(s, u, ship) {
   const lid = u.to, nm = uName(u, ship); let job = u.job;
   Object.assign(u, { st: 'idle', at: lid, to: null, pos: u.b, job: null });
-  if (job === 'buy' && u.bg) { u.pk = { k: 'f', lid, id: u.fid }; u.wg = u.bg; u.want = u.bq || uCap(u, ship) / G[u.bg].w; job = 'pick'; }
+  if (job === 'buy' && u.bg) { u.pk = { k: 'f', lid, id: u.fid }; u.wg = u.bg; u.want = u.bq || uCapG(u, ship, u.bg); job = 'pick'; }
   if (!u.dr && (u.fid || u.sid)) u.dr = { k: u.sid ? 'st' : 'f', lid, id: u.sid || u.fid };
   delete u.fid; delete u.sid; delete u.bg; delete u.bq;
   if (job === 'pick') { const r = doPick(s, u, ship); if (r === 'async') return; return afterPick(s, u, ship); }
@@ -1189,7 +1201,7 @@ function iqDecide(s, Q, u, ship, r, want) { // przywóz z ilością: jechać ter
 function rqNeed(s, u, ship, t) { // czy to zlecenie teraz potrzebuje kursu
   if (!t || !t.pk || !G[t.g]) return false;
   if (t.pk.k === 'imp') return (s.imp || []).some(y => y.id === t.pk.id && y.st === 'term' && y.left > 1e-6);
-  const want = Math.min(t.want || Infinity, uCap(u, ship) / G[t.g].w);
+  const want = Math.min(t.want || Infinity, uCapG(u, ship, t.g)); if (want < qMin(t.g)) return false;
   if (t.iq) { const Q = (s.iq || {})[t.iq]; if (Q && !iqDecide(s, Q, u, ship, t, want).go) return false; }
   if (t.pk.k === 'st') { const L = s.L[t.pk.lid], one = pkOnly(t, t.pk), have = !L ? 0 : one ? stQ(L, t.pk.id, t.g) : invOf(L, t.g); return t.full ? have >= want - 1e-6 : have * G[t.g].w >= .01; }
   return true;
@@ -1218,8 +1230,9 @@ function routeNext(s, u, ship) { // trasa w kółko: odbiór → dostawa → odb
     if (!rqPick(s, u, ship)) { u.wait = `📋 ${u.rq.length} ${pl(u.rq.length, 'zlecenie', 'zlecenia', 'zleceń')} — teraz żadne nie potrzebuje kursu (zapas albo brak towaru)`; const L = s.L[u.home], gp = L && plots(L).find(x => x.g);
       if (u.at !== u.home || (gp && !near(u.pos || [LOC[u.at].la, LOC[u.at].lo], [gp.la, gp.lo]))) { const wt = u.wait; goHome(s, u); if (u.st === 'idle') u.wait = wt; } return; }
     r = u.r; }
-  let want = fl(Math.min(r.want || Infinity, uCap(u, ship) / G[r.g].w)), pk = r.pk, full = r.full;
+  let want = fl(Math.min(r.want || Infinity, uCapG(u, ship, r.g))), pk = r.pk, full = r.full;
   u.dr = r.dr;
+  if (!(u.q > 0) && noCarry(u, ship, r.g)) { u.wait = `🚫 ${noCarry(u, ship, r.g)} — zmień pojazd w tej trasie`; return; }
   if (u.q > 0 && u.g) { rtDrop(s, u, ship); if (!goDrop(s, u, ship, 0)) u.wait = 'brak pieniędzy na kurs'; return; }
   if (r.iq) { const Q = (s.iq || {})[r.iq];
     if (Q) { const dc = iqDecide(s, Q, u, ship, r, want); if (!dc.go) { u.wait = dc.wait; return; } want = fl(dc.want); } }
@@ -1230,10 +1243,11 @@ function routeNext(s, u, ship) { // trasa w kółko: odbiór → dostawa → odb
     else if (r.after === 'wait' || (r.after === 'mag' && (() => { const m = ctMag(s, u, ship, c, r.g); return m && m.lid === r.pk.lid; })())) { // magazyn przy odbiorze — towar i tak zbiera się na miejscu
       u.wait = `✓ norma kontraktu wykonana — ${r.after === 'mag' ? 'towar zbiera się w składzie na jutro' : 'czeka na nową dobę'} (za ${durTxt(ctNextDay(s, c) - s.clock)})`; return; }
   }
+  want = qI(r.g, want); if (want < qMin(r.g)) { u.wait = `czeka — do wzięcia mniej niż 1 ${G[r.g].u}`; return; } // tylko całe sztuki
   if (pk.k === 'st' && u.at === pk.lid && (ship || near(u.pos, spPos(pk)))) { // stoi przy swoim składzie
-    const L = s.L[pk.lid], one = pkOnly(r, pk), have = one ? stQ(L, pk.id, r.g) : invOf(L, r.g), q = fl(Math.min(want, have)); // cały towar w tej miejscowości (skład wybrany + składy zakładów — przy „Pod zbyt” towar zostaje w zakładzie)
+    const L = s.L[pk.lid], one = pkOnly(r, pk), have = one ? stQ(L, pk.id, r.g) : invOf(L, r.g), q = qI(r.g, fl(Math.min(want, have))); // cały towar w tej miejscowości (skład wybrany + składy zakładów — przy „Pod zbyt” towar zostaje w zakładzie)
     // pełny ładunek: czeka, aż w składach będzie cała ustawiona ilość; inaczej bierze tyle, ile jest (pusto — stoi)
-    if (full ? have < want - 1e-6 : q * G[r.g].w < .01) { const w = G[r.g].w, room = stoRoom(L, r.g);
+    if (full ? have < want - 1e-6 : q * G[r.g].w < .01 || q < qMin(r.g)) { const w = G[r.g].w, room = stoRoom(L, r.g);
       u.wait = full ? (want * w > room + 1e-6 ? `czeka na pełny ładunek — w składach zmieści się tylko ${qty(room)} t z ${qty(want * w)} t` : `czeka na pełny ładunek: ${qty(have * w)} z ${qty(want * w)} t`) : 'stoi — brak towaru w składzie'; return; }
     u.g = r.g; u.q = fl(one ? takeSt(L, pk.id, r.g, q, uName(u, ship)) : takeL(L, r.g, q, pk.id, uName(u, ship))); rtDrop(s, u, ship);
     if (!goDrop(s, u, ship, u.q * G[r.g].w)) { putL(L, r.g, u.q, pk.id, false, uName(u, ship) + ' (zwrot — brak pieniędzy)'); u.g = null; u.q = 0; u.wait = 'brak pieniędzy na kurs'; }
@@ -2512,10 +2526,10 @@ const slotAt = (gr, h) => gr.sch.findIndex(x => x.r && inWin(x, h));
 const hhmm = h => `${String(h % 24).padStart(2, '0')}:00`;
 const winTxt = x => x.h0 === x.h1 ? 'całą dobę' : `${hhmm(x.h0)}–${x.h1 === 24 ? '24:00' : hhmm(x.h1)}`;
 function grpRoute(gr, i, u, t = gr.sch[i].r) { // trasa pojazdu z szablonu okna (ilość do ładowności pojazdu)
-  const cap = uCap(u, false) / G[t.g].w;
+  const cap = uCapG(u, false, t.g);
   return { pk: t.pk, dr: t.dr, g: t.g, want: t.wantT ? Math.min(cap, t.wantT / G[t.g].w) : cap, full: !!t.full, auto: !!t.auto, after: t.after || 'best', rt2: t.rt2, grp: gr.id, slot: i, ...(t.iq ? { iq: t.iq } : {}) };
 }
-const grpRoutes = (gr, i, u) => slotRq(gr.sch[i]).filter(t => t && G[t.g]).map(t => grpRoute(gr, i, u, t));
+const grpRoutes = (gr, i, u) => slotRq(gr.sch[i]).filter(t => t && G[t.g] && !noCarry(u, false, t.g)).map(t => grpRoute(gr, i, u, t)); // pojazd z grupy bierze tylko zlecenia, które może wozić
 const rqSig = a => rqArr(a).map(rSig).join('|');
 const rSig = r => r ? JSON.stringify([r.grp, r.slot, r.pk && r.pk.lid, r.pk && r.pk.id, r.dr && r.dr.lid, r.dr && r.dr.id, r.g, Math.round((r.want || 0) * 1e3), !!r.full, !!r.auto, r.after, r.iq || '']) : '';
 function goHome(s, u) { // poza godzinami pracy: wraca do garażu
@@ -2584,7 +2598,7 @@ function grpSheet(id) { // edycja grupy: nazwa, pojazdy, harmonogram
       ${(() => { const c = x.r && !x.r.auto && (S.ct || []).find(c => c.st === 'on' && c.g === x.r.g && sameFirm(x.r.dr, c)); if (!c) return ''; const cw = G[c.g].w, cd = c.per - ctLeft(c);
         return `<div class="ctNorm ${ctLeft(c) <= 1e-6 ? 'ok' : ''}"><span>📄 Kontrakt ${esc(c.fn)}: <b>${qty(cd * cw)}/${qty(c.per * cw)} t</b> dziś${ctLeft(c) <= 1e-6 ? ' · ✓ norma wykonana' : ''}</span><i style="width:${Math.min(100, cd / c.per * 100)}%"></i></div>
           <div class="seg3" style="margin-top:6px">${CT_AFTER.map(([k2, n]) => `<button class="${(x.r.after || 'best') === k2 ? 'on' : ''}" data-a="grpAfter" data-id="${gr.id}" data-i="${i}" data-v="${k2}">${n}</button>`).join('')}</div><div class="mut small" style="margin-top:4px">Po wykonaniu normy: ${CT_AFTER.find(y => y[0] === (x.r.after || 'best'))[2]}.</div>`; })()}
-      ${slotRq(x).length ? slotRq(x).map((t, j, A) => `<div class="grpR">${A.length > 1 ? `<span class="rqN">${j + 1}</span>` : ''}<span class="grow">${rIc(t)} ${esc(rTxt(t))}<small>${iqTxt(t) ? `${iqTxt(t)} · ` : ''}${t.wantT ? `${qty(t.wantT)} t na kurs` : 'pełna ładowność'}${t.full ? ' · pełny ładunek' : ''}</small></span>
+      ${slotRq(x).length ? slotRq(x).map((t, j, A) => `<div class="grpR">${A.length > 1 ? `<span class="rqN">${j + 1}</span>` : ''}<span class="grow">${rIc(t)} ${esc(rTxt(t))}<small>${G[t.g] && !gr.vs.some(id => { const v = S.veh.find(y => y.id === id); return v && !noCarry(v, false, t.g); }) ? `<b class="neg">🚫 nikt w grupie tego nie wozi${LAW[t.g] ? ' — dodaj lawetę' : ''}</b> · ` : ''}${iqTxt(t) ? `${iqTxt(t)} · ` : ''}${t.wantT ? `${qty(t.wantT)} t na kurs` : 'pełna ładowność'}${t.full ? ' · pełny ładunek' : ''}</small></span>
         <button class="btn s" data-a="grpRqDel" data-id="${gr.id}" data-i="${i}" data-v="${j}" aria-label="Usuń zlecenie">🗑</button></div>`).join('') + (slotRq(x).length > 1 ? '<div class="mut small rqH">Pojazdy robią zlecenia po kolei, w kółko — pomijają te, gdzie jest zapas albo brak towaru.</div>' : '')
         : '<div class="grpR"><span class="grow mut">Brak trasy — w tym oknie pojazdy stoją w garażu</span></div>'}
         ${gr.sch.length > 1 ? `<div class="grpR"><span class="grow"></span><button class="btn s" data-a="grpWDel" data-id="${gr.id}" data-i="${i}">Usuń okno</button></div>` : ''}
@@ -2677,7 +2691,7 @@ function drvDaily(s) { // co dobę: podsumowanie nadgodzin; kto ma dość — od
     if (Math.random() < (30 - d.m) / 60) { drvRelease(s, d, 'quit'); s.drv = s.drv.filter(x => x !== d); const u = s.veh.find(v => v.id === d.vid);
       addNews(s, `😠 Kierowca ${d.n} odszedł z pracy (morale ${Math.round(d.m)}%)${u ? ` — ${uName(u, false)} ${drvsOf(s, u).length ? 'ma jeszcze drugiego kierowcę' : 'stoi bez kierowcy'}` : ''}`); } }
 }
-const KAT = { B: 0, C: 1, CE: 2 }, VKAT = { van: 'B', truck: 'C', tir: 'CE' }, KATN = k => k === 'CE' ? 'C+E' : k;
+const KAT = { B: 0, C: 1, CE: 2 }, VKAT = { van: 'B', truck: 'C', tir: 'CE', law4: 'C', law8: 'CE', law12: 'CE' }, KATN = k => k === 'CE' ? 'C+E' : k;
 const katOf = d => d.kat || 'CE'; // kierowcy sprzed v0.58 — wszystkie kategorie
 const katOk = (d, u) => !u || KAT[katOf(d)] >= KAT[VKAT[u.k] || 'B'];
 const katTxt = d => ['B', 'C', 'C+E'].slice(0, KAT[katOf(d)] + 1).join(', ');
@@ -3283,7 +3297,7 @@ document.addEventListener('input', e => {
   if (t.dataset.in === 'loanAmt') { const v = +t.value, cc = myCCs(S).includes(ui.lcc) ? ui.lcc : LOC[S.hl].cc, k = LOAN[ui.lk] ? ui.lk : 'rat', lid = ccLid(S, cc) || S.hl, r = loanR(S, k, cc);
     ui.la = v; t.style.setProperty('--p', (+t.max ? v / +t.max * 100 : 0) + '%'); const a = $('loanV'), b = $('loanTot'), c = $('loanRata');
     if (a) a.textContent = mL(v, lid); if (b) b.textContent = mL(v * (1 + r), lid); if (c) c.textContent = mL(k === 'obr' ? v * (1 + r) : v * (1 + r) / LOAN[k].days, lid); }
-  if (t.dataset.in === 'rtW') { const v = +t.value, e = $('rtWv' + t.dataset.k + t.dataset.id); if (e) e.textContent = qty(v) + ' t'; t.style.setProperty('--p', v / +t.max * 100 + '%'); }
+  if (t.dataset.in === 'rtW') { const v = +t.value, e = $('rtWv' + t.dataset.k + t.dataset.id); if (e) { const g = t.dataset.g; e.textContent = g && SZT(g) ? uq(qI(g, v / G[g].w), g) : qty(v) + ' t'; } t.style.setProperty('--p', v / +t.max * 100 + '%'); }
   if (t.dataset.in === 'lpA') { const l = (S.loans || []).find(x => x.id == t.dataset.id); if (l) { const v = +t.value; ui.lpv = v; t.style.setProperty('--p', (+t.max ? v / +t.max * 100 : 0) + '%');
     const a = $('lpV'), b = $('lpInfo'), g = document.querySelector(`[data-a=lpGo][data-id="${l.id}"]`); if (a) a.textContent = mL(v, l.lid); if (b) b.textContent = lpInfo(l, v); if (g) g.disabled = v < 1; } }
   if (t.id === 'accMail') ui.accMailV = t.value;
@@ -3293,7 +3307,7 @@ document.addEventListener('input', e => {
   if (t.dataset.kq !== undefined) { ui.ktQ = t.value; { const ub = document.querySelector('[data-url]'); if (ub && document.activeElement !== ub) ub.value = brUrl(); } const r = $('ktRes'), n = $('ktCnt'); if (r) { const it = ktList(); r.innerHTML = it.slice(0, 40).map(ktRow).join('') || '<div class="bzEmpty"><b>Nic nie pasuje</b></div>'; if (n) n.textContent = ktCntTxt(it.length); } }
   if (t.dataset.bq !== undefined) { ui.bzQ = t.value; { const ub = document.querySelector('[data-url]'); if (ub && document.activeElement !== ub) ub.value = brUrl(); } const r = $('bzRes'), n = $('bzCnt'); if (r) { const it = bzList(); r.innerHTML = bzGrid(it); if (n) n.textContent = bzCntTxt(it.length); } }
   if (t.dataset.bzn && ui.bzN) ui.bzN[t.dataset.bzn] = t.value;
-  if (t.dataset.in === 'imQ' && ui.im) { ui.im.q = Math.max(0, +t.value || 0); const e = $('imSum'); if (e) e.innerHTML = imSum(); }
+  if (t.dataset.in === 'imQ' && ui.im) { ui.im.q = qI(ui.im.g, Math.max(0, +t.value || 0)); const e = $('imSum'); if (e) e.innerHTML = imSum(); }
   if (t.dataset.in === 'dpIqX' && ui.dp) { ui.dp.iqX = Math.max(0, +t.value || 0); const P = dpPlan(), h = $('iqHint'), st = P && stById(S.L[P.drop.lid], P.drop.id); if (P && h && st) h.innerHTML = iqHint(ui.dp, P, st.cap / G[P.g].w, st.inv[P.g] || 0); }
   if (t.dataset.in === 'dpQ' && ui.dp && G[ui.dp.g]) { const q = fl(+t.value), o = $('dpQv'); t.style.setProperty('--p', (+t.max ? q / +t.max * 100 : 0) + '%'); if (o) o.textContent = uq(q, ui.dp.g); }
 });
@@ -4509,7 +4523,7 @@ function revEst(f, g, q, lid) {
   return (r + (qq > 0 ? fPrice(S, f, g, qq / 2) * qq : 0)) * (1 + .04 * S.perk.sell) * (1 - taxOf(lid));
 }
 // ===== TRANSPORT: nowy kurs — mapa + panel od dołu =====
-const VIC = { van: '🚐', truck: '🚚', tir: '🚛' };
+const VIC = { van: '🚐', truck: '🚚', tir: '🚛', law4: '🚚', law8: '🚛', law12: '🚛' };
 const uIc = (u, ship) => ship ? '🚢' : VIC[u.k] || '🚚';
 const gIc = g => (DEP.find(x => x.id === GDEP(g)) || {}).i || '📦';
 const stIc = st => st.k === 'm' ? '🏬' : st.k === 'y' ? '🧱' : (DEP.find(x => x.id === (B[st.o.t] || {}).d) || {}).i || '🏭';
@@ -4716,9 +4730,9 @@ function dpVehs(pick) { // wolne pojazdy: ten sam ląd (statki — w porcie tej 
 function dpU() {
   const d = ui.dp; if (!d || !d.pick) return null;
   if (d.grp) { const gr = (S.vg || []).find(x => x.id === d.grp.id), vs = gr ? gr.vs.map(id => S.veh.find(v => v.id === id)).filter(u => u && LOC[u.at].ld === LOC[d.pick.lid].ld) : [];
-    const u = vs.find(v => v.id == d.vid) || vs.sort((a, b) => uCap(b, false) - uCap(a, false))[0]; if (u) d.vid = u.id; return u ? [u, false] : null; }
+    const ok = d.g ? vs.filter(v => !noCarry(v, false, d.g)) : vs, u = ok.find(v => v.id == d.vid) || ok.sort((a, b) => uCapG(b, false, d.g) - uCapG(a, false, d.g) || uCap(b, false) - uCap(a, false))[0] || vs[0]; if (u) d.vid = u.id; return u ? [u, false] : null; }
   if (d.addQ && d.vid != null) { const u = uFind(d.vid, !!d.ship); if (u) return [u, !!d.ship]; } // kolejne zlecenie — ten pojazd, nawet gdy jest w trasie
-  const vs = dpVehs(d.pick).filter(([u, sh]) => d.m !== 'in' || !sh); let x = vs.find(([u, sh]) => u.id == d.vid && sh === !!d.ship);
+  const v0 = dpVehs(d.pick).filter(([u, sh]) => d.m !== 'in' || !sh), vc = d.g ? v0.filter(([u, sh]) => !noCarry(u, sh, d.g)) : v0, vs = vc.length ? vc : v0; let x = vs.find(([u, sh]) => u.id == d.vid && sh === !!d.ship);
   if (!x && vs[0]) { x = vs[0]; d.vid = x[0].id; d.ship = x[1]; }
   return x || null;
 }
@@ -4751,7 +4765,7 @@ function dpStores(u, ship, g, pick) { // Twoje składy z wolnym miejscem; najpie
   return res.sort((a, b) => b.use - a.use || a.d - b.d);
 }
 function dpDrops(u, ship, g, pick) { // kto kupuje (firmy, gracze, kontrakty) + Twoje składy
-  const p = [pick.la, pick.lo], qm = Math.min(uCap(u, ship) / G[g].w, pick.have ?? (pick.k === 'st' ? ((stById(S.L[pick.lid], pick.id) || { inv: {} }).inv[g] || 0) : Infinity));
+  const p = [pick.la, pick.lo], qm = Math.min(uCapG(u, ship, g), pick.have ?? (pick.k === 'st' ? ((stById(S.L[pick.lid], pick.id) || { inv: {} }).inv[g] || 0) : Infinity));
   const fs = dropOpts(u, ship, g, pick, 45, 14).filter(x => x.k === 'f').map(x => {
     const f = firmById(x.lid, x.id); if (!f) return null; const c = ctFor(f.id, g);
     return { ...x, n: f.n, n2: `${f.n} (${LOC[x.lid].n})`, ic: f.player ? '👤' : c ? '📄' : '🏪', pl: f.player ? 1 : 0, ct: !!c, pr: c ? c.price : f.player ? f.price : fPrice(S, f, g), rev: revEst(f, g, qm, x.lid), left: f.player ? f.left : null, d: kmLL(p[0], p[1], x.la, x.lo) };
@@ -4778,7 +4792,7 @@ function dpPlan() { // pełny plan kursu: dojazd, odbiór, jazda, rozładunek, k
   let have = Infinity;
   if (pick.k === 'st') { const st = stById(S.L[pick.lid], pick.id); have = st ? st.inv[d.g] || 0 : 0; }
   else if (pick.k === 'veh') have = u.q; else if (pick.k === 'of') have = pick.have; else if (pick.k === 'imp') { const x = (S.imp || []).find(y => y.id === pick.id); have = x ? x.left : 0; }
-  const mx = fl(Math.min(uCap(u, ship) / G[d.g].w, d.rt && pick.k === 'st' ? Infinity : have)), q = clamp(fl(d.q ?? mx), 0, mx), pp = spPos(pick), dp = spPos(drop);
+  const mx = qI(d.g, fl(Math.min(uCapG(u, ship, d.g), d.rt && pick.k === 'st' ? Infinity : have))), q = qI(d.g, clamp(fl(d.q ?? mx), 0, mx)), pp = spPos(pick), dp = spPos(drop);
   const leg0 = pick.k !== 'veh' && !(ship ? u.at === pick.lid : near(here, pp));
   const r0 = leg0 ? rtGet(rkey(here, pp)) : null, r1 = rtGet(rkey(pp, dp));
   const P = { u, ship, here, pick, drop, g: d.g, q, mx, have, pp, dp, leg0, r0, r1, ready: (!leg0 || !!r0) && !!r1 };
@@ -4871,8 +4885,8 @@ function vDispatch() {
         <div class="btns"><button class="btn p" data-a="dpGarage">Kup pojazd</button></div></div>`;
     } else {
       const [u, ship] = x, vs = dpVehs(d.pick), pk = adjSp(d.pick, ship);
-      if (vs.length > 1) body += `<label class="f">Pojazd</label><div class="vpick">${vs.slice(0, 10).map(([v, sh]) => `<button class="${v === u ? 'on' : ''}" data-a="dpVeh" data-id="${v.id}" data-sh="${sh ? 1 : ''}"><b>${uIc(v, sh)} ${uName(v, sh)}</b><small>${qty(uCap(v, sh))} t · ${kmTxt(dKm(v, [pk.la, pk.lo]))} stąd</small></button>`).join('')}</div>`;
-      else body += `<div class="mut small" style="margin:0 0 8px">${uIc(u, ship)} ${uName(u, ship)} · ładowność ${qty(uCap(u, ship))} t</div>`;
+      if (vs.length > 1) body += `<label class="f">Pojazd</label><div class="vpick">${vs.slice(0, 10).map(([v, sh]) => `<button class="${v === u ? 'on' : ''}" data-a="dpVeh" data-id="${v.id}" data-sh="${sh ? 1 : ''}"><b>${uIc(v, sh)} ${uName(v, sh)}</b><small>${noCarry(v, sh, d.g) ? '🚫 nie wozi tego · ' : ''}${capTxt(v, sh)} · ${kmTxt(dKm(v, [pk.la, pk.lo]))} stąd</small></button>`).join('')}</div>`;
+      else body += `<div class="mut small" style="margin:0 0 8px">${uIc(u, ship)} ${uName(u, ship)} · ładowność ${capTxt(u, ship)}</div>`;
       const list = ui.dpPts = d.m === 'send' ? dpDrops(u, ship, d.g, pk) : dpStores(u, ship, d.g, pk);
       if (d.fixD && !list.some(y => sameSp(y, d.fixD))) list.unshift({ ...d.fixD, n: stripN(d.fixD), ic: d.fixD.ct ? '📄' : '👤', pl: d.fixD.ct ? 0 : 1, pr: d.fixD.pr, d: kmLL(pk.la, pk.lo, d.fixD.la, d.fixD.lo) });
       const prs = list.filter(y => y.pr).map(y => y.pr), mn = Math.min(...prs), mx = Math.max(...prs);
@@ -4894,11 +4908,12 @@ function vDispatch() {
     pts.push({ la: P.here[0], lo: P.here[1], c: '#FFB23E', t: uName(u, ship), i: -1, on: 1 }); fixPt(P.pick, stripN(P.pick)); fixPt(P.drop, stripN(P.drop));
     body += `<div class="rtl"><div><small>${P.leg0 ? 'Odbiór' : 'Start'}</small><b>${esc(stripN(P.pick))}</b><span>${esc(LOC[P.pick.lid].n)}</span></div>
       <div class="rtrk"><i></i><em style="animation-delay:-${(Date.now() % 3200) / 1000}s">${uIc(u, ship)}</em></div><div><small>Cel</small><b>${esc(stripN(P.drop))}</b><span>${esc(LOC[P.drop.lid].n)}</span></div></div>`;
-    body += `<div class="row" style="margin:2px 0 6px"><span class="grow mut small">${uIc(u, ship)} ${uName(u, ship)} · ${qty(uCap(u, ship))} t</span><button class="lnk" data-a="dpStep" data-v="2">zmień</button></div>`;
-    if (d.m === 'in' && !d.grp) { const vs = dpVehs(d.pick).filter(([v, sh]) => !sh); if (vs.length > 1) body += `<div class="vpick">${vs.slice(0, 10).map(([v, sh]) => `<button class="${v === u ? 'on' : ''}" data-a="dpVeh" data-id="${v.id}" data-sh=""><b>${uIc(v, sh)} ${uName(v, sh)}</b><small>${qty(uCap(v, sh))} t · ${kmTxt(dKm(v, [P.pp[0], P.pp[1]]))} od odbioru</small></button>`).join('')}</div>`; }
+    body += `<div class="row" style="margin:2px 0 6px"><span class="grow mut small">${uIc(u, ship)} ${uName(u, ship)} · ${capTxt(u, ship)}</span><button class="lnk" data-a="dpStep" data-v="2">zmień</button></div>`;
+    if (noCarry(u, ship, P.g)) body += `<div class="warn">🚫 ${noCarry(u, ship, P.g)}.${LAW[P.g] ? ' Kup lawetę: Transport › Pojazdy — laweta (4 auta) albo autotransporter (8 lub 12 aut).' : ''}</div>`;
+    if (d.m === 'in' && !d.grp) { const vs = dpVehs(d.pick).filter(([v, sh]) => !sh); if (vs.length > 1) body += `<div class="vpick">${vs.slice(0, 10).map(([v, sh]) => `<button class="${v === u ? 'on' : ''}" data-a="dpVeh" data-id="${v.id}" data-sh=""><b>${uIc(v, sh)} ${uName(v, sh)}</b><small>${noCarry(v, sh, d.g) ? '🚫 nie wozi tego · ' : ''}${capTxt(v, sh)} · ${kmTxt(dKm(v, [P.pp[0], P.pp[1]]))} od odbioru</small></button>`).join('')}</div>`; }
     if (P.pick.k === 'veh') body += `<div class="flow">W pojeździe: <em>${uq(P.q, P.g)} ${G[P.g].n}</em></div>`;
-    else body += `<label class="f">Ilość: ${G[P.g].n.toLowerCase()}</label><div class="qty"><input type="range" min="0" max="${P.mx}" step="${P.mx > 50 ? 1 : P.mx > 5 ? .1 : .001}" value="${P.q}" data-in="dpQ" style="--p:${P.mx ? P.q / P.mx * 100 : 0}%"><span class="qv" id="dpQv">${uq(P.q, P.g)}</span></div>
-      <div class="mut small">${qty(P.q * G[P.g].w)} t z ${qty(P.mx * G[P.g].w)} t${P.have < Infinity ? ` · w składzie teraz ${uq(P.have, P.g)}` : ''}</div>`;
+    else body += `<label class="f">Ilość: ${G[P.g].n.toLowerCase()}</label><div class="qty"><input type="range" min="0" max="${P.mx}" step="${SZT(P.g) || P.mx > 50 ? 1 : P.mx > 5 ? .1 : .001}" value="${P.q}" data-in="dpQ" style="--p:${P.mx ? P.q / P.mx * 100 : 0}%"><span class="qv" id="dpQv">${uq(P.q, P.g)}</span></div>
+      <div class="mut small">${LAW[P.g] && !ship ? `${P.q * LAW[P.g]} z ${VEH[u.k].sl || 0} miejsc na lawecie` : `${qty(P.q * G[P.g].w)} t z ${qty(P.mx * G[P.g].w)} t`}${P.have < Infinity ? ` · w składzie teraz ${uq(P.have, P.g)}` : ''}${SZT(P.g) ? ' · tylko całe sztuki' : ''}</div>`;
     if (!P.ready) {
       body += `<div class="card" style="margin-top:12px;display:flex;gap:10px;align-items:center"><span class="spin s" style="border-top-color:var(--acc)"></span><span>Liczę trasę po drogach…</span></div>`;
       Promise.all([P.leg0 ? fetchRoute(P.here, P.pp, ship) : null, fetchRoute(P.pp, P.dp, ship)]).then(() => render(true));
@@ -4959,14 +4974,14 @@ function vehSheet(id) { // ulepszenia pojazdu: ładowność, spalanie, czas jazd
   const lv = vLv(u), cur = vUp(u), k = VEH[u.k], c = vUpCost(u), cu = u.st === 'idle' ? u.at : u.home, idle = u.st === 'idle' && !u.pend;
   $('modal').hidden = false;
   $('modal').innerHTML = `<div class="sheet"><div class="row"><b class="grow" style="font-size:18px">${VIC[u.k]} ${uName(u, false)}</b><button class="btn s" data-a="close">Zamknij</button></div>
-    <div class="mut small" style="margin:4px 0 8px">Poziom ${lv}/${VUP.length}: ${cur.n.toLowerCase()} · ładowność ${String(uCap(u, false)).replace('.', ',')} t · spalanie ${Math.round(k.l100 * cur.fuel)} l/100 km</div>
+    <div class="mut small" style="margin:4px 0 8px">${k.sl ? `Laweta: ${k.sl} miejsc na auta (traktor zajmuje 3) · wozi tylko pojazdy` : `Poziom ${lv}/${VUP.length}: ${cur.n.toLowerCase()} · ładowność ${String(uCap(u, false)).replace('.', ',')} t`} · spalanie ${Math.round(k.l100 * (k.sl ? 1 : cur.fuel))} l/100 km</div>
     <div class="card small" style="margin-bottom:10px"><div class="row"><span class="grow mut">Przebieg</span><b>${Math.round(u.odo || 0).toLocaleString('pl-PL')} km</b></div>
       <div class="bar"><i style="width:${Math.min(100, ((u.odo || 0) - (u.svc || 0)) / SVC_KM * 100)}%"></i></div>
       <div class="row" style="margin-top:6px"><span class="grow mut">Przegląd (olej, filtry) za ${Math.max(0, Math.round(SVC_KM - ((u.odo || 0) - (u.svc || 0)))).toLocaleString('pl-PL')} km</span><b>${mL(svcCost(u), u.home)}</b></div></div>
-    <div class="vups">${VUP.map((x, i) => { const st = i + 1 < lv ? 'done' : i + 1 === lv ? 'cur' : i === lv ? 'next' : '';
+    ${k.sl ? '<div class="mut small">Lawety nie mają ulepszeń — większą pojemność dają większe modele (8 i 12 aut).</div>' : `<div class="vups">${VUP.map((x, i) => { const st = i + 1 < lv ? 'done' : i + 1 === lv ? 'cur' : i === lv ? 'next' : '';
       return `<div class="vu ${st}"><i>${i + 1 <= lv ? '✓' : i + 1}</i><div class="grow"><b>${x.n}</b><div class="mut small">${x.d}</div></div>
-        <div class="vun"><b>${String(Math.round(k.cap * x.cap * 100) / 100).replace('.', ',')} t</b><small>${x.fuel > 1 ? `+${Math.round((x.fuel - 1) * 100)}% paliwa` : 'bazowe spalanie'}${x.tm > 1 ? `, +${Math.round((x.tm - 1) * 100)}% czasu` : ''}</small></div></div>`; }).join('')}</div>
-    ${lv >= VUP.length ? '<div class="mut small" style="margin-top:10px">Pojazd ma wszystkie ulepszenia.</div>' :
+        <div class="vun"><b>${String(Math.round(k.cap * x.cap * 100) / 100).replace('.', ',')} t</b><small>${x.fuel > 1 ? `+${Math.round((x.fuel - 1) * 100)}% paliwa` : 'bazowe spalanie'}${x.tm > 1 ? `, +${Math.round((x.tm - 1) * 100)}% czasu` : ''}</small></div></div>`; }).join('')}</div>`}
+    ${k.sl ? '' : lv >= VUP.length ? '<div class="mut small" style="margin-top:10px">Pojazd ma wszystkie ulepszenia.</div>' :
       `<div class="btns"><button class="btn p" style="flex:1;min-height:50px" data-a="vUp" data-id="${u.id}" ${!idle || !canL(cu, c) ? 'disabled' : ''}>${!idle ? 'Ulepszysz, gdy pojazd będzie wolny' : `Ulepsz: ${VUP[lv].n.toLowerCase()} — ${mL(c, cu)}`}</button></div>
        <div class="mut small" style="margin-top:6px">Większy ładunek to mniej kursów: paliwo i kierowca kosztują prawie tyle samo, a wieziesz więcej. Załadunek trwa dłużej.</div>`}
     <h2 style="margin-top:18px">Sprzedaż</h2>
@@ -5002,12 +5017,12 @@ function vCard(u, ship, i) {
     const ctl = c ? `<div class="ctNorm ${ctLeft(c) <= 1e-6 ? 'ok' : ''}"><span>📄 Kontrakt ${esc(c.fn)}: <b>${qty(cd * cw)}/${qty(c.per * cw)} t</b> dziś${ctLeft(c) <= 1e-6 ? ' · ✓ norma wykonana' : ''}</span><i style="width:${Math.min(100, cd / c.per * 100)}%"></i></div>` : '';
     rt = `<div class="route grp">👥 ${esc(gq.n)}${x ? ` · ${winTxt(x)}` : ''}${u.rq && u.rq.length > 1 ? ` · zlecenie ${u.rq.indexOf(r) + 1}/${u.rq.length}` : ''}: ${esc(stripN(r.pk))} → ${r.auto ? `najlepszy odbiorca${u.dr && u.dr.k === 'f' ? ` (teraz: ${esc(stripN(u.dr))})` : ''}` : esc(stripN(r.dr))} · ${G[r.g].n} · ${qty(Math.min(uCap(u, ship), (r.want || Infinity) * G[r.g].w))} t${u.rNext !== undefined ? ' · <span class="mut">po kursie zmiana trasy</span>' : ''}${ctl}
       <span class="rtb"><button class="btn s" data-a="grpEd" data-id="${gq.id}">Grupa</button></span></div>`; }
-  else if (u.r) { const r = u.r, w = G[r.g].w, cap = uCap(u, ship), wt = Math.min(cap, (r.want || Infinity) * w), ed = ui.rtEd === k + u.id, stp = cap > 50 ? 1 : cap > 5 ? .5 : .1;
+  else if (u.r) { const r = u.r, w = G[r.g].w, cap = Math.max(w * qMin(r.g), Math.min(uCap(u, ship), uCapG(u, ship, r.g) * w)), wt = Math.min(cap, (r.want || Infinity) * w), ed = ui.rtEd === k + u.id, stp = SZT(r.g) ? w : cap > 50 ? 1 : cap > 5 ? .5 : .1, wq = SZT(r.g) ? uq(qI(r.g, wt / w), r.g) : `${qty(wt)} t`;
     const c = ctRt(S, u), cw = c && G[c.g].w, cd = c ? c.per - ctLeft(c) : 0;
     const ctl = c ? `<div class="ctNorm ${ctLeft(c) <= 1e-6 ? 'ok' : ''}"><span>📄 Kontrakt ${esc(c.fn)}: <b>${qty(cd * cw)}/${qty(c.per * cw)} t</b> dziś${ctLeft(c) <= 1e-6 ? ` · ✓ norma wykonana — ${CT_AFTER.find(x => x[0] === (r.after || 'best'))[1].toLowerCase()}` : ''}</span><i style="width:${Math.min(100, cd / c.per * 100)}%"></i></div>` : '';
-    rt = `<div class="route">🔁 ${esc(stripN(r.pk))} → ${r.auto ? `najlepszy odbiorca${u.dr && u.dr.k === 'f' ? ` (teraz: ${esc(stripN(u.dr))})` : ''}` : esc(stripN(r.dr))}${c && u.dr && !sameFirm(u.dr, c) && u.q > 0 ? ` <span class="mut">(teraz: ${esc(stripN(u.dr))})</span>` : ''} · ${G[r.g].n} · ${qty(wt)} t${r.full ? ' · pełny ładunek' : ''}${ctl}
+    rt = `<div class="route">🔁 ${esc(stripN(r.pk))} → ${r.auto ? `najlepszy odbiorca${u.dr && u.dr.k === 'f' ? ` (teraz: ${esc(stripN(u.dr))})` : ''}` : esc(stripN(r.dr))}${c && u.dr && !sameFirm(u.dr, c) && u.q > 0 ? ` <span class="mut">(teraz: ${esc(stripN(u.dr))})</span>` : ''} · ${G[r.g].n} · ${wq}${r.full ? ' · pełny ładunek' : ''}${ctl}
       <span class="rtb"><button class="btn s ${ed ? 'on' : ''}" data-a="rtEd" data-k="${k}" data-id="${u.id}">${ed ? 'Gotowe' : 'Ładunek'}</button><button class="btn s" data-a="rtStop" data-k="${k}" data-id="${u.id}">Zakończ trasę</button></span>
-      ${ed ? `<div class="rted"><div class="qty"><input type="range" min="${stp}" max="${cap}" step="${stp}" value="${Math.round(wt / stp) * stp}" data-in="rtW" data-k="${k}" data-id="${u.id}" style="--p:${wt / cap * 100}%"><span class="qv" id="rtWv${k}${u.id}">${qty(wt)} t</span></div>
+      ${ed ? `<div class="rted"><div class="qty"><input type="range" min="${stp}" max="${cap}" step="${stp}" value="${Math.round(wt / stp) * stp}" data-in="rtW" data-k="${k}" data-id="${u.id}" data-g="${r.g}" style="--p:${wt / cap * 100}%"><span class="qv" id="rtWv${k}${u.id}">${wq}</span></div>
         ${c ? `<label class="f" style="margin-top:8px">Po wykonaniu dziennej normy</label><div class="seg3">${CT_AFTER.map(([k2, n]) => `<button class="${(r.after || 'best') === k2 ? 'on' : ''}" data-a="rtAfter" data-k="${k}" data-id="${u.id}" data-v="${k2}">${n}</button>`).join('')}</div>
           <div class="mut small" style="margin:4px 0 6px">${CT_AFTER.find(x => x[0] === (r.after || 'best'))[2]}.${(r.after === 'mag') && !ctMag(S, u, ship, c, r.g) ? ' <span class="neg">Nie masz magazynu z miejscem do 150 km od kontraktu — pojedzie do najlepszego odbiorcy.</span>' : ''}</div>` : ''}
         ${r.pk.k === 'st' ? `<label class="chk"><input type="checkbox" data-in="rtFull" data-k="${k}" data-id="${u.id}" ${r.full ? 'checked' : ''}> Tylko pełny ładunek</label><div class="mut small" style="margin:2px 0 0 32px">${r.full ? 'Bierze dokładnie tyle, ile ustawisz, i czeka, aż tyle będzie w składzie.' : 'Bierze tyle, ile jest; gdy skład pusty — stoi i czeka.'}${r.full && wt > stoRoom(S.L[r.pk.lid], r.g) + 1e-6 ? ` <span class="neg">Składy zmieszczą tylko ${qty(stoRoom(S.L[r.pk.lid], r.g))} t.</span>` : ''}</div>` : ''}</div>` : ''}</div>`; }
@@ -5018,7 +5033,7 @@ function vCard(u, ship, i) {
     : `<button class="btn s p" data-a="dpNew" data-v="send" data-id="${u.id}" data-sh="${ship ? 1 : ''}">Wyślij</button><button class="btn s b" data-a="dpNew" data-v="buy" data-id="${u.id}" data-sh="${ship ? 1 : ''}">Zakupy</button>`}${ship ? '' : `<button class="btn s" data-a="vUpS" data-id="${u.id}">⚙ Ulepsz / sprzedaj</button>`}</div>`
     : ship ? '' : `<div class="vacts"><button class="btn s" data-a="vUpS" data-id="${u.id}">⚙ Ulepsz / sprzedaj</button></div>`;
   return `<div class="vcard ${mv ? 'mv' : ''}" style="--i:${i}"><button class="vic" data-a="vFocus" data-k="${k}" data-id="${u.id}" aria-label="Pokaż na mapie">${uIc(u, ship)}</button>
-    <div class="vn">${uName(u, ship)} <span class="vcap">${String(uCap(u, ship)).replace('.', ',')} t${!ship && vLv(u) > 1 ? ` · poz. ${vLv(u)}` : ''}</span></div>${right || '<span></span>'}<div class="vs">${s}${s2 ? `<br>${s2}` : ''}</div>${bar}${acts}${rt ? `<div style="grid-column:2/4">${rt}</div>` : ''}</div>`;
+    <div class="vn">${uName(u, ship)} <span class="vcap">${capTxt(u, ship)}${!ship && vLv(u) > 1 ? ` · poz. ${vLv(u)}` : ''}</span></div>${right || '<span></span>'}<div class="vs">${s}${s2 ? `<br>${s2}` : ''}</div>${bar}${acts}${rt ? `<div style="grid-column:2/4">${rt}</div>` : ''}</div>`;
 }
 function portDests(at) {
   const k = 'p' + at;
@@ -5069,7 +5084,7 @@ function vLogistyka() {
       <div class="lvbar"><i style="width:${p.g / GARMAX * 100}%"></i></div>
       <div class="row"><span class="grow mut small">Każdy poziom: +${GSLOT[p.sz]} miejsca (maks. poz. ${GARMAX})</span>${p.g >= GARMAX ? '<span class="mut small">maks. poziom</span>' : `<button class="btn s g" data-a="garUp" data-l="${ui.garAt}" data-p="${p.id}" ${!canL(ui.garAt, garUpP(p)) ? 'disabled' : ''}>Ulepsz — ${mL(garUpP(p), ui.garAt)}</button>`}</div></div>`).join('');
     h += `
-      <div class="vpick">${Object.entries(VEH).map(([k, v]) => `<button class="${k === ui.vehK ? 'on' : ''}" data-a="vehSel" data-v="${k}"><b>${VIC[k]} ${v.n}${VCLS[k] > gc ? ' 🔒' : ''}</b><small>${String(v.cap).replace('.', ',')} t · ${v.spd} km/h · ${mL(v.cost, ui.garAt)}</small></button>`).join('')}</div>
+      <div class="vpick">${Object.entries(VEH).map(([k, v]) => `<button class="${k === ui.vehK ? 'on' : ''}" data-a="vehSel" data-v="${k}"><b>${VIC[k]} ${v.n}${VCLS[k] > gc ? ' 🔒' : ''}</b><small>${v.sl ? `${v.sl} aut — tylko pojazdy` : `${String(v.cap).replace('.', ',')} t`} · ${v.spd} km/h · ${mL(v.cost, ui.garAt)}</small></button>`).join('')}</div>
       <div class="btns"><button class="btn p" data-a="veh" ${!canL(ui.garAt, vk.cost) || full || big ? 'disabled' : ''}>${big ? `Wymaga garażu na ${['małej', 'średniej', 'dużej'][VCLS[ui.vehK]]} działce` : full ? 'Garaż pełny — ulepsz go wyżej' : `Kup: ${vk.n} — ${mL(vk.cost, ui.garAt)}`}</button></div>`;
   }
   h += `</div></details>`;
@@ -5197,6 +5212,8 @@ function v2Todo() { // co wymaga uwagi — od najpilniejszego
     T.push({ s: 't', ic: '📦', t: `W terminalu czeka: ${uq(x.left, x.g)} ${G[x.g].n}`, d: `${LOC[x.to] ? LOC[x.to].n : ''} · ${fr > 0 ? `składowanie za darmo jeszcze ${durTxt(fr)}` : 'płacisz składowe za każdą dobę'}`, a: 'dpNew', v: 'in', b: 'Odbierz' }); }
   for (const lid in S.L) { const L = S.L[lid], st = pkStat(L), M = cxMap(L); for (const k in st) { const e = st[k]; if (e.need > 0 && e.eff < e.need) { const pid = plots(L).find(p => (M[p.id] ?? p.id) == k);
     T.push({ s: 'p', ic: '🅿️', t: `Za mało parkingu: ${LOC[lid].n}`, d: `${e.need} ${pl(e.need, 'osoba', 'osoby', 'osób')} na zmianie, ${e.cap ? `${e.cap} miejsc${e.wj ? '' : ' bez wjazdu z ulicy'}` : 'brak parkingu'}${S.clock < (S.pkG || 0) ? ` — skargi zaczną się za ${durTxt(S.pkG - S.clock)}` : ' — morale spada'}`, a: 'pInfo', l: lid, p: pid ? pid.id : '', b: 'Buduj' }); } } }
+  { const nb = S.veh.filter(u => !(u.q > 0) && uRq(u).some(t => G[t.g] && noCarry(u, false, t.g))); if (nb.length) { const g = uRq(nb[0]).find(t => G[t.g] && noCarry(nb[0], false, t.g)).g;
+    T.push({ s: 't', ic: '🚫', t: `${nb.length} ${pl(nb.length, 'pojazd nie może', 'pojazdy nie mogą', 'pojazdów nie może')} wozić swojego towaru`, d: `${noCarry(nb[0], false, g)} — ${LAW[g] ? 'kup lawetę albo zmień pojazd w trasie' : 'zmień towar w trasie'}`, a: 'dpGarage', b: 'Pojazdy' }); } }
   if (fbUnread()) T.push({ s: 'd', ic: '📬', t: 'Odpowiedź na Twoje zgłoszenie', d: 'Twórca gry odpisał albo zmienił status', a: 'fbMine', b: 'Otwórz' });
   if (!Object.values(S.L).some(L => L.bld.length)) T.push({ s: 'p', ic: '🏗️', t: 'Postaw pierwszy zakład', d: 'Kup działkę w Produkcji i zbuduj farmę albo kopalnię', tab: 'budowa', b: 'Zacznij' });
   return T;
@@ -5753,7 +5770,7 @@ function act(a, d) {
       toast(`${k.n} w garażu: ${LOC[ui.garAt].n} — zatrudnij kierowcę`); save(); render(true); if (ui.noDrv) return; ui.drvFire = null; drvSheet(nid); return;
     }
     case 'sell': {
-      const q = fl((S.L[d.l].inv[d.g] || 0) * +d.f); const r = sell(S, d.l, d.g, q);
+      const q = qI(d.g, fl((S.L[d.l].inv[d.g] || 0) * +d.f)); const r = q > 0 ? sell(S, d.l, d.g, q) : 0;
       if (r) toast(`Sprzedano ${uq(q, d.g)} ${G[d.g].n} za ${mL(r, d.l)}`); break;
     }
     case 'auto': { const L = S.L[d.l]; L.auto[d.g] = !L.auto[d.g]; if (!L.auto[d.g]) delete L.auto[d.g]; break; }
@@ -5770,7 +5787,7 @@ function act(a, d) {
       const st = stById(S.L[d.l], d.src); if (!st) return; const [la, lo] = stPos(d.l, st);
       ui.tab = 'logistyka'; ui.dp = { m: 'send', st: 2, dir: 1, g: d.g, pick: { k: 'st', lid: d.l, id: d.src, la, lo, g: d.g, n: `${st.n} (${LOC[d.l].n})` } }; break;
     }
-    case 'offNew': { const og = ui.og; offCreate(og.lid, og.sid, og.g, +($('ogQ') || {}).value, +($('ogP') || {}).value / rate(curOf(og.lid))); return; }
+    case 'offNew': { const og = ui.og; offCreate(og.lid, og.sid, og.g, qI(og.g, +($('ogQ') || {}).value), +($('ogP') || {}).value / rate(curOf(og.lid))); return; }
     case 'offDel': offCancel(d.id); return;
     case 'offGet': case 'ordFill': {
       const o = (a === 'offGet' ? OFF : ORD).find(x => x.id === d.id); if (!o || !LOC[o.lid]) return;
@@ -5889,7 +5906,7 @@ function act(a, d) {
       else if (dp.st === 2) { dp.drop = spec(x); dp.st = 3; }
       else return;
       break; }
-    case 'dpGarage': ui.dp = null; (ui.open || (ui.open = {})).gar = true; setTimeout(() => { const e = document.querySelector('details[data-k=gar]'); if (e) e.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 150); break;
+    case 'dpGarage': ui.dp = null; ui.tab = 'logistyka'; (ui.open || (ui.open = {})).gar = true; setTimeout(() => { const e = document.querySelector('details[data-k=gar]'); if (e) e.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 150); break;
     case 'dpGo': { const P = dpPlan(); if (!P || !P.ready || !(P.q > 0)) return;
       const btn = document.querySelector('[data-a=dpGo]'); if (btn) { btn.classList.add('launch'); btn.disabled = true; }
       setTimeout(dpLaunch, RM ? 0 : 650); return; }
@@ -5987,7 +6004,7 @@ function act(a, d) {
     case 'bOff': { const b = S.L[d.l].bld.find(x => x.id == d.id); if (!b) return; b.off = !b.off; b.st = b.off ? 'Zatrzymany' : ''; toast(`${B[b.t].n}: ${b.off ? 'produkcja zatrzymana' : 'produkcja wznowiona'}`);
       if (!$('modal').hidden && d.p) { save(); plotSheet(d.l, d.p); render(); return; } break; }
     case 'ordOpen': ordSheet(d.l, d.id); return;
-    case 'ordNew': { const g = d.g, pr = +($('ordP_' + g) || {}).value, q = +($('ordQ_' + g) || {}).value; ordCreate(d.l, d.id, g, pr / rate(curOf(d.l)), q); return; }
+    case 'ordNew': { const g = d.g, pr = +($('ordP_' + g) || {}).value, q = qI(g, +($('ordQ_' + g) || {}).value); ordCreate(d.l, d.id, g, pr / rate(curOf(d.l)), q); return; }
     case 'ordDel': ordCancel(d.id, d.l, d.b); return;
     case 'perk': { const c = S.perk[d.k] + 1; if (S.pp < c || S.perk[d.k] >= 10) return; S.pp -= c; S.perk[d.k]++; break; }
     case 'settings': ui.resetArm = false; ui.fbMine = false; settings(); return;
@@ -6075,7 +6092,7 @@ document.addEventListener('change', e => {
   else if (k === 'imCc') { if (ui.im) { ui.im.cc = t.value; const l = Object.keys(S.L).find(x => LOC[x].cc === t.value && imMags(t.value).some(y => y.lid === x)) || Object.keys(S.L).find(x => LOC[x].cc === t.value); if (l) ui.im.tl = l; ui.im.o = null; ui.im.m = null; ui.im.to = null; imSheet(); } return; }
   else if (k === 'imTo') { if (ui.im) { ui.im.to = t.value; imSheet(); } return; }
   else if (k === 'imMag') { if (ui.im) { const [l, id] = t.value.split('|'); ui.im.to = l; ui.im.mid = id; imSheet(); } return; }
-  else if (k === 'imQ') { if (ui.im) ui.im.q = Math.max(0, +t.value || 0); return; }
+  else if (k === 'imQ') { if (ui.im) ui.im.q = qI(ui.im.g, Math.max(0, +t.value || 0)); return; }
   else if (k === 'dpIqX') { if (ui.dp) ui.dp.iqX = Math.max(0, +t.value || 0); return; } // bez przerysowania — inaczej przycisk „Zapisz” znika spod palca
   else if (k === 'dpRt') { if (ui.dp) ui.dp.rt = t.checked; }
   else if (k === 'dpAuto') { if (ui.dp) ui.dp.auto = t.checked; }
@@ -6105,7 +6122,7 @@ document.addEventListener('change', e => {
     grpTick(S); save(); grpSheet(gr.id); render(true); return; }
   else if (k === 'notif') { S.notif = t.checked; if (t.checked) notifInit(); else notifClear(); save(); return; }
   else if (k === 'rtFull' || k === 'rtW') { const ship = t.dataset.k === 'sf', u = (ship ? S.ships : S.veh).find(x => x.id == t.dataset.id);
-    if (u && u.r && G[u.r.g]) { if (k === 'rtFull') u.r.full = t.checked; else u.r.want = Math.max(.001, +t.value / G[u.r.g].w); if (u.st === 'idle' && !u.pend) { u.wait = ''; routeNext(S, u, ship); } save(); } }
+    if (u && u.r && G[u.r.g]) { if (k === 'rtFull') u.r.full = t.checked; else u.r.want = Math.max(qMin(u.r.g) > 1e-6 ? 1 : .001, qI(u.r.g, +t.value / G[u.r.g].w)); if (u.st === 'idle' && !u.pend) { u.wait = ''; routeNext(S, u, ship); } save(); } }
   else if (k === 'vehK') ui.vehK = t.value;
   t.blur(); render(true);
 });
@@ -6404,6 +6421,8 @@ function startGame(s) {
     for (const u of [...(S.veh || []), ...(S.ships || [])]) if (u.rq) { if (u.rq.length < 2) { if (u.rq[0]) u.r = u.rq[0]; delete u.rq; delete u.rqi; continue; } // zlecenia po wczytaniu: u.r = to samo zlecenie co w kolejce
       const i = u.r ? u.rq.findIndex(t => rSig(t) === rSig(u.r)) : -1; if (i >= 0) { u.r = u.rq[i]; u.rqi = i; } else { u.r = u.rq[0]; u.rqi = -1; } }
     if (!S.pkG) { S.pkG = S.clock + 2 * DAY; if (Object.values(S.L).some(L => L.bld.length)) addNews(S, '🅿️ Nowość: pracownicy potrzebują parkingu (miejsca = ludzie na zmianie +10%) z wjazdem z ulicy. Masz 2 doby — potem bez parkingu morale spada, a załogi się skarżą. Działka → Parking, a w Ustawieniu i łączeniu: Wjazd z ulicy.'); }
+    if (!S.mig93) { S.mig93 = 1; const n = S.veh.filter(u => uRq(u).some(t => LAW[t.g]) && !VEH[u.k].sl).length; // auta tylko lawetą
+      if (n || Object.values(S.L).some(L => L.bld.some(b => B[b.t] && B[b.t].out && Object.keys(B[b.t].out).some(g => LAW[g])))) addNews(S, `🚗 Samochody i traktory wozi teraz tylko laweta (Transport › Pojazdy: laweta 4 auta, autotransporter 8 lub 12 aut; traktor zajmuje 3 miejsca). Towary liczone w sztukach sprzedajesz i wozisz tylko w całych sztukach.${n ? ` ${n} ${pl(n, 'pojazd ma', 'pojazdy mają', 'pojazdów ma')} trasy z autami — stoją, aż dasz lawetę.` : ''}`); }
     if (!S.mig79) { S.mig79 = 1; if (Object.keys(S.L).length) addNews(S, '🚜 Nowość: zakład bierze wsad od razu tylko z tej samej działki (jego skład, magazyn i inne zakłady na niej). Z innej działki towar dowozi wózek zakładu — liczy się czas przejazdu i mała opłata (Finanse: Przewóz między działkami).'); }
     if (!S.mig74) { S.mig74 = 1; S.off = S.off || {}; const hc = homeCC(), made = [];
       for (const lid in S.L) { const cc = LOC[lid] && LOC[lid].cc, L = S.L[lid]; if (!cc || cc === hc || S.off[cc] || !(plots(L).length || (L.bld || []).length)) continue; S.off[cc] = { lid, t: S.clock, auto: 1 }; made.push(`${LOC[lid].n} (${cName(cc)})`); }
