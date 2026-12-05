@@ -1190,31 +1190,50 @@ function iqDecide(s, Q, u, ship, r, want) { // przywóz z ilością: jechać ter
     if (!(Q.bt > 1e-6)) { if (have + inf >= Q.x / 2 - 1e-9) return { go: false, wait: `📥 w ${LOC[Q.lid].n} jest ${uq(have, Q.g)} — dowiezie ${uq(Q.x, Q.g)}, gdy spadnie poniżej ${uq(Q.x / 2, Q.g)}` };
       Q.bt = Math.min(Q.x, Math.max(0, free)); if (!(Q.bt > 1e-6)) return { go: false, wait: '📥 brak miejsca w magazynie' }; }
     const rem = Q.bt - inf; return rem <= 1e-6 ? { go: false, wait: `📥 dowóz ${uq(Q.x, Q.g)} już w drodze` } : { go: true, want: Math.min(want, rem) }; }
-  const nh = needH(Q.lid, Q.g), X = Q.m === 'need' ? nh * Q.x : Q.x; // zapas (need: na ile godzin pracy zakładów)
-  if (!(X > 1e-9)) return { go: false, wait: `📥 zakłady w ${LOC[Q.lid].n} teraz nie biorą: ${G[Q.g].n.toLowerCase()}` };
+  const nh = needH(Q.lid, Q.g);
+  if (Q.m === 'need') { // pod zapotrzebowanie: liczy, ile zostanie w chwili dowozu, i wiezie tyle, żeby po dowozie był zapas na X h (nie mniej niż na kurs w obie strony)
+    if (!(nh > 1e-9)) return { go: false, wait: `📥 zakłady w ${LOC[Q.lid].n} teraz nie biorą: ${G[Q.g].n.toLowerCase()}` };
+    const T1 = tripH(u, r), Xe = nh * needHrs(Q, r), arr = Math.max(0, have + inf - nh * T1);
+    if (arr >= Xe * .5) return { go: false, wait: `📥 zapas wystarczy: w ${LOC[Q.lid].n} ${uq(have, Q.g)}, starczy na ${durTxt(have / nh * 36e5)} — pojedzie, gdy przy dowozie zostałoby mniej niż pół zapasu` };
+    const amt = Math.min(Xe - arr, free + nh * T1 - inf); return amt < qMin(Q.g) ? { go: false, wait: '📥 brak miejsca w magazynie' } : { go: true, want: Math.min(want, amt) }; }
+  const X = Q.x; // utrzymuj zapas
+  if (!(X > 1e-9)) return { go: false, wait: '📥 zapas 0' };
   let rem = Math.min(X - have, free) - inf;
   if (nh > 1e-9 && r.dr && r.pk) { // doliczy to, co zakłady zużyją, zanim pojazd wróci
     const a = u.pos || [LOC[u.at].la, LOC[u.at].lo], b = spPos(r.pk), c = spPos(r.dr), hT = (kmLL(a[0], a[1], b[0], b[1]) + kmLL(b[0], b[1], c[0], c[1])) * 1.3 / 60 + .5; rem += Math.min(nh * hT, X * .5); }
   if (rem <= 1e-6 || rem < Math.min(want, X) * .25) return { go: false, wait: `📥 jest zapas — ${iqTxt(r)}; dowiezie, gdy spadnie` };
   return { go: true, want: Math.min(want, rem) };
 }
+function tripH(u, r) { // godziny od pojazdu przez odbiór do celu (z załadunkiem)
+  if (!r || !r.pk || !r.dr) return 1; const a = u.pos || [LOC[u.at].la, LOC[u.at].lo], b = spPos(r.pk), c = spPos(r.dr); return (kmLL(a[0], a[1], b[0], b[1]) + kmLL(b[0], b[1], c[0], c[1])) * 1.3 / 60 + .5; }
+const rtH = r => { if (!r || !r.pk || !r.dr) return 1; const b = spPos(r.pk), c = spPos(r.dr); return kmLL(b[0], b[1], c[0], c[1]) * 1.3 / 60 + .3; }; // jedna strona
+const needHrs = (Q, r) => Math.max(Q.x, rtH(r) * 2 + 1); // zapas na X h, ale nie mniej niż na kurs w obie strony
 function rqNeed(s, u, ship, t) { // czy to zlecenie teraz potrzebuje kursu
   if (!t || !t.pk || !G[t.g]) return false;
   if (t.pk.k === 'imp') return (s.imp || []).some(y => y.id === t.pk.id && y.st === 'term' && y.left > 1e-6);
-  const want = Math.min(t.want || Infinity, uCapG(u, ship, t.g)); if (want < qMin(t.g)) return false;
+  const want = Math.min(t.iq ? Infinity : t.want || Infinity, uCapG(u, ship, t.g)); if (want < qMin(t.g)) return false;
   if (t.iq) { const Q = (s.iq || {})[t.iq]; if (Q && !iqDecide(s, Q, u, ship, t, want).go) return false; }
   if (t.pk.k === 'st') { const L = s.L[t.pk.lid], one = pkOnly(t, t.pk), have = !L ? 0 : one ? stQ(L, t.pk.id, t.g) : invOf(L, t.g); return t.full ? have >= want - 1e-6 : have * G[t.g].w >= .01; }
   return true;
 }
-function rqPick(s, u, ship) { // następne zlecenie po kolei, które teraz potrzebuje kursu
-  const a = u.rq, n = a.length;
-  for (let k = 1; k <= n; k++) { const i = ((u.rqi ?? -1) + k + n) % n; if (rqNeed(s, u, ship, a[i])) { u.rqi = i; u.r = a[i]; return true; } }
-  return false;
+function rqUrg(s, t, u) { // jak pilne jest zlecenie: 0 — przy dowozie nic nie zostanie, 1 — pełny zapas (mniej = pilniej); liczy zużycie zakładów w czasie dojazdu
+  if (t.pk && t.pk.k === 'imp') return .3; // import w terminalu — odebrać przed opłatą za składowanie
+  const Q = t.iq && s.iq && s.iq[t.iq];
+  if (Q && Q.m !== 'tot') { const nh = needH(Q.lid, Q.g), T1 = u ? tripH(u, t) : rtH(t), have = Math.max(0, stockAt(s, Q.lid, Q.g, rqSkip(t, Q.lid)) + iqInFl(s, Q.id, u) - nh * T1),
+      X = Q.m === 'need' ? nh * needHrs(Q, t) : Q.m === 'fix' ? Q.x / 2 : Q.x; return X > 1e-9 ? clamp(have / X, 0, 2) : 1; }
+  if (Q) return .5;
+  if (t.pk && t.pk.k === 'st' && t.dr && t.dr.k !== 'st') { const L = s.L[t.pk.lid], st = L && stById(L, t.pk.id); return st && st.cap ? clamp(1 - invW(st.inv) / st.cap, 0, 1) : .6; } // wywóz: pełniejszy skład — pilniej
+  return .7;
+}
+function rqPick(s, u, ship) { // spośród zleceń, które teraz potrzebują kursu, bierze najpilniejsze (przy podobnej pilności — po kolei)
+  const a = u.rq, n = a.length; let best = -1, bu = Infinity;
+  for (let k = 1; k <= n; k++) { const i = ((u.rqi ?? -1) + k + n) % n; if (!rqNeed(s, u, ship, a[i])) continue; const ug = rqUrg(s, a[i], u); if (ug < bu - .05) { bu = ug; best = i; } }
+  if (best < 0) return false; u.rqi = best; u.r = a[best]; return true;
 }
 const iqTxt = r => { const Q = r && r.iq && S.iq && S.iq[r.iq]; if (!Q) return ''; if (Q.m === 'tot') return `przywiezione ${uq(Q.done, Q.g)} z ${uq(Q.x, Q.g)}`;
   const nh = needH(Q.lid, Q.g), have = stockAt(S, Q.lid, Q.g, rqSkip(r, Q.lid)), nt = nh > 1e-9 ? ` · zakłady biorą ~${uq(nh, Q.g)}/h` : '', wh = `w ${LOC[Q.lid].n}`;
   if (Q.m === 'fix') return `stała ilość ${uq(Q.x, Q.g)} — ${wh} ${uq(have, Q.g)}${Q.bt > 1e-6 ? ` · dowóz w toku (zostało ${uq(Q.bt, Q.g)})` : ` · dowiezie poniżej ${uq(Q.x / 2, Q.g)}`}${nt}`;
-  if (Q.m === 'need') return `pod zapotrzebowanie: zapas na ${fmt(Q.x)} h = ${uq(nh * Q.x, Q.g)} — ${wh} ${uq(have, Q.g)}${nt}`;
+  if (Q.m === 'need') { const hh = needHrs(Q, r); return `pod zapotrzebowanie: zapas na ${fmt(Q.x)} h${hh > Q.x + .01 ? ` (kurs w obie strony ~${Math.round(rtH(r) * 2)} h, więc na ${Math.round(hh)} h)` : ''} = ${uq(nh * hh, Q.g)} — ${wh} ${uq(have, Q.g)}${nh > 1e-9 ? `, starczy na ${durTxt(have / nh * 36e5)}` : ''}${nt}`; }
   return `zapas ${wh} ${uq(have, Q.g)} / ${uq(Q.x, Q.g)}${nt}`; };
 // trasa w obrębie jednej miejscowości do swojego składu: bierze tylko z wybranego składu (nie z magazynu docelowego)
 const pkOnly = (r, pk) => !!(r && r.dr && r.dr.k === 'st' && pk && pk.k === 'st' && r.dr.lid === pk.lid);
@@ -1230,7 +1249,7 @@ function routeNext(s, u, ship) { // trasa w kółko: odbiór → dostawa → odb
     if (!rqPick(s, u, ship)) { u.wait = `📋 ${u.rq.length} ${pl(u.rq.length, 'zlecenie', 'zlecenia', 'zleceń')} — teraz żadne nie potrzebuje kursu (zapas albo brak towaru)`; const L = s.L[u.home], gp = L && plots(L).find(x => x.g);
       if (u.at !== u.home || (gp && !near(u.pos || [LOC[u.at].la, LOC[u.at].lo], [gp.la, gp.lo]))) { const wt = u.wait; goHome(s, u); if (u.st === 'idle') u.wait = wt; } return; }
     r = u.r; }
-  let want = fl(Math.min(r.want || Infinity, uCapG(u, ship, r.g))), pk = r.pk, full = r.full;
+  let want = fl(Math.min(r.iq ? Infinity : r.want || Infinity, uCapG(u, ship, r.g))), pk = r.pk, full = r.full; // przywóz z ilością: ile wziąć liczy zlecenie
   u.dr = r.dr;
   if (!(u.q > 0) && noCarry(u, ship, r.g)) { u.wait = `🚫 ${noCarry(u, ship, r.g)} — zmień pojazd w tej trasie`; return; }
   if (u.q > 0 && u.g) { rtDrop(s, u, ship); if (!goDrop(s, u, ship, 0)) u.wait = 'brak pieniędzy na kurs'; return; }
@@ -2523,6 +2542,7 @@ const grpOf = u => (S.vg || []).find(gr => gr.vs.includes(u.id));
 const clockH = s => { const d = new Date(s.clock); return d.getHours() + d.getMinutes() / 60; };
 const inWin = (x, h) => x.h0 === x.h1 ? true : x.h0 < x.h1 ? h >= x.h0 && h < x.h1 : h >= x.h0 || h < x.h1; // okno może przechodzić przez północ
 const slotAt = (gr, h) => gr.sch.findIndex(x => x.r && inWin(x, h));
+const slotsAt = (gr, h) => gr.sch.map((x, i) => x.r && inWin(x, h) ? i : -1).filter(i => i >= 0); // wszystkie okna teraz — gdy nachodzą, pojazdy biorą zlecenia ze wszystkich
 const hhmm = h => `${String(h % 24).padStart(2, '0')}:00`;
 const winTxt = x => x.h0 === x.h1 ? 'całą dobę' : `${hhmm(x.h0)}–${x.h1 === 24 ? '24:00' : hhmm(x.h1)}`;
 function grpRoute(gr, i, u, t = gr.sch[i].r) { // trasa pojazdu z szablonu okna (ilość do ładowności pojazdu)
@@ -2552,8 +2572,8 @@ function grpTick(s) { // co godzinę i po każdej zmianie grupy
   const seen = new Set();
   for (const gr of s.vg || []) {
     gr.vs = gr.vs.filter(id => s.veh.some(v => v.id === id) && !seen.has(id)); gr.vs.forEach(id => seen.add(id)); // jeden pojazd — jedna grupa
-    const i = slotAt(gr, h);
-    for (const id of gr.vs) { const u = s.veh.find(v => v.id === id); grpSet(s, u, i >= 0 ? grpRoutes(gr, i, u) : null); }
+    const ii = slotsAt(gr, h);
+    for (const id of gr.vs) { const u = s.veh.find(v => v.id === id); grpSet(s, u, ii.length ? ii.flatMap(i => grpRoutes(gr, i, u)) : null); }
   }
 }
 function grpDrop(s, u) { // pojazd wychodzi z grupy (sprzedaż, ręczny kurs, koniec trasy)
@@ -2562,7 +2582,7 @@ function grpDrop(s, u) { // pojazd wychodzi z grupy (sprzedaż, ręczny kurs, ko
 }
 function grpNext(gr, s) { // następna zmiana okna (dla opisu)
   const h = clockH(s);
-  for (let k = 1; k <= 24; k++) { const hh = (Math.floor(h) + k) % 24, a = slotAt(gr, h), b = slotAt(gr, hh); if (a !== b) return { at: hh, i: b }; }
+  for (let k = 1; k <= 24; k++) { const hh = (Math.floor(h) + k) % 24, a = slotsAt(gr, h).join(), b = slotsAt(gr, hh); if (a !== b.join()) return { at: hh, i: b.length ? b[0] : -1 }; }
   return null;
 }
 const rIc = t => t && t.pk && t.pk.k === 'imp' ? '🌍' : t && t.pk && (t.pk.k === 'f' || t.pk.k === 'of') ? '🛒' : t && t.dr && t.dr.k === 'st' ? '📥' : '📤'; // zakupy / przywóz do swojego składu / wywóz
@@ -2571,15 +2591,15 @@ function vGroups() { // sekcja „Grupy” w Transporcie
   const gs = S.vg || [];
   let h = `<div class="grpH"><b>Grupy pojazdów</b><button class="btn s" data-a="grpNew">+ Nowa grupa</button></div>`;
   if (!gs.length) return h + `<div class="mut small" style="margin:-4px 0 12px">Zbierz pojazdy w grupę (np. wszystkie z garażu w Seelow) i ustaw im jedną trasę albo harmonogram: inna trasa rano, inna po południu, w nocy garaż.</div>`;
-  return h + gs.map(gr => { const i = slotAt(gr, clockH(S)), nx = grpNext(gr, S), vs = gr.vs.map(id => S.veh.find(v => v.id === id)).filter(Boolean), mv = vs.filter(u => u.st !== 'idle').length;
+  return h + gs.map(gr => { const ii = slotsAt(gr, clockH(S)), i = ii.length ? ii[0] : -1, nq = ii.reduce((a, j) => a + slotRq(gr.sch[j]).length, 0), nx = grpNext(gr, S), vs = gr.vs.map(id => S.veh.find(v => v.id === id)).filter(Boolean), mv = vs.filter(u => u.st !== 'idle').length;
     return `<button class="grpC" data-a="grpEd" data-id="${gr.id}"><span class="gi">👥</span><span class="grow"><b>${esc(gr.n)}</b><small>${vs.length} ${pl(vs.length, 'pojazd', 'pojazdy', 'pojazdów')} · ${mv} w trasie</small>
-      <small class="${i >= 0 ? 'pos' : ''}">${i >= 0 ? `teraz ${winTxt(gr.sch[i])}: ${esc(rTxt(gr.sch[i].r))}` : 'poza godzinami pracy — garaż'}${nx ? ` · ${nx.i < 0 ? `o ${hhmm(nx.at)} do garażu` : i < 0 ? `start o ${hhmm(nx.at)}` : `o ${hhmm(nx.at)} zmiana trasy`}` : ''}</small></span><span class="mut">›</span></button>`; }).join('');
+      <small class="${i >= 0 ? 'pos' : ''}">${i >= 0 ? (nq > 1 ? `teraz ${nq} ${pl(nq, 'zlecenie', 'zlecenia', 'zleceń')}${ii.length > 1 ? ` z ${ii.length} okien` : ''} — wozi to, co najbardziej potrzebne` : `teraz ${winTxt(gr.sch[i])}: ${esc(rTxt(gr.sch[i].r))}`) : 'poza godzinami pracy — garaż'}${nx ? ` · ${nx.i < 0 ? `o ${hhmm(nx.at)} do garażu` : i < 0 ? `start o ${hhmm(nx.at)}` : `o ${hhmm(nx.at)} zmiana trasy`}` : ''}</small></span><span class="mut">›</span></button>`; }).join('');
 }
 function grpSheet(id) { // edycja grupy: nazwa, pojazdy, harmonogram
   const gr = (S.vg || []).find(x => x.id == id), m = $('modal'); if (!gr) { m.hidden = true; return; }
   ui.grpEd = gr.id;
   const homes = [...new Set(S.veh.map(u => u.home))], fh = ui.grpF && homes.includes(ui.grpF) ? ui.grpF : null, list = S.veh.filter(u => !fh || u.home === fh);
-  const cur = slotAt(gr, clockH(S)), sh0 = !m.hidden && m.querySelector('.grpS'), y0 = sh0 ? sh0.scrollTop : 0, l0 = sh0 && sh0.querySelector('.grpV') ? sh0.querySelector('.grpV').scrollTop : 0;
+  const curA = slotsAt(gr, clockH(S)), sh0 = !m.hidden && m.querySelector('.grpS'), y0 = sh0 ? sh0.scrollTop : 0, l0 = sh0 && sh0.querySelector('.grpV') ? sh0.querySelector('.grpV').scrollTop : 0;
   m.hidden = false;
   requestAnimationFrame(() => { const sh = m.querySelector('.grpS'); if (sh && sh0) { sh.scrollTop = y0; const v = sh.querySelector('.grpV'); if (v) v.scrollTop = l0; } }); // bez skoku na górę
   m.innerHTML = `<div class="sheet bzDet grpS"><div class="row"><b class="grow" style="font-size:19px">👥 Grupa pojazdów</b><button class="btn s" data-a="close">Zamknij</button></div>
@@ -2592,7 +2612,7 @@ function grpSheet(id) { // edycja grupy: nazwa, pojazdy, harmonogram
     <div class="mut small" style="margin-top:6px">Pojazd może być tylko w jednej grupie.</div>
     <label class="f" style="margin-top:14px">Harmonogram</label>
     <div class="mut small" style="margin:-2px 0 8px">Każde okno ma swoją trasę. Poza oknami pojazdy wracają do garażu. Zmiana trasy następuje po skończeniu bieżącego kursu.</div>
-    ${gr.sch.map((x, i) => `<div class="grpW ${i === cur ? 'now' : ''}"><div class="row"><span class="grow"><b>${i === cur ? '▶ ' : ''}Okno ${i + 1}</b></span>
+    ${gr.sch.map((x, i) => `<div class="grpW ${curA.includes(i) ? 'now' : ''}"><div class="row"><span class="grow"><b>${curA.includes(i) ? '▶ ' : ''}Okno ${i + 1}</b></span>
         <select data-in="grH0" data-id="${gr.id}" data-i="${i}">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === x.h0 ? 'selected' : ''}>${hhmm(h)}</option>`).join('')}</select><span class="mut">–</span>
         <select data-in="grH1" data-id="${gr.id}" data-i="${i}">${Array.from({ length: 24 }, (_, h) => h + 1).map(h => `<option value="${h % 24 === x.h0 ? x.h0 : h}" ${(h === x.h1 || (h === 24 && x.h1 === 0 && x.h0 !== 0)) ? 'selected' : ''}>${h === 24 ? '24:00' : hhmm(h)}</option>`).join('')}<option value="${x.h0}" ${x.h0 === x.h1 ? 'selected' : ''}>całą dobę</option></select></div>
       ${(() => { const c = x.r && !x.r.auto && (S.ct || []).find(c => c.st === 'on' && c.g === x.r.g && sameFirm(x.r.dr, c)); if (!c) return ''; const cw = G[c.g].w, cd = c.per - ctLeft(c);
@@ -2604,7 +2624,7 @@ function grpSheet(id) { // edycja grupy: nazwa, pojazdy, harmonogram
         ${gr.sch.length > 1 ? `<div class="grpR"><span class="grow"></span><button class="btn s" data-a="grpWDel" data-id="${gr.id}" data-i="${i}">Usuń okno</button></div>` : ''}
         <div class="grpK"><span class="mut small">${x.r ? '+ Zlecenie:' : 'Ustaw trasę:'}</span>${[['send', '📤 Wywóz', 'z Twojego składu do odbiorcy'], ['in', '📥 Przywóz', 'do Twojego zakładu'], ['buy', '🛒 Zakupy', 'kup i przywieź']].map(([v, n, t]) => `<button class="btn s ${!x.r && v === 'send' ? 'p' : v === 'buy' ? 'b' : ''}" data-a="grpRt" data-id="${gr.id}" data-i="${i}" data-v="${v}" data-q="${x.r ? 1 : ''}" title="${t}">${n}</button>`).join('')}</div></div>`).join('')}
     ${gr.sch.length < 6 ? `<button class="btn s" data-a="grpWAdd" data-id="${gr.id}">+ Dodaj okno czasowe</button>` : ''}
-    ${grpOverlap(gr) ? '<div class="warn">Okna nachodzą na siebie — w części wspólnej obowiązuje okno wyżej na liście.</div>' : ''}
+    ${grpOverlap(gr) ? '<div class="flow">Okna nachodzą na siebie — w części wspólnej pojazdy biorą zlecenia ze wszystkich tych okien i wożą to, czego teraz najbardziej brakuje.</div>' : ''}
     <div class="btns" style="margin-top:16px"><button class="btn" data-a="grpDel" data-id="${gr.id}">${ui.grpDelArm === gr.id ? 'Na pewno usunąć grupę?' : 'Usuń grupę'}</button></div>
   </div>`;
 }
@@ -4429,7 +4449,10 @@ function vZysk() { // wszystkie zakłady i towary
   return h; }
 function needH(lid, g) { // ile towaru g na godzinę biorą zakłady w miejscowości
   const L = S.L[lid]; if (!L) return 0; const pm = 1 + .08 * S.perk.prod; let n = 0;
-  for (const b of L.bld) { const d = B[b.t]; if (!d || !d.in || !d.in[g] || b.off) continue; n += d.in[g] * capQ(b.t, b.l) * pm * (b.pw || 1) * Math.max(.3, staffF(b)); }
+  for (const b of L.bld) { const d = B[b.t]; if (!d || !d.in || !d.in[g] || b.off) continue; let fa = 1;
+    if (b.auto !== false && d.out) { const st = stById(L, 'b' + b.id), full = 4 * capQ(b.t, b.l) * pm * Object.entries(d.out).reduce((a, [x, v]) => a + v * G[x].w, 0); // pod zbyt: wyroby nie schodzą — zakład zwalnia i bierze mniej
+      if (st && full > 0) fa = Math.max(.25, clamp((1 - Object.keys(d.out).reduce((a, x) => a + (st.inv[x] || 0) * G[x].w, 0) / full) / .5, 0, 1)); }
+    n += d.in[g] * capQ(b.t, b.l) * pm * (b.pw || 1) * Math.max(.3, staffF(b)) * fa; }
   return n; }
 const tHM = t => { const d = new Date(t), n = new Date(S.clock), hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`,
   dd = Math.round((new Date(n.getFullYear(), n.getMonth(), n.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
@@ -4792,7 +4815,7 @@ function dpPlan() { // pełny plan kursu: dojazd, odbiór, jazda, rozładunek, k
   let have = Infinity;
   if (pick.k === 'st') { const st = stById(S.L[pick.lid], pick.id); have = st ? st.inv[d.g] || 0 : 0; }
   else if (pick.k === 'veh') have = u.q; else if (pick.k === 'of') have = pick.have; else if (pick.k === 'imp') { const x = (S.imp || []).find(y => y.id === pick.id); have = x ? x.left : 0; }
-  const mx = qI(d.g, fl(Math.min(uCapG(u, ship, d.g), d.rt && pick.k === 'st' ? Infinity : have))), q = qI(d.g, clamp(fl(d.q ?? mx), 0, mx)), pp = spPos(pick), dp = spPos(drop);
+  const mx = qI(d.g, fl(Math.min(uCapG(u, ship, d.g), d.rt && pick.k === 'st' ? Infinity : have))), q = qI(d.g, clamp(fl(d.m === 'in' && d.rt && pick.k !== 'imp' ? mx : d.q ?? mx), 0, mx)), pp = spPos(pick), dp = spPos(drop);
   const leg0 = pick.k !== 'veh' && !(ship ? u.at === pick.lid : near(here, pp));
   const r0 = leg0 ? rtGet(rkey(here, pp)) : null, r1 = rtGet(rkey(pp, dp));
   const P = { u, ship, here, pick, drop, g: d.g, q, mx, have, pp, dp, leg0, r0, r1, ready: (!leg0 || !!r0) && !!r1 };
@@ -4912,6 +4935,7 @@ function vDispatch() {
     if (noCarry(u, ship, P.g)) body += `<div class="warn">🚫 ${noCarry(u, ship, P.g)}.${LAW[P.g] ? ' Kup lawetę: Transport › Pojazdy — laweta (4 auta) albo autotransporter (8 lub 12 aut).' : ''}</div>`;
     if (d.m === 'in' && !d.grp) { const vs = dpVehs(d.pick).filter(([v, sh]) => !sh); if (vs.length > 1) body += `<div class="vpick">${vs.slice(0, 10).map(([v, sh]) => `<button class="${v === u ? 'on' : ''}" data-a="dpVeh" data-id="${v.id}" data-sh=""><b>${uIc(v, sh)} ${uName(v, sh)}</b><small>${noCarry(v, sh, d.g) ? '🚫 nie wozi tego · ' : ''}${capTxt(v, sh)} · ${kmTxt(dKm(v, [P.pp[0], P.pp[1]]))} od odbioru</small></button>`).join('')}</div>`; }
     if (P.pick.k === 'veh') body += `<div class="flow">W pojeździe: <em>${uq(P.q, P.g)} ${G[P.g].n}</em></div>`;
+    else if (d.m === 'in' && d.rt && P.pick.k !== 'imp') body += `<div class="mut small" style="margin:4px 0 8px">Ładunek na kurs liczy zlecenie (niżej) — do ${uq(P.mx, P.g)} naraz${LAW[P.g] && !ship ? ' na lawecie' : ''}.</div>`;
     else body += `<label class="f">Ilość: ${G[P.g].n.toLowerCase()}</label><div class="qty"><input type="range" min="0" max="${P.mx}" step="${SZT(P.g) || P.mx > 50 ? 1 : P.mx > 5 ? .1 : .001}" value="${P.q}" data-in="dpQ" style="--p:${P.mx ? P.q / P.mx * 100 : 0}%"><span class="qv" id="dpQv">${uq(P.q, P.g)}</span></div>
       <div class="mut small">${LAW[P.g] && !ship ? `${P.q * LAW[P.g]} z ${VEH[u.k].sl || 0} miejsc na lawecie` : `${qty(P.q * G[P.g].w)} t z ${qty(P.mx * G[P.g].w)} t`}${P.have < Infinity ? ` · w składzie teraz ${uq(P.have, P.g)}` : ''}${SZT(P.g) ? ' · tylko całe sztuki' : ''}</div>`;
     if (!P.ready) {
@@ -5017,11 +5041,11 @@ function vCard(u, ship, i) {
     const ctl = c ? `<div class="ctNorm ${ctLeft(c) <= 1e-6 ? 'ok' : ''}"><span>📄 Kontrakt ${esc(c.fn)}: <b>${qty(cd * cw)}/${qty(c.per * cw)} t</b> dziś${ctLeft(c) <= 1e-6 ? ' · ✓ norma wykonana' : ''}</span><i style="width:${Math.min(100, cd / c.per * 100)}%"></i></div>` : '';
     rt = `<div class="route grp">👥 ${esc(gq.n)}${x ? ` · ${winTxt(x)}` : ''}${u.rq && u.rq.length > 1 ? ` · zlecenie ${u.rq.indexOf(r) + 1}/${u.rq.length}` : ''}: ${esc(stripN(r.pk))} → ${r.auto ? `najlepszy odbiorca${u.dr && u.dr.k === 'f' ? ` (teraz: ${esc(stripN(u.dr))})` : ''}` : esc(stripN(r.dr))} · ${G[r.g].n} · ${qty(Math.min(uCap(u, ship), (r.want || Infinity) * G[r.g].w))} t${u.rNext !== undefined ? ' · <span class="mut">po kursie zmiana trasy</span>' : ''}${ctl}
       <span class="rtb"><button class="btn s" data-a="grpEd" data-id="${gq.id}">Grupa</button></span></div>`; }
-  else if (u.r) { const r = u.r, w = G[r.g].w, cap = Math.max(w * qMin(r.g), Math.min(uCap(u, ship), uCapG(u, ship, r.g) * w)), wt = Math.min(cap, (r.want || Infinity) * w), ed = ui.rtEd === k + u.id, stp = SZT(r.g) ? w : cap > 50 ? 1 : cap > 5 ? .5 : .1, wq = SZT(r.g) ? uq(qI(r.g, wt / w), r.g) : `${qty(wt)} t`;
+  else if (u.r) { const r = u.r, w = G[r.g].w, cap = Math.max(w * qMin(r.g), Math.min(uCap(u, ship), uCapG(u, ship, r.g) * w)), wt = Math.min(cap, (r.want || Infinity) * w), ed = ui.rtEd === k + u.id, stp = SZT(r.g) ? w : cap > 50 ? 1 : cap > 5 ? .5 : .1, wq = r.iq && S.iq && S.iq[r.iq] ? 'ilość wg zlecenia' : SZT(r.g) ? uq(qI(r.g, wt / w), r.g) : `${qty(wt)} t`;
     const c = ctRt(S, u), cw = c && G[c.g].w, cd = c ? c.per - ctLeft(c) : 0;
     const ctl = c ? `<div class="ctNorm ${ctLeft(c) <= 1e-6 ? 'ok' : ''}"><span>📄 Kontrakt ${esc(c.fn)}: <b>${qty(cd * cw)}/${qty(c.per * cw)} t</b> dziś${ctLeft(c) <= 1e-6 ? ` · ✓ norma wykonana — ${CT_AFTER.find(x => x[0] === (r.after || 'best'))[1].toLowerCase()}` : ''}</span><i style="width:${Math.min(100, cd / c.per * 100)}%"></i></div>` : '';
     rt = `<div class="route">🔁 ${esc(stripN(r.pk))} → ${r.auto ? `najlepszy odbiorca${u.dr && u.dr.k === 'f' ? ` (teraz: ${esc(stripN(u.dr))})` : ''}` : esc(stripN(r.dr))}${c && u.dr && !sameFirm(u.dr, c) && u.q > 0 ? ` <span class="mut">(teraz: ${esc(stripN(u.dr))})</span>` : ''} · ${G[r.g].n} · ${wq}${r.full ? ' · pełny ładunek' : ''}${ctl}
-      <span class="rtb"><button class="btn s ${ed ? 'on' : ''}" data-a="rtEd" data-k="${k}" data-id="${u.id}">${ed ? 'Gotowe' : 'Ładunek'}</button><button class="btn s" data-a="rtStop" data-k="${k}" data-id="${u.id}">Zakończ trasę</button></span>
+      <span class="rtb">${r.iq && S.iq && S.iq[r.iq] && !ctRt(S, u) ? '' : `<button class="btn s ${ed ? 'on' : ''}" data-a="rtEd" data-k="${k}" data-id="${u.id}">${ed ? 'Gotowe' : 'Ładunek'}</button>`}<button class="btn s" data-a="rtStop" data-k="${k}" data-id="${u.id}">Zakończ trasę</button></span>
       ${ed ? `<div class="rted"><div class="qty"><input type="range" min="${stp}" max="${cap}" step="${stp}" value="${Math.round(wt / stp) * stp}" data-in="rtW" data-k="${k}" data-id="${u.id}" data-g="${r.g}" style="--p:${wt / cap * 100}%"><span class="qv" id="rtWv${k}${u.id}">${wq}</span></div>
         ${c ? `<label class="f" style="margin-top:8px">Po wykonaniu dziennej normy</label><div class="seg3">${CT_AFTER.map(([k2, n]) => `<button class="${(r.after || 'best') === k2 ? 'on' : ''}" data-a="rtAfter" data-k="${k}" data-id="${u.id}" data-v="${k2}">${n}</button>`).join('')}</div>
           <div class="mut small" style="margin:4px 0 6px">${CT_AFTER.find(x => x[0] === (r.after || 'best'))[2]}.${(r.after === 'mag') && !ctMag(S, u, ship, c, r.g) ? ' <span class="neg">Nie masz magazynu z miejscem do 150 km od kontraktu — pojedzie do najlepszego odbiorcy.</span>' : ''}</div>` : ''}
