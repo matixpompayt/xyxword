@@ -1261,3 +1261,13 @@ body.v2 .clock{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .imOwn{grid-column:1/-1;display:grid;grid-template-columns:auto 1fr;column-gap:8px;align-items:center;text-align:left;background:var(--ok-soft);border:1px solid var(--ok);border-radius:12px;padding:9px 10px;color:var(--ink)}
 .imOwn span{grid-row:1/3;font-size:22px}.imOwn b{font-size:13.5px;color:var(--ok)}.imOwn small{font-size:11.5px;color:var(--mut)}
 .imOwn:disabled{opacity:.45;background:var(--surf);border-color:var(--line)}.imOwn:disabled b{color:var(--mut)}
+/* działki: ustawienie i kompleks */
+.pLay{margin-top:12px}
+.pRotR{gap:6px;margin-top:6px;flex-wrap:wrap}
+.pSd{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.pSd .toggle{min-height:40px;font-size:12.5px;padding:0 4px}
+.pSd .toggle:disabled{opacity:.35}
+.pSz{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
+.pSz .btn{display:flex;flex-direction:column;align-items:center;gap:2px;min-height:52px;padding:6px}
+.pSz .btn small{font-size:11.5px;opacity:.85}
+.pLnk{width:100%;justify-content:flex-start;text-align:left;margin-top:6px}

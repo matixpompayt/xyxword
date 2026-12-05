@@ -585,8 +585,11 @@ function putL(L, g, q, pref, only) { // kładzie do: wybranego składu, potem do
   return put;
 }
 // ----- działki: wsad z tej samej działki od razu, z innej — dowozi wózek zakładu (czas przejazdu + mała opłata) -----
-const stPlot = st => st.k === 'b' ? st.o.p : st.k === 'm' ? st.o.id : null;
-const locSt = (L, b) => { const m = STP.get(L); if (m && b.p != null) return m[b.p] || []; return stores(L).filter(st => st.k !== 'y' && (b.p == null || stPlot(st) === b.p)); }; // bez numeru działki (stare zapisy) — jak dawniej
+// połączone działki = jeden kompleks (wsad od razu w całym kompleksie); działka dołączona ma att = { to: id działki, sd: 0 płn. / 1 wsch. / 2 płd. / 3 zach. }
+function cxMap(L) { const P = plots(L), by = {}, m = {}; for (const p of P) by[p.id] = p;
+  for (const p of P) { let q = p, n = 0; while (q.att && by[q.att.to] && n++ < 30) q = by[q.att.to]; m[p.id] = q.id; } return m; }
+const stPlot = (st, M) => { const id = st.k === 'b' ? st.o.p : st.k === 'm' ? st.o.id : null; return id == null ? null : M && M[id] != null ? M[id] : id; };
+const locSt = (L, b) => { const m = STP.get(L); if (m && b.p != null) return m.P[m.M[b.p] ?? b.p] || []; const M = cxMap(L), k = M[b.p] ?? b.p; return stores(L).filter(st => st.k !== 'y' && (b.p == null || stPlot(st, M) === k)); }; // bez numeru działki (stare zapisy) — jak dawniej
 const locQ = (L, b, g) => locSt(L, b).reduce((a, st) => a + (st.inv[g] || 0), 0);
 function takeLoc(L, b, g, q) { const own = 'b' + b.id; let got = 0;
   for (const st of locSt(L, b).sort((x, y) => (y.id === own) - (x.id === own) || KO[x.k] - KO[y.k])) { if (got >= q - 1e-12) break; const h = st.inv[g] || 0; if (h <= 0) continue; const t = Math.min(h, q - got); st.inv[g] = h - t; if (st.inv[g] < 1e-9) delete st.inv[g]; got += t; }
@@ -608,7 +611,7 @@ function trFeed(s, lid, L) { // zakład sam ściąga brakujący wsad z innych dz
     const mine = trs.filter(x => x.b === b.id); let bp = null, free = stFreeOf(own) - mine.reduce((a, x) => a + x.q * G[x.g].w, 0);
     for (const g in d.in) { if (!G[g] || free <= 1e-6) continue; const need = d.in[g] * ph, have = locQ(L, b, g) + mine.reduce((a, x) => a + (x.g === g ? x.q : 0), 0); if (have >= need * 2) continue;
       let want = Math.min(need * 4 - have, free / G[g].w, inCap(b, g) - (own.inv[g] || 0) - mine.reduce((a, x) => a + (x.g === g ? x.q : 0), 0)); if (want <= 1e-6) continue;
-      const srcs = SL.filter(st => (st.inv[g] || 0) > 1e-6 && !(st.k !== 'y' && stPlot(st) === b.p)); if (!srcs.length) continue;
+      const CM = (STP.get(L) || {}).M || cxMap(L), bk = CM[b.p] ?? b.p, srcs = SL.filter(st => (st.inv[g] || 0) > 1e-6 && !(st.k !== 'y' && stPlot(st, CM) === bk)); if (!srcs.length) continue;
       if (!bp) bp = posOf(lid, b);
       for (const { st, km } of srcs.map(st => { const q = stPos(lid, st); return { st, km: kmLL(bp[0], bp[1], q[0], q[1]) }; }).sort((x, y) => x.km - y.km)) { if (want <= 1e-6) break;
         const q = Math.min(want, st.inv[g]); st.inv[g] -= q; if (st.inv[g] < 1e-9) delete st.inv[g];
@@ -2933,7 +2936,7 @@ function prod(s, dt) { // produkcja i koszty za dt godzin
   if (zzz && !s.zzz) { s.zzz = 1; addNews(s, '💤 Doba bez logowania — fabryki stanęły. Pojazdy jeżdżą dalej, póki mają co wozić.'); }
   for (const lid in s.L) {
     const L = s.L[lid], need = fullNeed(s, lid); let u = 0, agc = 0;
-    STC.delete(L); STP.delete(L); const SL = stores(L), PMp = {}; for (const st of SL) { const pid = stPlot(st); if (pid != null) (PMp[pid] = PMp[pid] || []).push(st); } STC.set(L, SL); STP.set(L, PMp);
+    STC.delete(L); STP.delete(L); const SL = stores(L), PMp = {}, CM = cxMap(L); for (const st of SL) { const pid = stPlot(st, CM); if (pid != null) (PMp[pid] = PMp[pid] || []).push(st); } STC.set(L, SL); STP.set(L, { P: PMp, M: CM });
     try {
     if (!zzz) trFeed(s, lid, L);
     for (const b of L.bld) {
@@ -3623,10 +3626,23 @@ function autoPos(lid, key) { // stałe „losowe” miejsce w obrębie miejscowo
 }
 const M2LA = m => m / 111320, M2LO = (m, la) => m / (111320 * Math.cos(la * Math.PI / 180));
 const PSLOT = [[], [[0, 0]], [[-.25, 0], [.25, 0]], [[-.25, -.22], [.25, -.22], [0, .24]], [[-.25, -.25], [.25, -.25], [-.25, .25], [.25, .25]], [[-.29, -.29], [.29, -.29], [-.29, .29], [.29, .29], [0, 0]]];
-function pLayout(p, n) { // pozycje elementów na działce: [la, lo, bok komórki w m]
+const rotXY = (x, y, deg) => { if (!deg) return [x, y]; const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); return [x * c - y * s, x * s + y * c]; };
+function pLayout(p, n) { // pozycje elementów na działce: [la, lo, bok komórki w m] (z obrotem działki)
   const s = pSide(p), sl = PSLOT[clamp(n, 1, 5)], cell = s * (n <= 1 ? .6 : n === 2 ? .4 : .34);
-  return sl.map(([fx, fy]) => [p.la - M2LA(fy * s), p.lo + M2LO(fx * s, p.la), cell]);
+  return sl.map(([fx, fy]) => { const [x, y] = rotXY(fx * s, fy * s, p.rot || 0); return [p.la - M2LA(y), p.lo + M2LO(x, p.la), cell]; });
 }
+// ----- kompleksy działek: układ dołączonych działek, obrót, łączenie -----
+const SD_N = ['północ', 'wschód', 'południe', 'zachód'], SD_V = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+function cxLay(L) { // ustawia dołączone działki przy bokach działek, do których są dołączone (kompleks obraca się razem)
+  const P = plots(L), by = {}, M = cxMap(L); for (const p of P) by[p.id] = p;
+  const kids = {}; for (const p of P) if (p.att && by[p.att.to]) (kids[p.att.to] = kids[p.att.to] || []).push(p);
+  const go = (a, rot, d = 0) => { for (const c of kids[a.id] || []) { if (d > 30) return; const sa = pSide(a), sc = pSide(c), dd = sa / 2 + sc / 2, [vx, vy] = SD_V[c.att.sd] || [1, 0], [x, y] = rotXY(vx * dd, vy * dd, rot);
+    c.la = +(a.la - M2LA(y)).toFixed(6); c.lo = +(a.lo + M2LO(x, a.la)).toFixed(6); c.rot = rot; go(c, rot, d + 1); } };
+  for (const p of P) if (M[p.id] === p.id) go(p, p.rot || 0);
+}
+const cxIds = (L, pid) => { const M = cxMap(L), k = M[pid] ?? pid; return new Set(plots(L).filter(p => (M[p.id] ?? p.id) === k).map(p => p.id)); };
+const cxMain = (L, pid) => { const M = cxMap(L); return plots(L).find(p => p.id === (M[pid] ?? pid)); };
+const sdTaken = (L, a) => { const t = new Set(); for (const p of plots(L)) if (p.att && p.att.to === a.id) t.add(p.att.sd); if (a.att) t.add((a.att.sd + 2) % 4); return t; };
 function trBox(lid, b) { // dowóz wsadu z innej działki — w drodze
   const L = S.L[lid], xs = L ? trOf(L, b) : []; if (!xs.length) return '';
   return `<div class="trL">🚜 Dowóz z innej działki: ${xs.sort((x, y) => x.t - y.t).slice(0, 3).map(x => `${uq(x.q, x.g)} ${G[x.g].n.toLowerCase()} (${esc(x.fn)}, ${kmTxt(x.km)}) — za ${durTxt(x.t - S.clock)}`).join('; ')}${xs.length > 3 ? ` i ${xs.length - 3} więcej` : ''}</div>`;
@@ -3636,10 +3652,11 @@ function posOf(lid, b) {
   if (p) { const it = pItems(L, p), q = pLayout(p, it.length)[it.indexOf(b)]; if (q) return [q[0], q[1]]; }
   if (!(isFinite(b.la) && isFinite(b.lo))) [b.la, b.lo] = autoPos(lid, b.id); return [b.la, b.lo];
 }
-function rectsNear(lid, skip) { // działki (Twoje i innych graczy) w tej miejscowości
-  const R = [], L = S.L[lid], me = USER && USER.uid;
-  if (L) for (const p of plots(L)) if (p.id !== skip) R.push({ la: p.la, lo: p.lo, s: pSide(p) });
-  for (const o of OTH) if (o.uid !== me) for (const p of o.p || []) if (p.lid === lid) R.push({ la: p.la, lo: p.lo, s: pSide(p) });
+const rotS = p => pSide(p) * (Math.abs(Math.cos((p.rot || 0) * Math.PI / 180)) + Math.abs(Math.sin((p.rot || 0) * Math.PI / 180))); // bok obrysu obróconej działki
+function rectsNear(lid, skip) { // działki (Twoje i innych graczy) w tej miejscowości; skip — id albo zbiór id (kompleks)
+  const R = [], L = S.L[lid], me = USER && USER.uid, sk = id => skip instanceof Set ? skip.has(id) : id === skip;
+  if (L) for (const p of plots(L)) if (!sk(p.id)) R.push({ la: p.la, lo: p.lo, s: rotS(p) });
+  for (const o of OTH) if (o.uid !== me) for (const p of o.p || []) if (p.lid === lid) R.push({ la: p.la, lo: p.lo, s: rotS(p) });
   return R;
 }
 function spotErr(lid, la, lo, side, skip) {
@@ -3656,8 +3673,9 @@ function findSpot(lid, side, skip) {
 }
 const DCOL = { uprawa: '#c2a23a', hodowla: '#9c5a3c', lesn: '#2f7d4a', wydob: '#6b7280', pasza: '#b58b3d', spoz: '#d08a4a', slod: '#a0522d', alko: '#7c4a8c', odziez: '#4a7bc8',
   tekst: '#5a8fb8', mieso: '#b04848', papier: '#8c9a5a', drzew: '#8a6a44', metal: '#7d8590', plast: '#3fa3a8', chem: '#c8a52a', elektr: '#3a6fd8', mech: '#56606e' };
+let ROTD = 0; // obrót rysowanej działki (stopnie)
 function boxF(la, lo, cx, cy, w, d, h, c, b0 = 0, pr = {}) { // prostokąt w metrach względem (la, lo); y rośnie na południe
-  const P = (x, y) => [lo + M2LO(x, la), la - M2LA(y)], x0 = cx - w / 2, x1 = cx + w / 2, y0 = cy - d / 2, y1 = cy + d / 2;
+  const P = (x, y) => { [x, y] = rotXY(x, y, ROTD); return [lo + M2LO(x, la), la - M2LA(y)]; }, x0 = cx - w / 2, x1 = cx + w / 2, y0 = cy - d / 2, y1 = cy + d / 2;
   return { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[P(x0, y0), P(x1, y0), P(x1, y1), P(x0, y1), P(x0, y0)]] }, properties: { h, b: b0, c, ...pr } };
 }
 function shape3d(t, la, lo, c, pr) { // bryły budynku na komórce o boku c metrów
@@ -3673,17 +3691,18 @@ function shape3d(t, la, lo, c, pr) { // bryły budynku na komórce o boku c metr
   else { bx(-.05, -.05, .8, .55, 10, col); bx(-.32, .3, .3, .25, 14, '#cfd6de'); bx(.3, .32, .26, .2, 4, '#e3e7ec'); }
   return F;
 }
-function fence(p, col, pr) { const s = pSide(p), t = .7, F = [];
-  for (const [x, y, w, d] of [[0, -s / 2, s, t], [0, s / 2, s, t], [-s / 2, 0, t, s], [s / 2, 0, t, s]]) F.push(boxF(p.la, p.lo, x, y, w, d, 2.2, col, 0, pr));
+function fence(p, col, pr, open) { const s = pSide(p), t = .7, F = []; // open — boki połączone z sąsiednią działką kompleksu (bez płotu)
+  [[0, -s / 2, s, t], [s / 2, 0, t, s], [0, s / 2, s, t], [-s / 2, 0, t, s]].forEach(([x, y, w, d], i) => { if (!(open && open.has(i))) F.push(boxF(p.la, p.lo, x, y, w, d, 2.2, col, 0, pr)); });
   return F; }
 function plotGeo() { // ziemia + płot + budynki 3D (Twoje i innych)
   const G2 = [], E = [], me = USER && USER.uid;
-  const one = (p, items, col, pr) => {
-    const s = pSide(p); G2.push(boxF(p.la, p.lo, 0, 0, s, s, 0, col, 0, pr)); E.push(...fence(p, col, pr));
-    const ly = pLayout(p, items.length); items.forEach((t, i) => { const q = ly[i]; if (q) E.push(...shape3d(t, q[0], q[1], q[2], pr)); });
+  const one = (p, items, col, pr, open) => {
+    const s = pSide(p); ROTD = p.rot || 0; G2.push(boxF(p.la, p.lo, 0, 0, s, s, 0, col, 0, pr)); E.push(...fence(p, col, pr, open));
+    const ly = pLayout(p, items.length); items.forEach((t, i) => { const q = ly[i]; if (q) E.push(...shape3d(t, q[0], q[1], q[2], pr)); }); ROTD = 0;
   };
-  if (S) for (const lid in S.L) { const L = S.L[lid]; if (!LOC[lid]) continue;
-    for (const p of plots(L)) one(p, pItems(L, p).map(x => typeof x === 'string' ? x : x.t), S.color, { own: 1, lid, pid: p.id }); }
+  if (S) for (const lid in S.L) { const L = S.L[lid]; if (!LOC[lid]) continue; const by = {}, op = {}; for (const p of plots(L)) by[p.id] = p;
+    for (const p of plots(L)) if (p.att && by[p.att.to]) { (op[p.id] = op[p.id] || new Set()).add((p.att.sd + 2) % 4); (op[p.att.to] = op[p.att.to] || new Set()).add(p.att.sd); }
+    for (const p of plots(L)) one(p, pItems(L, p).map(x => typeof x === 'string' ? x : x.t), S.color, { own: 1, lid, pid: p.id }, op[p.id]); }
   for (const o of OTH) { if (o.uid === me) continue;
     for (const p of o.p || []) if (isFinite(p.la) && isFinite(p.lo) && PSZ[p.sz]) one(p, [...(p.g ? ['gar'] : []), ...(p.mg ? ['mag'] : []), ...(p.b || [])].filter(t => t === 'gar' || t === 'mag' || B[t]), '#9aa4ae',
       { own: 0, uid: o.uid, lid: p.lid || '', t: (p.b && p.b[0]) || 'plot', l: p.lv || 1 }); }
@@ -3744,6 +3763,24 @@ function bldSheet(p) {
   }
 }
 
+function pLayBox(lid, L, p) { // ustawienie działki (obrót, przeniesienie) i kompleks połączonych działek
+  const ids = cxIds(L, p.id), m = cxMain(L, p.id), parts = plots(L).filter(q => ids.has(q.id)), tk = sdTaken(L, p), l = LOC[lid];
+  const slots = parts.reduce((a, q) => a + q.lv, 0), used = parts.reduce((a, q) => a + pUsed(L, q), 0), sd = ui.pjs;
+  const near = plots(L).filter(q => !ids.has(q.id)).map(q => ({ q, d: Math.max(0, kmLL(p.la, p.lo, q.la, q.lo) * 1000 - rotS(p) / 2 - rotS(q) / 2) })).filter(x => x.d <= 250).sort((a, b) => a.d - b.d);
+  return `<div class="card pLay"><div class="row"><b class="grow">${parts.length > 1 ? `🔗 Kompleks: ${parts.length} ${pl(parts.length, 'działka', 'działki', 'działek')}` : 'Ustawienie i łączenie'}</b>
+      ${parts.length > 1 ? `<span class="mut small">zajęte ${used}/${slots} · wsad bez wózka</span>` : ''}</div>
+    ${parts.length > 1 ? `<div class="mut small" style="margin:2px 0 6px">Wszystkie zakłady, magazyny i garaże w kompleksie dzielą wsad od razu. Każda działka ma swój poziom (do ${PMAX}).</div>` : ''}
+    <div class="row pRotR"><span class="mut small grow">Obrót ${m.rot || 0}°${parts.length > 1 ? ' (cały kompleks)' : ''}</span>
+      <button class="btn s" data-a="pRot" data-l="${lid}" data-p="${p.id}" data-v="-15" aria-label="Obróć w lewo">⟲ 15°</button><button class="btn s" data-a="pRot" data-l="${lid}" data-p="${p.id}" data-v="15" aria-label="Obróć w prawo">⟳ 15°</button>
+      ${lmapOn() ? `<button class="btn s" data-a="pMove" data-l="${lid}" data-p="${p.id}">Przenieś${parts.length > 1 ? ' kompleks' : ''}</button>` : ''}</div>
+    <label class="f">Dołącz nową działkę z boku${p.lv >= PMAX ? ' — ta jest już na maksa' : ''}</label>
+    <div class="pSd">${SD_N.map((n, i) => `<button class="toggle ${sd === i ? 'on' : ''}" data-a="pJs" data-l="${lid}" data-p="${p.id}" data-v="${i}" ${tk.has(i) ? 'disabled' : ''}>${['⬆', '➡', '⬇', '⬅'][i]} ${n}</button>`).join('')}</div>
+    ${sd != null && !tk.has(sd) ? `<div class="pSz">${PSZ.map((z, k) => { const c = plotCost(lid, k), lim = pCount(L, k) >= PLIM[l.t][k];
+      return `<button class="btn ${k === p.sz ? 'p' : ''}" data-a="pJoin" data-l="${lid}" data-p="${p.id}" data-sd="${sd}" data-sz="${k}" ${lim || !canL(lid, c) || !canOp(lid) ? 'disabled' : ''}><b>${z.n}</b><small>${lim ? 'limit działek' : mL(c, lid)}</small></button>`; }).join('')}</div>` : ''}
+    ${near.length ? `<label class="f">Połącz z działką obok</label>${near.slice(0, 4).map(({ q, d }) => `<button class="btn s pLnk" data-a="pLink" data-l="${lid}" data-p="${p.id}" data-v="${q.id}">🔗 ${pName(q)} poz. ${q.lv}${pItems(L, q).length ? ` · ${pItems(L, q).map(x => x === 'mag' ? 'magazyn' : x === 'gar' ? 'garaż' : B[x.t].n.toLowerCase()).slice(0, 2).join(', ')}` : ''} <span class="mut">· ${Math.round(d)} m</span></button>`).join('')}` : ''}
+    ${p.att ? `<button class="btn s" data-a="pUnlink" data-l="${lid}" data-p="${p.id}" style="margin-top:8px">Odłącz tę działkę od kompleksu</button>` : ''}
+  </div>`;
+}
 function plotSheet(lid, pid) {
   const L = S.L[lid], p = L && plots(L).find(x => x.id == pid); if (!p) return;
   const l = LOC[lid], it = pItems(L, p), fr = pFree(L, p), s = Math.round(pSide(p));
@@ -3765,9 +3802,8 @@ function plotSheet(lid, pid) {
       ${fr > 0 && !p.mg ? `<button class="btn g" data-a="pMag" data-l="${lid}" data-p="${p.id}" ${!canL(lid, MAGC[p.sz]) ? 'disabled' : ''}>Magazyn ${qty(MAGB[p.sz])} t — ${mL(MAGC[p.sz], lid)}</button>` : ''}
       ${p.lv < PMAX ? `<button class="btn" data-a="pLv" data-l="${lid}" data-p="${p.id}" ${!canL(lid, pLvCost(lid, p)) ? 'disabled' : ''}>Poziom ${p.lv + 1} — ${mL(pLvCost(lid, p), lid)}</button>` : ''}
       ${p.sz < 2 ? `<button class="btn" data-a="pSize" data-l="${lid}" data-p="${p.id}" ${!canL(lid, pSizeCost(lid, p)) ? 'disabled' : ''}>Powiększ do ${['', 'średniej', 'dużej'][p.sz + 1]} — ${mL(pSizeCost(lid, p), lid)}</button>` : ''}
-      ${lmapOn() ? `<button class="btn" data-a="pMove" data-l="${lid}" data-p="${p.id}">Przenieś działkę</button>` : ''}
-      ${!it.length ? `<button class="btn" data-a="pSell" data-l="${lid}" data-p="${p.id}">Sprzedaj za ${mL(pVal(lid, p), lid)}</button>` : ''}
-    </div>
+      ${!it.length && !plots(L).some(q => q.att && q.att.to === p.id) ? `<button class="btn" data-a="pSell" data-l="${lid}" data-p="${p.id}">Sprzedaj za ${mL(pVal(lid, p), lid)}</button>` : ''}
+    </div>${pLayBox(lid, L, p)}
     <div class="mut small" style="margin-top:8px">Poziom = liczba budynków na działce (maks. ${PMAX}). ${['Mała: garaż na dostawczaki, magazyn 300 t.', 'Średnia: farmy, hodowla, las, kopalnie, lekkie przetwórstwo, garaż na ciężarówki, magazyn 3000 t.', 'Duża: wszystko, także fabryki i huty, garaż na TIR-y, magazyn 30 000 t.'][p.sz]}</div></div>`;
 }
 function setupLayers() {
@@ -3924,10 +3960,13 @@ function placeBld(la, lo) { // kupno / przeniesienie działki w klikniętym miej
   const p = ui.placeB, l = LOC[p.lid], dk = kmLL(la, lo, l.la, l.lo), R = townR(l);
   const pos = { la: +la.toFixed(6), lo: +lo.toFixed(6) };
   if (p.k === 'plot' || p.k === 'mvp') {
-    const L = S.L[p.lid], pl = p.k === 'mvp' && plots(L).find(x => x.id == p.id), side = pl ? pSide(pl) : PSZ[p.sz].m;
-    const er = spotErr(p.lid, pos.la, pos.lo, side, pl ? pl.id : null); if (er) { toast(er); return; }
+    const L = S.L[p.lid], pl0 = p.k === 'mvp' && plots(L).find(x => x.id == p.id), pl = pl0 && cxMain(L, pl0.id), side = pl ? rotS(pl) : PSZ[p.sz].m;
+    if (pl) { const ids = cxIds(L, pl.id), dla = pos.la - pl.la, dlo = pos.lo - pl.lo; // cały kompleks przesuwa się razem
+      for (const q of plots(L)) if (ids.has(q.id)) { const er = spotErr(p.lid, q.la + dla, q.lo + dlo, rotS(q), ids); if (er) { toast(er); return; } }
+      ui.placeB = null; pl.la = pos.la; pl.lo = pos.lo; cxLay(L); toast(ids.size > 1 ? `Kompleks przeniesiony (${ids.size} działki)` : 'Działka przeniesiona'); save(); render(true); return; }
+    const er = spotErr(p.lid, pos.la, pos.lo, side, null); if (er) { toast(er); return; }
     ui.placeB = null;
-    if (pl) { pl.la = pos.la; pl.lo = pos.lo; toast('Działka przeniesiona'); save(); render(true); }
+    if (pl) {}
     else act('plotBuy', { l: p.lid, sz: p.sz, ...pos });
     return;
   }
@@ -3963,7 +4002,7 @@ function vBudowa() {
     <div class="plots"><div class="row"><b class="grow">Twoje działki tutaj (${plots(L).length})</b></div>
     ${plots(L).map(p => { const it = pItems(L, p), fr = pFree(L, p);
       return `<div class="prow ${ui.plot == p.id ? 'on' : ''}"><button class="pmain" data-a="pSel" data-l="${lid}" data-p="${p.id}"><span class="psz s${p.sz}"></span>
-        <span class="grow"><b>${pName(p)}</b> <span class="mut small">poz. ${p.lv} · ${it.length}/${p.lv}</span><div class="mut small">${it.length ? it.map(x => x === 'gar' ? 'Garaż' : x === 'mag' ? 'Magazyn' : B[x.t].n).join(', ') : 'pusta'}</div></span></button>
+        <span class="grow"><b>${pName(p)}</b> <span class="mut small">poz. ${p.lv} · ${it.length}/${p.lv}</span>${p.att || plots(L).some(q => q.att && q.att.to === p.id) ? ' <span class="ltag o">🔗 kompleks</span>' : ''}<div class="mut small">${it.length ? it.map(x => x === 'gar' ? 'Garaż' : x === 'mag' ? 'Magazyn' : B[x.t].n).join(', ') : 'pusta'}</div></span></button>
         <div class="pbtn">${fr > 0 && !p.mg ? `<button class="btn s g" data-a="pMag" data-l="${lid}" data-p="${p.id}" ${!canL(lid, MAGC[p.sz]) ? 'disabled' : ''}>+ Magazyn · ${mL(MAGC[p.sz], lid)}</button>` : ''}
         ${fr > 0 && !p.g ? `<button class="btn s g" data-a="pGar" data-l="${lid}" data-p="${p.id}" ${!canL(lid, garCost(p)) ? 'disabled' : ''}>+ Garaż · ${mL(garCost(p), lid)}</button>` : ''}
         ${p.lv < PMAX ? `<button class="btn s" data-a="pLv" data-l="${lid}" data-p="${p.id}" ${!canL(lid, pLvCost(lid, p)) ? 'disabled' : ''}>Poziom +1 · ${mL(pLvCost(lid, p), lid)}</button>` : ''}
@@ -4369,8 +4408,8 @@ function vImports() { // Transport: importy w drodze i w terminalach
 
 function dpTargets() { // przywóz: tylko Twoje magazyny; najpierw te na działce z zakładem, który coś zużywa (wsad od razu)
   const res = [];
-  for (const lid in S.L) { const L = S.L[lid]; for (const st of stores(L)) { if (st.k !== 'm') continue;
-    const bs = L.bld.filter(b => b.p === st.o.id && B[b.t]), ins = [...new Set(bs.flatMap(b => Object.keys(B[b.t].in || {})).filter(g => G[g]))], [la, lo] = stPos(lid, st);
+  for (const lid in S.L) { const L = S.L[lid], CM = cxMap(L); for (const st of stores(L)) { if (st.k !== 'm') continue;
+    const bs = L.bld.filter(b => (CM[b.p] ?? b.p) === (CM[st.o.id] ?? st.o.id) && B[b.t]), ins = [...new Set(bs.flatMap(b => Object.keys(B[b.t].in || {})).filter(g => G[g]))], [la, lo] = stPos(lid, st);
     res.push({ k: 'st', lid, id: st.id, la, lo, n: st.n, n2: `${st.n} (${LOC[lid].n})`, ic: stIc(st), free: stFreeOf(st), ins,
       sub: `${esc(LOC[lid].n)} · ${bs.length ? `na działce: ${bs.map(b => B[b.t].n).join(', ')}${ins.length ? ' — wsad od razu' : ''}` : 'sam magazyn — do zakładów dowozi wózek'}` }); } }
   return res.sort((a, b) => (b.ins.length > 0) - (a.ins.length > 0) || b.free - a.free);
@@ -5323,11 +5362,32 @@ function act(a, d) {
       if ((a === 'pLv' ? p.lv >= PMAX : p.sz >= 2) || !canL(d.l, c)) return;
       const np = { ...p, lv: p.lv + (a === 'pLv' ? 1 : 0), sz: p.sz + (a === 'pSize' ? 1 : 0) };
       if (a === 'pSize' && pCount(L, np.sz) >= PLIM[LOC[d.l].t][np.sz]) { toast(`Limit działek (${PSZ[np.sz].n.toLowerCase()}) w: ${LOC[d.l].n}`); return; }
-      const er = spotErr(d.l, p.la, p.lo, pSide(np), p.id); if (er) { toast('Brak miejsca, żeby powiększyć działkę — przenieś ją w wolne miejsce'); return; }
-      payC(S, curOf(d.l), c); p.lv = np.lv; p.sz = np.sz;
+      const er = spotErr(d.l, p.la, p.lo, rotS(np), cxIds(L, p.id)); if (er) { toast('Brak miejsca, żeby powiększyć działkę — przenieś ją w wolne miejsce'); return; }
+      payC(S, curOf(d.l), c); p.lv = np.lv; p.sz = np.sz; cxLay(L);
       toast(a === 'pLv' ? `${pName(p)}: poziom ${p.lv} — miejsce na ${p.lv} budynki` : `Działka powiększona: ${pName(p).toLowerCase()}`);
       if (!$('modal').hidden) { save(); plotSheet(d.l, p.id); render(); return; } break;
     }
+    case 'pRot': { const L = S.L[d.l], m = L && cxMain(L, +d.p); if (!m) return; m.rot = ((((m.rot || 0) + +d.v) % 90) + 90) % 90; cxLay(L); save(); plotSheet(d.l, +d.p); render(); return; }
+    case 'pJs': ui.pjs = ui.pjs === +d.v ? null : +d.v; plotSheet(d.l, +d.p); return;
+    case 'pJoin': { // dokup działkę przyklejoną do boku i od razu połącz w kompleks
+      const L = S.L[d.l], a = L && plots(L).find(x => x.id == d.p), sz = +d.sz, sd = +d.sd, l = LOC[d.l], c = plotCost(d.l, sz); if (!a) return;
+      if (!canOp(d.l)) { toast(opWhy(d.l)); return; }
+      if (sdTaken(L, a).has(sd)) { toast('Ten bok jest już zajęty'); return; }
+      if (pCount(L, sz) >= PLIM[l.t][sz]) { toast(`Limit działek (${PSZ[sz].n.toLowerCase()}) w: ${l.n}`); return; }
+      if (!canL(d.l, c)) { toast(`Za mało ${curOf(d.l)}`); return; }
+      const np = { id: S.nid++, sz, lv: 1, la: a.la, lo: a.lo, g: 0, att: { to: a.id, sd } }; plots(L).push(np); cxLay(L);
+      const er = spotErr(d.l, np.la, np.lo, rotS(np), cxIds(L, a.id)); if (er) { L.P = plots(L).filter(x => x !== np); toast(er.startsWith('Tu już') ? `Po tej stronie (${SD_N[sd]}) stoi inna działka — wybierz inny bok albo przenieś kompleks` : er); return; }
+      payC(S, curOf(d.l), c); fin(S, 'dz', -c); ui.pjs = null; addNews(S, `🔗 Dołączono ${pName(np).toLowerCase()} do kompleksu w: ${l.n} (${SD_N[sd]})`); toast(`🔗 ${pName(np)} dołączona — ${SD_N[sd]}`);
+      save(); plotSheet(d.l, np.id); render(); return; }
+    case 'pLink': { // połącz z działką obok: jej kompleks przykleja się do wybranego boku
+      const L = S.L[d.l], a = L && plots(L).find(x => x.id == d.p), b0 = L && plots(L).find(x => x.id == d.v); if (!a || !b0) return;
+      const bm = cxMain(L, b0.id), ia = cxIds(L, a.id); if (ia.has(bm.id)) return;
+      const tk = sdTaken(L, a), c = Math.cos(a.la * Math.PI / 180), [lx, ly] = rotXY((bm.lo - a.lo) * 111320 * c, -(bm.la - a.la) * 111320, -(a.rot || 0)); // kierunek do sąsiada w układzie działki
+      const pref = Math.abs(lx) > Math.abs(ly) ? (lx > 0 ? [1, 2, 0, 3] : [3, 0, 2, 1]) : (ly > 0 ? [2, 1, 3, 0] : [0, 1, 3, 2]), sd = pref.find(x => !tk.has(x)); if (sd == null) { toast('Wszystkie boki tej działki są zajęte'); return; }
+      const keep = plots(L).map(q => [q, q.la, q.lo, q.rot, q.att]); bm.att = { to: a.id, sd }; cxLay(L);
+      const ids = cxIds(L, a.id); for (const q of plots(L)) if (ids.has(q.id)) { const er = spotErr(d.l, q.la, q.lo, rotS(q), ids); if (er) { for (const [q2, la, lo, rot, att] of keep) { q2.la = la; q2.lo = lo; q2.rot = rot; q2.att = att; } if (!keep.find(k => k[0] === bm)[4]) delete bm.att; toast('Nie ma miejsca, żeby je połączyć — przesuń działki bliżej albo w wolne miejsce'); return; } }
+      addNews(S, `🔗 Połączono działki w kompleks: ${LOC[d.l].n} (${ids.size} działki)`); toast(`🔗 Połączono — ${SD_N[sd]}`); save(); plotSheet(d.l, a.id); render(); return; }
+    case 'pUnlink': { const L = S.L[d.l], p = L && plots(L).find(x => x.id == d.p); if (!p || !p.att) return; delete p.att; cxLay(L); toast('Działka odłączona od kompleksu'); save(); plotSheet(d.l, p.id); render(); return; }
     case 'pGar': {
       const L = S.L[d.l], p = plots(L).find(x => x.id == d.p); if (!p || p.g || pFree(L, p) < 1 || !canL(d.l, garCost(p))) return;
       payC(S, curOf(d.l), garCost(p)); p.g = 1; syncGar(L); ui.garAt = d.l; toast(`Garaż — ${LOC[d.l].n}`);
@@ -5836,7 +5896,7 @@ function cloudSave(now) {
     // budynki widoczne dla innych graczy na mapie
     const items = []; for (const lid in S.L) { const L = S.L[lid]; for (const b of L.bld) { const [la, lo] = posOf(lid, b); items.push({ t: b.t, l: b.l, la, lo, lid }); }
       for (const p of plots(L)) if (p.g) { const [la, lo] = pLayout(p, pUsed(L, p))[0]; items.push({ t: 'gar', l: p.g, la, lo, lid }); } }
-    const pl = []; for (const lid in S.L) for (const p of plots(S.L[lid])) pl.push({ lid, la: p.la, lo: p.lo, sz: p.sz, lv: p.lv, g: p.g || 0, mg: p.mg || 0, b: S.L[lid].bld.filter(b => b.p === p.id).map(b => b.t) });
+    const pl = []; for (const lid in S.L) for (const p of plots(S.L[lid])) pl.push({ lid, la: p.la, lo: p.lo, sz: p.sz, lv: p.lv, g: p.g || 0, mg: p.mg || 0, rot: p.rot || 0, b: S.L[lid].bld.filter(b => b.p === p.id).map(b => b.t) });
     DB.collection('bld').doc(USER.uid).set({ uid: USER.uid, name: S.name, ceo: S.ceo, color: S.color, worth: Math.round(worth()), ts: now, items, p: pl }).catch(() => {});
     // podsumowanie dla panelu admina (bez całego zapisu)
     DB.collection('stats').doc(USER.uid).set({ uid: USER.uid, email: USER.email || '', name: S.name, ceo: S.ceo, color: S.color, hq: S.hq, hl: S.hl, diff: S.diff ?? 1,
@@ -6513,7 +6573,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { save(); cloudSave(true); }
   else if (S.setup) { advance(S, gNow()); save(); render(true); }
 });
-if (VERSION === 'dev') window.__xyx = { get S() { return S; }, fxAuto, buyFrom, firmsOf, imOffers, imQuote, imTick, imBest, onUser, AUP, get au() { return au; }, get ui() { return ui; }, staffNeed, save, offCost, offRent, wkHourly, drvHourly, ktSync, processPend, recvDeliv, ktAi, get KT() { return KT; }, grpTick, drvOn, drvsOf, drvTarget, minW, drvDaily, drvF, sellNPC, ensureL, ctMag, notifPlan, mkOthers, mkFlush, MK, MKP, asleep, firmById, NET, sessClaim, netSet, onUser, planTimes, estRoute, loadMin, get ADM() { return ADM; }, FBMY, openAdmin, listenMyFb, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = ui.ktUnsub = ui.prUnsub = null; listenBz(); listenAuc(); listenKt(); listenPr(); }, drvPool, jobsHourly, drvAutoAssign, get PR() { return PR; }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
+if (VERSION === 'dev') window.__xyx = { get S() { return S; }, plotGeo, cxMap, fxAuto, buyFrom, firmsOf, imOffers, imQuote, imTick, imBest, onUser, AUP, get au() { return au; }, get ui() { return ui; }, staffNeed, save, offCost, offRent, wkHourly, drvHourly, ktSync, processPend, recvDeliv, ktAi, get KT() { return KT; }, grpTick, drvOn, drvsOf, drvTarget, minW, drvDaily, drvF, sellNPC, ensureL, ctMag, notifPlan, mkOthers, mkFlush, MK, MKP, asleep, firmById, NET, sessClaim, netSet, onUser, planTimes, estRoute, loadMin, get ADM() { return ADM; }, FBMY, openAdmin, listenMyFb, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = ui.ktUnsub = ui.prUnsub = null; listenBz(); listenAuc(); listenKt(); listenPr(); }, drvPool, jobsHourly, drvAutoAssign, get PR() { return PR; }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
 registerCustom(null);
 let LISTEN = false; // ciężkie nasłuchy dopiero po wczytaniu firmy — żeby pobranie zapisu z chmury nie stało w kolejce
 function bootListen() { if (LISTEN || !FB) return; LISTEN = true; listenBld(); listenOrders(); listenOffers(); listenAuc(); listenBz(); listenKt(); listenPr(); }
