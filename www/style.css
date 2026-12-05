@@ -1281,3 +1281,6 @@ body.v2 .clock{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pSd .toggle small{display:block;font-size:10.5px;opacity:.75;font-weight:500}
 .pkLine{margin:8px 0 2px;padding:8px 10px;border-radius:10px;background:var(--surf2);font-size:13px}
 .pkLine.bad{background:var(--bad-soft);color:var(--ink)}
+.placebar .snapB.on{background:var(--sec);border-color:var(--sec);color:var(--bg)}
+.snapH{margin:-4px 2px 8px;font-size:12px}
+.placebar.pbW{flex-wrap:wrap}.placebar.pbW .grow{flex-basis:100%}.placebar.pbW .snapB{margin-right:auto}
