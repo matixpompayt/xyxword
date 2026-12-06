@@ -4810,7 +4810,7 @@ function xkSec() { // Rynek › Kontrakty: Twoje kontrakty z firmami
 }
 function xkTerms(x, o, D) { // tabelka warunków
   const g = x.g, d = XDL[x.dir][o.dl];
-  return `<div class="xkT">${[['Cena', `<b>${mL(o.p, x.lid)}</b>/${G[g].u}`], ['Partia', uq(o.q, g)], ['Partie', o.n > 1 ? `${o.n} co ${xDn(o.ev)}` : '1'], ['Pierwsza', `za ${xDn(o.d0)}`], ['Dostawa', `${d[0]} ${d[1]}`], ['Transport', o.m && o.m !== 'auto' && IMM[o.m] ? `${IMM[o.m].ic} ${IMM[o.m].n}` : '⚡ najtaniej'],
+  return `<div class="xkT">${[['Cena', `<b>${mL(o.p, x.lid)}</b>/${G[g].u}`], ['Partia', uq(o.q, g)], ['Partie', o.n > 1 ? `${o.n} co ${xDn(o.ev)}` : '1'], ['Pierwsza', `za ${xDn(o.d0)}`], ['Dostawa', `${d[0]} ${d[1]}`], [x.dir === 'sell' && o.dl === 'exw' ? 'Transport kupca' : x.dir === 'buy' && o.dl !== 'exw' ? 'Transport sprzedawcy' : 'Transport', o.m && o.m !== 'auto' && IMM[o.m] ? `${IMM[o.m].ic} ${IMM[o.m].n}` : '⚡ najtaniej'],
     ['Razem', `${uq(o.q * o.n, g)} · ${mL(o.p * o.q * o.n, x.lid)}`]].map(([a, b]) => `<span><i>${a}</i>${b}</span>`).join('')}</div>`;
 }
 function xbRow(x, b) {
@@ -4832,15 +4832,34 @@ function xkPageHtml() {
     if (x.st === 'open') h += `<div class="btns" style="margin-top:10px"><button class="btn" data-a="xkDel" data-id="${x.id}">${ui.xkArm === x.id ? 'Na pewno wycofać?' : 'Wycofaj ofertę'}</button></div>`;
   } else {
     const b = x.bids.find(y => y.id === D.bid);
-    h += `<div class="vSecH">Umowa z: ${flag(D.cc)} ${esc(D.fn)} <em class="grow">${esc(LOC[D.flid] ? LOC[D.flid].n : '')}</em></div>${xkTerms(x, D)}`;
-    h += `<div class="vSecH">Partie</div><div class="xkBs">${Array.from({ length: D.n }, (_, i) => { const bt = D.b[i] || { st: 'wait' }, Ti = D.t0 + (D.d0 + i * D.ev) * DAY;
-      const t = bt.st === 'wait' ? `za ${durTxt(Ti - S.clock)}` : bt.st === 'go' ? (x.dir === 'sell' ? `w drodze — ${uq(bt.q, g)}, zapłata za ${durTxt(Ti - S.clock)}` : `w drodze — ${uq(bt.q, g)}, dotrze za ${durTxt(Ti - S.clock)}`) : bt.st === 'ok' ? (x.dir === 'sell' ? `✅ ${uq(bt.q, g)} · ${mL(bt.rev || 0, x.lid)}` : `✅ ${uq(bt.q, g)} dostarczone`) : bt.st === 'part' ? `⚠️ tylko ${uq(bt.q, g)} · kara` : bt.st === 'cut' ? '✂️ anulowana' : '❌ przepadła';
+    const C = xkCost(x, D.flid, D), hS = C.ok && D.dl !== 'exw' ? C.h : 0, cov = x.dir === 'sell' ? xkCover(x) : {};
+    h += `<div class="vSecH">Umowa z: ${flag(D.cc)} ${esc(D.fn)} <em class="grow">${esc(LOC[D.flid] ? LOC[D.flid].n : '')}</em></div>`;
+    if (x.st === 'on') h += xkTodo(x, C);
+    h += xkTerms(x, D);
+    h += `<div class="vSecH">Partie</div><div class="xkBs">${Array.from({ length: D.n }, (_, i) => { const bt = D.b[i] || { st: 'wait' }, Ti = D.t0 + (D.d0 + i * D.ev) * DAY, Td = Ti - hS * HOUR, cv = cov[i];
+      const t = bt.st === 'wait' ? (x.dir === 'sell' ? `${D.dl === 'exw' ? 'odbiór z magazynu' : 'wysyłka'} za ${durTxt(Td - S.clock)}${cv ? cv.ok ? ' · <span class="pos">✓ towar jest</span>' : ` · <span class="neg">brakuje ${uq(cv.miss, g)}</span>` : ''}` : `${D.dl === 'exw' ? 'gotowa u sprzedawcy' : 'sprzedawca wysyła'} za ${durTxt(Td - S.clock)}`) : bt.st === 'go' ? (x.dir === 'sell' ? `w drodze — ${uq(bt.q, g)}, zapłata za ${durTxt(Ti - S.clock)}` : `w drodze — ${uq(bt.q, g)}, dotrze za ${durTxt(Ti - S.clock)}`) : bt.st === 'ok' ? (x.dir === 'sell' ? `✅ ${uq(bt.q, g)} · ${mL(bt.rev || 0, x.lid)}` : `✅ ${uq(bt.q, g)} dostarczone`) : bt.st === 'part' ? `⚠️ tylko ${uq(bt.q, g)} · kara` : bt.st === 'cut' ? '✂️ anulowana' : '❌ przepadła';
       return `<div class="xkB ${bt.st}"><b>${i + 1}</b><span>${t}</span></div>`; }).join('')}</div>`;
-    if (x.dir === 'sell' && x.st === 'on') { const L = S.L[x.lid], av = L ? xkSrc(L, x).reduce((a, z) => a + (z.inv[g] || 0), 0) : 0; h += `<div class="mut small" style="margin:6px 2px">W ${esc(LOC[x.lid].n)} masz teraz ${uq(av, g)} ${G[g].n.toLowerCase()} — na każdą partię potrzeba ${uq(D.q, g)}. Brak = kara 25% wartości braku.</div>`; }
-    if (x.dir === 'buy' && x.st === 'on' && D.dl !== 'dap') h += `<div class="mut small" style="margin:6px 2px">${D.dl === 'exw' ? 'Towar czeka u sprzedawcy' : 'Towar czeka w terminalu'} — odbierz ciężarówkami: Transport → Przywóz. 2 doby za darmo, potem składowe.</div>`;
     h += `<div class="btns" style="margin-top:10px">${b ? `<button class="btn" data-a="xcOpen" data-id="${x.id}" data-b="${b.id}">💬 Rozmowa</button>` : ''}${x.st === 'on' ? `<button class="btn" data-a="xkDrop" data-id="${x.id}">${ui.xkArm === x.id ? `Zerwać? Kara ${mL(xkPen(x), x.lid)}` : 'Zerwij umowę'}</button>` : ''}</div>`;
   }
   return h + '</div>';
+}
+function xkCover(x) { // czy obecny zapas w mieście wystarczy na kolejne partie — liczone razem ze wszystkimi kontraktami sprzedaży tego towaru z tej miejscowości
+  const g = x.g, L = S.L[x.lid]; if (!L) return {}; let av = xkSrc(L, x).reduce((a, z) => a + (z.inv[g] || 0), 0); const ev = [];
+  for (const y of S.xk || []) { if (y.dir !== 'sell' || y.st !== 'on' || y.g !== g || y.lid !== x.lid || !y.deal) continue; const D = y.deal, C = xkCost(y, D.flid, D), hS = C.ok && D.dl !== 'exw' ? C.h : 0;
+    for (let i = 0; i < D.n; i++) { const bt = D.b[i]; if (bt && bt.st !== 'wait') continue; ev.push({ y, i, t: D.t0 + (D.d0 + i * D.ev) * DAY - hS * HOUR, q: D.q }); } }
+  ev.sort((a, b) => a.t - b.t); const r = {};
+  for (const e of ev) { const ok = av >= e.q - 1e-6, miss = Math.max(0, e.q - av); av = Math.max(0, av - e.q); if (e.y === x) r[e.i] = { ok, miss }; }
+  return r;
+}
+function xkTodo(x, C) { // co gracz ma zrobić — jasno, na górze umowy
+  const D = x.deal, g = x.g, st = stById(S.L[x.lid], x.sid), sn = `${esc(st ? st.n : 'magazyn')} (${esc(LOC[x.lid].n)})`, city = LOC[D.flid] ? esc(LOC[D.flid].n) : '';
+  if (x.dir === 'buy') return `<div class="xkDo">${D.dl === 'dap' ? `🚚 Nic nie robisz — sprzedawca dowiezie towar do: <b>${sn}</b>. Pilnuj tylko pieniędzy na koncie w dniu wysyłki (${mL(D.p * D.q, x.lid)} za partię).`
+    : `🚛 Towar ${D.dl === 'exw' ? `czeka u sprzedawcy w <b>${city}</b>` : `przyjdzie do terminalu <b>${esc(C.T ? C.T.n : '')}</b>`} — odbierz go swoimi ciężarówkami: Transport → Przywóz (2 doby za darmo, potem składowe). Płacisz ${mL(D.p * D.q, x.lid)} za partię przy wysyłce.`}</div>`;
+  const L = S.L[x.lid], av = L ? xkSrc(L, x).reduce((a, z) => a + (z.inv[g] || 0), 0) : 0, cv = xkCover(x), nx = Object.keys(cv).map(Number).sort((a, b) => a - b)[0], c0 = nx != null ? cv[nx] : null;
+  const how = D.dl === 'exw' ? `📦 <b>Nic nie wysyłasz</b> — kupiec sam przyjedzie po towar do: <b>${sn}</b>.`
+    : D.dl === 'term' ? `📦 <b>Nic nie wieziesz sam</b> — w dniu wysyłki przewoźnik zabierze towar z: <b>${sn}</b> i zawiezie do terminalu ${esc(C.T ? C.T.n : '')} (płacisz ok. ${mL(C.me || 0, x.lid)} za partię), dalej transport kupca.`
+    : `📦 <b>Nic nie wieziesz sam</b> — przewoźnik zabierze towar z: <b>${sn}</b> ${durTxt((C.h || 0) * HOUR)} przed terminem i dowiezie do kupca w ${city} (płacisz ok. ${mL(C.me || 0, x.lid)} za partię z cłem).`;
+  return `<div class="xkDo ${c0 && !c0.ok ? 'bad' : ''}">${how}<div style="margin-top:6px">Twoja rola: w chwili ${D.dl === 'exw' ? 'odbioru' : 'wysyłki'} musi być <b>${uq(D.q, g)}</b> w ${esc(LOC[x.lid].n)} — gra bierze najpierw z tego magazynu, potem z innych magazynów, placu i zakładów, które to produkują. Teraz jest <b>${uq(av, g)}</b>${c0 ? c0.ok ? ' — <span class="pos">na najbliższą partię wystarczy</span>' : ` — <span class="neg">na najbliższą partię brakuje ${uq(c0.miss, g)}</span>` : ''}. Brak = kara 25% wartości braku.</div></div>`;
 }
 const xkPen = x => { const D = x.deal; if (!D) return 0; const left = D.n - D.b.filter(z => z.st !== 'wait').length; return left * D.q * D.p * .1; };
 function xkPage(id) { ui.xp = id; ui.xc = null; const m = $('modal'); m.hidden = false; ui.xH = xkPageHtml(); m.innerHTML = ui.xH; if (!ui.xH) m.hidden = true; }
