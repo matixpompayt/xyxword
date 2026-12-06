@@ -2362,6 +2362,7 @@ function vKontraktySite() {
   const cat = ui.ktC || 'all', it = ktList(), me = USER && USER.uid;
   let h = `<div class="bzTop"><div class="bzLogo">kontrakty<span>.xyx</span></div>${me && DB ? '<button class="bzAdd" data-a="ktNew">+ Dodaj kontrakt</button>' : ''}</div>`;
   if (!me || !DB) h += `<div class="bzNote">Kontrakty graczy działają po zalogowaniu.</div>`;
+  { const a = (S.xk || []).filter(x => x.st === 'open' || x.st === 'on').length, un = xkUn(); h += `<button class="bzNote ai xkLink" data-a="xkList">🤝 Kontrakty z firmami — sprzedaż, eksport, zakup z negocjacjami${a ? ` · ${a} aktywnych` : ''}${un ? ` · <b>${un} nowych wiadomości</b>` : ''} ›</button>`; }
   h += `<label class="bzSearch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3a7 7 0 0 1 5.6 11.2l5.1 5.1-1.4 1.4-5.1-5.1A7 7 0 1 1 10 3Zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z"/></svg><input data-kq placeholder="Szukaj: towar, miasto, firma" value="${esc(ui.ktQ || '')}" enterkeyhint="search"></label>
     <div class="bzCats">${KTCAT.map(([id, n, i]) => `<button class="${id === cat ? 'on' : ''}" data-a="ktC" data-v="${id}"><i>${i}</i><span>${n}</span></button>`).join('')}</div>
     <div class="bzBar"><b id="ktCnt">${ktCntTxt(it.length)}</b>${['on', 'post'].includes(cat) ? '' : `<select data-in="ktS" aria-label="Sortuj">${[['prem', 'Najlepsza cena'], ['val', 'Największa wartość'], ['near', 'Najbliżej'], ['exp', 'Wygasa wkrótce']].map(([k, n]) => `<option value="${k}" ${k === (ui.ktS || 'prem') ? 'selected' : ''}>${n}</option>`).join('')}</select>`}</div>
@@ -3327,6 +3328,8 @@ document.addEventListener('input', e => {
   if (t.dataset.kq !== undefined) { ui.ktQ = t.value; { const ub = document.querySelector('[data-url]'); if (ub && document.activeElement !== ub) ub.value = brUrl(); } const r = $('ktRes'), n = $('ktCnt'); if (r) { const it = ktList(); r.innerHTML = it.slice(0, 40).map(ktRow).join('') || '<div class="bzEmpty"><b>Nic nie pasuje</b></div>'; if (n) n.textContent = ktCntTxt(it.length); } }
   if (t.dataset.bq !== undefined) { ui.bzQ = t.value; { const ub = document.querySelector('[data-url]'); if (ub && document.activeElement !== ub) ub.value = brUrl(); } const r = $('bzRes'), n = $('bzCnt'); if (r) { const it = bzList(); r.innerHTML = bzGrid(it); if (n) n.textContent = bzCntTxt(it.length); } }
   if (t.dataset.bzn && ui.bzN) ui.bzN[t.dataset.bzn] = t.value;
+  if (t.dataset.in === 'xkN' && ui.xkN && (t.dataset.k === 'q' || t.dataset.k === 'pv')) { ui.xkN[t.dataset.k] = t.value; const e = $('xkSum'), b = document.querySelector('[data-a=xkPost]'); if (e) e.innerHTML = xkNSum(); if (b) { const o = xkNO(ui.xkN); b.disabled = !(o.p > 0 && o.q >= qMin(ui.xkN.g)); } }
+  if (t.dataset.in === 'xf' && ui.xf && (t.dataset.k === 'p' || t.dataset.k === 'q')) { ui.xf[t.dataset.k === 'p' ? 'pv' : 'q'] = t.value; const [x, b] = xcCur(), e = $('xfEst'); if (e && b) e.innerHTML = xfEst(x, b, xfO(x)); }
   if (t.dataset.in === 'imQ' && ui.im) { ui.im.q = qI(ui.im.g, Math.max(0, +t.value || 0)); const e = $('imSum'); if (e) e.innerHTML = imSum(); }
   if (t.dataset.in === 'dpIqX' && ui.dp) { ui.dp.iqX = Math.max(0, +t.value || 0); const P = dpPlan(), h = $('iqHint'), st = P && stById(S.L[P.drop.lid], P.drop.id); if (P && h && st) h.innerHTML = iqHint(ui.dp, P, st.cap / G[P.g].w, st.inv[P.g] || 0); }
   if (t.dataset.in === 'dpQ' && ui.dp && G[ui.dp.g]) { const q = fl(+t.value), o = $('dpQv'); t.style.setProperty('--p', (+t.max ? q / +t.max * 100 : 0) + '%'); if (o) o.textContent = uq(q, ui.dp.g); }
@@ -4504,7 +4507,7 @@ function pqRes() { return findLocs(ui.pq, () => true).map(l => `<button class="c
 const ctFor = (fid, g) => (S.ct || []).find(c => c.fid === fid && c.g === g && c.st === 'on');
 function kontrakty() {
   const on = (S.ct || []).filter(c => c.st === 'on');
-  let h = `<h2>Kontrakty (${on.length}/${CT_MAX})</h2><div class="card">`;
+  let h = xkSec() + `<h2>Kontrakty z ofert firm (${on.length}/${CT_MAX})</h2><div class="card">`;
   for (const c of on) { const di = Math.min(cDay(S, c), c.days - 1), d = c.done[di] || 0;
     h += `<div class="ctr"><div class="grow"><b>${esc(c.fn)}</b> <span class="mut small">· ${esc(LOC[c.lid].n)}</span>
       <div class="small">${uq(c.per, c.g)} ${G[c.g].n} / dzień · ${mL(c.price, c.lid)}/${G[c.g].u} · dzień ${di + 1}/${c.days}</div>
@@ -4518,6 +4521,397 @@ function kontrakty() {
       <button class="btn s p" data-a="ctAcc" data-id="${esc(o.id)}" ${on.length >= CT_MAX ? 'disabled' : ''}>Przyjmij</button></div>`).join('') + `<button class="btn s p" style="margin-top:10px;width:100%" data-a="ktSite">📄 Wszystkie kontrakty — kontrakty.xyx</button>`;
   return h + `</div>`;
 }
+// ===== KONTRAKTY Z FIRMAMI (AI): sprzedaż — też eksport na inne kontynenty — i kupno; cenę, ilość, terminy i dostawę ustalacie na czacie =====
+// S.xk: { id, dir: 'sell'|'buy', g, lid, sid, o: {p,q,n,ev,d0,dl,m}, sc, st: open|on|done|end, t, cand, ci, nx, bids: [...], deal }
+FIN.eksp = 'Eksport: transport, cło';
+const XDL = {
+  sell: { exw: ['🏠', 'Odbiór z magazynu', 'kupiec przyjeżdża po towar i sam płaci transport — najniższa cena'], term: ['⚓', 'Do terminalu', 'wysyłasz do portu/terminalu w swoim kraju, dalej płaci kupiec'], dap: ['🚚', 'Do kupca', 'płacisz cały transport i cło aż do kupca — najwyższa cena'] },
+  buy: { exw: ['🏠', 'Odbiór u sprzedawcy', 'Twoje ciężarówki jadą po towar (ten sam ląd) — najniższa cena'], term: ['⚓', 'Do terminalu', 'sprzedawca dowozi do terminalu w Twoim kraju, odbierasz ciężarówkami'], dap: ['🚚', 'Do magazynu', 'sprzedawca dowozi pod Twój magazyn — najwyższa cena'] } };
+const XM = [['auto', '⚡ Najtaniej'], ['sea', '🚢 Statek'], ['rail', '🚆 Pociąg'], ['road', '🚛 TIR'], ['air', '✈️ Samolot']];
+const xr = (a, b) => a + Math.random() * (b - a);
+const xPick = a => a[Math.floor(Math.random() * a.length)];
+const xDn = n => `${n} ${pl(n, 'dzień', 'dni', 'dni')}`;
+function xkRound(usd, lid) { const c = curOf(lid), v = usd * rate(c), st = v >= 5000 ? 10 : v >= 200 ? 1 : v >= 20 ? .1 : .01; return Math.max(st, Math.round(v / st) * st) / rate(c); }
+const xkMags = () => { const r = []; for (const lid in S.L) for (const st of stores(S.L[lid])) if (st.k === 'm') r.push({ lid, sid: st.id, st }); return r; };
+const XNP = {}, XNA = {}; // najbliższy port / lotnisko cargo (pamięć)
+const xkPort = A => A.port ? A : XNP[A.id] !== undefined ? XNP[A.id] : (XNP[A.id] = imNear(imPorts(), A, A.ld) || imNear(imPorts(), A));
+const xkAir = A => (A.pop || 0) >= 250000 ? A : XNA[A.id] !== undefined ? XNA[A.id] : (XNA[A.id] = imNear(imAirs(), A, A.ld) || imNear(imAirs(), A));
+function xkLeg(a, z, m, q, g) { // fracht przewoźnika z miasta a do z: koszt, czas (h), cło
+  const A = LOC[a], Z = LOC[z]; if (!A || !Z || !(q > 0) || !G[g]) return { ok: 0, why: '—' };
+  if (a === z) return { ok: 1, m: m === 'auto' ? 'road' : m, fr: 0, h: 0, km: 0, duty: 0, cus: 0, tot: 0, via: A.n };
+  const tn = q * G[g].w, same = landG(A.ld) === landG(Z.ld), d = gcL(A, Z); let km = 0, h = 0, perT = 0, mn = 0, via = '';
+  if (m === 'road') { if (!same) return { ok: 0, why: 'inny kontynent — TIR nie dojedzie' }; km = d * 1.25; if (km > 6000) return { ok: 0, why: 'ponad 6000 km — za daleko na TIR' }; h = km / 70 + 6; perT = 20 + .06 * km; mn = 300; via = `${A.n} → ${Z.n}`; }
+  else if (m === 'rail') { if (!same) return { ok: 0, why: 'pociąg tylko na tym samym lądzie' }; if (d < 800) return { ok: 0, why: 'za blisko na pociąg' }; km = d * 1.25; h = (km / 650 + 3) * 24 / IMK; perT = 60 + .028 * km; mn = 800; via = `${A.n} → ${Z.n}`; }
+  else if (m === 'sea') { const pa = xkPort(A), pz = xkPort(Z);
+    if (!pa || !pz || gcL(A, pa) > 2500 || gcL(Z, pz) > 2500) return { ok: 0, why: 'brak portu w pobliżu' }; if (pa.id === pz.id) return { ok: 0, why: 'ten sam port — statek bez sensu' };
+    const pre = (gcL(A, pa) + gcL(pz, Z)) * 1.25; km = gcL(pa, pz) * 1.7; h = (km / 550 + 5 + pre / 600) * 24 / IMK; perT = 30 + .006 * km + .06 * pre; mn = 500; via = `${pa.n} → ${pz.n}`; km += pre; }
+  else if (m === 'air') { const pa = xkAir(A), pz = xkAir(Z);
+    if (!pa || !pz || pa.id === pz.id) return { ok: 0, why: 'za blisko na samolot' }; const pre = (gcL(A, pa) + gcL(pz, Z)) * 1.25; km = gcL(pa, pz); h = (km / 800 + 36 + pre / 70) / IMK; perT = 500 + .4 * km + .06 * pre; mn = 250; via = `${pa.n} → ${pz.n}`; km += pre; }
+  else return { ok: 0, why: '—' };
+  const fr = Math.max(mn, perT * tn), duty = dutyOf(a, z, g, q), cus = A.cc !== Z.cc && !(EU.has(A.cc) && EU.has(Z.cc)) ? 120 : 0;
+  return { ok: 1, m, fr, h, km, duty, cus, tot: fr + duty + cus, via };
+}
+function xkBest(a, z, m, q, g) { // m = 'auto' → najtańszy możliwy
+  if (m && m !== 'auto') return xkLeg(a, z, m, q, g);
+  let b = null, why = 'nie da się tam dowieźć'; for (const k of ['road', 'rail', 'sea', 'air']) { const r = xkLeg(a, z, k, q, g); if (r.ok && (!b || r.tot < b.tot)) b = r; else if (!r.ok && k === 'sea') why = r.why; }
+  return b || { ok: 0, why };
+}
+function xkTerm(lid, m) { const l = LOC[lid]; if (!l) return null; return imTerms(m === 'air' ? 'air' : m === 'sea' ? 'sea' : 'rail', l.cc).sort((a, b) => gcL(l, a) - gcL(l, b))[0] || null; }
+function xkCost(x, fl, o) { // kto ile płaci za transport jednej partii; h — ile trwa wysyłka strony, która wysyła
+  const g = x.g, q = o.q, me = x.lid; if (!LOC[fl] || !(q > 0)) return { ok: 0, why: '—' };
+  if (x.dir === 'sell') {
+    if (o.dl === 'exw') { const R = xkBest(me, fl, o.m, q, g); return R.ok ? { ok: 1, me: 0, fi: R.tot, h: 0, R } : { ok: 0, why: R.why }; }
+    if (o.dl === 'term') { const mm = o.m === 'auto' ? (xkBest(me, fl, 'auto', q, g).m || 'sea') : o.m, T = o.T ? LOC[o.T] : xkTerm(me, mm); if (!T) return { ok: 0, why: 'brak terminalu w Twoim kraju' };
+      const R = xkBest(T.id, fl, o.m === 'auto' ? mm : o.m, q, g); if (!R.ok) return { ok: 0, why: R.why }; const Lc = xkLeg(me, T.id, 'road', q, g);
+      return { ok: 1, me: Lc.ok ? Lc.fr : 0, fi: R.tot, h: Lc.ok ? Lc.h : 0, R, T, Lc }; }
+    const R = xkBest(me, fl, o.m, q, g); return R.ok ? { ok: 1, me: R.tot, fi: 0, h: R.h, R } : { ok: 0, why: R.why };
+  }
+  if (o.dl === 'exw') { if (LOC[me].ld !== LOC[fl].ld) return { ok: 0, why: 'odbiór własnymi ciężarówkami tylko na tym samym lądzie' }; const R = xkLeg(fl, me, 'road', q, g); return { ok: 1, me: R.ok ? R.fr : 0, fi: 0, h: 0, R: R.ok ? R : null, own: 1 }; }
+  if (o.dl === 'term') { const mm = o.m === 'auto' ? (xkBest(fl, me, 'auto', q, g).m || 'sea') : o.m, T = o.T ? LOC[o.T] : xkTerm(me, mm); if (!T) return { ok: 0, why: 'brak terminalu w Twoim kraju' };
+    const R = xkBest(fl, T.id, o.m === 'auto' ? mm : o.m, q, g); if (!R.ok) return { ok: 0, why: R.why }; const Lc = xkLeg(T.id, me, 'road', q, g);
+    return { ok: 1, me: Lc.ok ? Lc.fr : 0, fi: R.tot, h: R.h, R, T, own: 1 }; }
+  const R = xkBest(fl, me, o.m, q, g); return R.ok ? { ok: 1, me: 0, fi: R.tot, h: R.h, R } : { ok: 0, why: R.why };
+}
+const xkDmin = (x, o, C) => o.dl === 'exw' && x.dir === 'sell' ? 1 : Math.max(1, Math.ceil((C.h + (x.dir === 'sell' ? 3 : 12)) / 24));
+function xkVal(x, b, o) { // granica firmy za jednostkę: sprzedaż — najwyższa cena, jaką zapłaci; kupno — najniższa, za jaką sprzeda
+  const C = xkCost(x, b.flid, o); if (!C.ok) return { ok: 0, why: C.why };
+  const dm = xkDmin(x, o, C); if (o.d0 < dm) return { ok: 0, dMin: dm, C, why: `pierwsza partia najwcześniej za ${xDn(dm)}` };
+  const r = o.q / b.qP; let f = 1;
+  if (x.dir === 'sell') { if (r > 1.5) f -= Math.min(.15, (r - 1.5) * .06); if (r < .4) f -= .03; f += Math.min(.05, Math.max(0, o.n - 3) * .01); if (b.ty === 'pi') f += o.d0 <= b.dP ? .04 : -.05;
+    return { ok: 1, C, L: b.lim * f - C.fi / o.q }; }
+  if (r > 1.5) f += Math.min(.12, (r - 1.5) * .05); if (r < .4) f += .04; f -= Math.min(.05, Math.max(0, o.n - 3) * .01);
+  return { ok: 1, C, L: b.lim * f + C.fi / o.q };
+}
+const xkOff = (x, b, L) => x.dir === 'sell' ? L * (b.of + (1 - b.of) * b.k) : L * (b.of - (b.of - 1) * b.k); // ich propozycja przy obecnym ustępstwie b.k (0…1)
+function xkCands(x) { // firmy na świecie, które kupią (sprzedaż) albo sprzedadzą (kupno) ten towar — od najlepszych dla Ciebie
+  const o = x.o, key = [x.dir, x.g, x.lid, o.dl, o.m, o.q, x.sc, Math.floor(S.clock / HOUR)].join('|'); ui.xkCC = ui.xkCC || {}; if (ui.xkCC[key]) return ui.xkCC[key];
+  const g = x.g, me = LOC[x.lid], lg = landG(me.ld), out = [];
+  for (const l of imSrcC()) {
+    if (l.id === x.lid) continue; const ab = landG(l.ld) !== lg; if ((x.sc === 'abroad' && !ab) || (x.sc === 'land' && ab)) continue; if (imBan(l.cc, me.cc) || imBan(me.cc, l.cc)) continue;
+    let best = null, bp = x.dir === 'sell' ? -Infinity : Infinity;
+    for (const f of firmsOf(l.id)) { if (f.k === 'terminal' || !f.gs.includes(g) || (x.dir === 'buy' && f.k === 'hurtw')) continue; const p = fPrice(S, f, g); if (x.dir === 'sell' ? p > bp : p < bp) { bp = p; best = f; } }
+    if (!best) continue;
+    const C = xkCost(x, l.id, o); if (!C.ok) continue;
+    const v = x.dir === 'sell' ? bp * 1.12 - C.fi / o.q : bp * 1.15 * .9 + C.fi / o.q, n = x.dir === 'sell' ? v - C.me / o.q : v + C.me / o.q;
+    if (x.dir === 'sell' && n <= 0) continue;
+    out.push({ fid: best.id, flid: l.id, p: bp, v, n, ab });
+  }
+  out.sort((a, b) => x.dir === 'sell' ? b.n - a.n : a.n - b.n);
+  return ui.xkCC[key] = out.slice(0, 16);
+}
+function xkSay(b, w, t, o, k) { t = String(t).replace(/\.\.(?!\.)/g, '.').replace(/\s+/g, ' ').trim(); b.msgs.push({ w, t: S.clock, x: t, o: o ? { ...o } : null, k: k || '' }); if (b.msgs.length > 40) b.msgs.splice(0, b.msgs.length - 40); if (w === 'ai') b.u = (b.u || 0) + 1; }
+function xkTT(x, o) { // warunki w jednej linijce
+  const g = x.g, d = XDL[x.dir][o.dl];
+  return `<b>${mL(o.p, x.lid)}/${G[g].u}</b> · ${uq(o.q, g)}${o.n > 1 ? ` × ${o.n} ${pl(o.n, 'partia', 'partie', 'partii')} co ${xDn(o.ev)}` : ' — jedna partia'} · pierwsza za ${xDn(o.d0)} · ${d[0]} ${d[1].toLowerCase()}${o.m && o.m !== 'auto' && !(o.dl === 'exw' && x.dir === 'buy') ? ` · ${IMM[o.m].ic}` : ''}`;
+}
+function xkArrive(s, x) { // nowa firma odpowiada na ofertę (najpierw „pisze…”)
+  const c = x.cand[x.ci++]; x.nx = s.clock + xr(30, 120) * 1000; if (!c) return; const f = firmById(c.flid, c.fid); if (!f || x.bids.some(b => b.fid === c.fid)) return;
+  const ty = xPick(['tw', 'el', 'el', 'pi']), g = x.g, sell = x.dir === 'sell', same = !c.ab;
+  const qP = Math.max(qMin(g), qI(g, x.o.q * xPick([.5, .7, 1, 1, 1, 1.3, 2]))), C0 = xkCost(x, c.flid, x.o), dm = C0.ok ? xkDmin(x, x.o, C0) : 1;
+  x.bids.push({ id: 'b' + (x.bids.length + 1), fid: c.fid, flid: c.flid, fn: f.n, cc: LOC[c.flid].cc, ty, qP, qMax: Math.max(qMin(g), qI(g, qP * 2.5)), dP: Math.max(dm, x.o.d0 - 1),
+    lim: sell ? c.p * xr(1.04, 1.22) * (ty === 'pi' ? 1.05 : 1) : c.p * 1.15 * xr(.82, .96), of: sell ? (ty === 'tw' ? xr(.76, .83) : xr(.86, .92)) : (ty === 'tw' ? xr(1.2, 1.28) : xr(1.08, 1.14)),
+    soft: ty === 'tw' ? xr(.22, .32) : xr(.42, .58), pat: (ty === 'tw' ? 3 : ty === 'pi' ? 4 : 5) + (Math.random() < .4 ? 1 : 0), k: 0, r: 0, fin: 0,
+    pdl: sell ? (same ? xPick(['exw', 'exw', 'dap', 'term']) : xPick(['dap', 'dap', 'term', 'exw'])) : (same ? xPick(['dap', 'exw', 'term']) : xPick(['dap', 'term', 'term'])),
+    st: 'talk', msgs: [], o: null, my: { ...x.o }, due: s.clock + xr(6, 15) * 1000, pend: 'open', u: 0 });
+}
+function xkFix(s, x, b, o0) { // dopasuj niewykonalne warunki: termin, sposób dostawy, wielkość partii → { o, V, notes }
+  let o = { ...o0 }, V = xkVal(x, b, o); const notes = [], sell = x.dir === 'sell';
+  if (!V.ok && V.dMin) { const R = V.C && V.C.R; notes.push(`${R && R.h > 1 ? `${IMM[R.m].ic} ${esc(R.via)} to ok. ${durTxt(R.h * HOUR)} drogi, więc ` : ''}pierwsza partia ${sell ? 'może dotrzeć' : 'będzie gotowa'} najwcześniej za ${xDn(V.dMin)}.`); o.d0 = V.dMin; V = xkVal(x, b, o); }
+  if (!V.ok) { const was = o.dl; for (const dl of [b.pdl, 'dap', 'term', 'exw']) { if (dl === was) continue; const o2 = { ...o, dl }; let V2 = xkVal(x, b, o2); if (!V2.ok && V2.dMin) { o2.d0 = V2.dMin; V2 = xkVal(x, b, o2); }
+      if (V2.ok) { notes.push(`„${XDL[x.dir][was][1]}” nie wchodzi w grę (${esc(V.why)}) — proponujemy: ${XDL[x.dir][dl][1].toLowerCase()}.`); o = o2; V = V2; break; } } }
+  if (V.ok && o.q > b.qMax + 1e-9) { notes.push(`${uq(o.q, x.g)} w jednej partii to dla nas za dużo — najwyżej ${uq(b.qMax, x.g)}.`); o.q = b.qMax; V = xkVal(x, b, o); }
+  return { o, V, notes };
+}
+const xkSame = (a, b) => a.q === b.q && a.n === b.n && a.ev === b.ev && a.d0 === b.d0 && a.dl === b.dl && (a.m || 'auto') === (b.m || 'auto');
+function xkPdlTxt(x, b, o, C) {
+  const T = C && C.T ? C.T.n : 'porcie'; if (x.dir === 'sell') return o.dl === 'dap' ? 'Wolimy dostawę pod nasze drzwi — dopłacimy za to.' : o.dl === 'exw' ? 'Mamy własnego spedytora — odbierzemy towar z Waszego magazynu, stąd niższa cena.' : `Najwygodniej będzie nam odebrać towar w terminalu ${esc(T)}.`;
+  return o.dl === 'dap' ? 'Dowieziemy pod Wasz magazyn — transport jest w cenie.' : o.dl === 'exw' ? 'Jeśli odbierzecie sami, damy lepszą cenę.' : `Najprościej dla nas: dostawa do terminalu ${esc(T)}, dalej odbieracie sami — taniej.`;
+}
+function xkWhyP(x, o, C) { // dlaczego taka cena — transport po czyjej stronie
+  const u = G[x.g].u; if (!C || !C.ok) return '';
+  if (x.dir === 'sell' && C.fi > 0) return ` Transport ${C.R ? `${IMM[C.R.m].ic} ${esc(C.R.via)}` : ''} kosztuje nas ok. ${mL(C.fi / o.q, x.lid)}/${u}.`;
+  if (x.dir === 'buy' && C.fi > 0) return ` W cenie jest fracht ${C.R ? `${IMM[C.R.m].ic} ${esc(C.R.via)}` : ''} (ok. ${mL(C.fi / o.q, x.lid)}/${u}).`;
+  return '';
+}
+function xkFirst(s, x, b) { // pierwsza wiadomość firmy
+  const sell = x.dir === 'sell', l = LOC[b.flid], P = x.o.p, gn = G[x.g].n.toLowerCase();
+  let { o, V, notes } = xkFix(s, x, b, x.o);
+  if (V.ok && b.pdl !== o.dl && Math.random() < .45) { const o2 = { ...o, dl: b.pdl }; let V2 = xkVal(x, b, o2); if (!V2.ok && V2.dMin) { o2.d0 = V2.dMin; V2 = xkVal(x, b, o2); } if (V2.ok && (!sell || V2.L > 0)) { o = o2; V = V2; notes.push(xkPdlTxt(x, b, o, V.C)); } }
+  const hi = sell ? xPick([`Dzień dobry, tu ${esc(b.fn)} z ${esc(l.n)} (${flag(l.cc)} ${esc(cName(l.cc))}). Interesuje nas Wasz towar: ${gn}.`, `Witam, ${esc(b.fn)}, ${esc(l.n)}. Szukamy dostawcy — ${gn} od Was bardzo nam pasuje.`, `Dzień dobry! ${esc(b.fn)} (${esc(l.n)}, ${esc(cName(l.cc))}). Chętnie kupimy ${gn}.`])
+    : xPick([`Dzień dobry, tu ${esc(b.fn)} z ${esc(l.n)} (${flag(l.cc)} ${esc(cName(l.cc))}). Możemy Wam dostarczyć ${gn}.`, `Witam, ${esc(b.fn)}, ${esc(l.n)}. Mamy ${gn} na stanie i chętnie podpiszemy kontrakt.`, `Dzień dobry! ${esc(b.fn)} (${esc(l.n)}, ${esc(cName(l.cc))}) — sprzedamy ${gn}.`]);
+  if (!V.ok || (sell && V.L <= 0)) { xkSay(b, 'ai', `${hi} Niestety, ${sell && V.ok ? 'transport zjadłby całą wartość towaru' : `nie damy rady zorganizować dostawy (${esc(V.why)})`}. Może następnym razem!`, null, 'walk'); b.st = 'no'; return; }
+  const same = xkSame(o, x.o), inLim = sell ? P <= V.L : P >= V.L;
+  if (same && inLim && Math.random() < (sell ? (P <= V.L * .9 ? .65 : .3) : (P >= V.L * 1.1 ? .65 : .3))) { xkSay(b, 'ai', `${hi} Wasze warunki nam odpowiadają — bierzemy bez negocjacji!`, null, 'acc'); xkDeal(s, x, b, x.o); return; }
+  let p = xkOff(x, b, V.L); if (same) p = sell ? Math.min(p, P) : Math.max(p, P); p = xkRound(p, x.lid);
+  if (same && (sell ? p >= P - 1e-9 : p <= P + 1e-9)) { xkSay(b, 'ai', `${hi} Przyjmujemy Waszą ofertę.`, null, 'acc'); xkDeal(s, x, b, x.o); return; }
+  b.o = { ...o, p, T: V.C.T ? V.C.T.id : null }; b.r = 1;
+  xkSay(b, 'ai', `${hi} ${notes.join(' ')} ${sell ? 'Możemy zapłacić' : 'Nasza cena to'} ${mL(p, x.lid)}/${G[x.g].u}${same ? '' : ' przy tych warunkach'}.${xkWhyP(x, o, V.C)} ${xPick(['Co Wy na to?', 'Dogadamy się?', 'Czekamy na odpowiedź.', 'Jesteśmy otwarci na rozmowę.'])}`, b.o, 'off');
+}
+function xkAns(s, x, b) { // firma odpowiada na moją propozycję b.my
+  const sell = x.dir === 'sell', my = b.my, P = my.p; b.r++;
+  let { o, V, notes } = xkFix(s, x, b, my);
+  if (!V.ok || (sell && V.L <= 0)) { xkSay(b, 'ai', `Niestety, nie damy rady (${esc(V.ok ? 'transport zjada całą wartość' : V.why)}). Dziękujemy za rozmowę.`, null, 'walk'); b.st = 'no'; return; }
+  const L = V.L, same = xkSame(o, my), inLim = sell ? P <= L : P >= L, cur = xkOff(x, b, L), okNow = sell ? P <= cur : P >= cur, far = sell ? P > L * 1.35 : P < L / 1.35;
+  if (same && (okNow || (inLim && Math.random() < .15 + .12 * (b.r - 1)))) { xkSay(b, 'ai', xPick(['Zgoda — przyjmujemy Wasze warunki.', 'Dobrze, umowa stoi!', 'Przyjmujemy. Miło robić z Wami interesy.', 'Niech będzie — podpisujemy.']) + ` Pierwsza partia za ${xDn(my.d0)}.`, null, 'acc'); xkDeal(s, x, b, my); return; }
+  if (!inLim && b.fin && same) { if (Math.random() < .65) { xkSay(b, 'ai', xPick(['Niestety, przy takiej cenie nie dojdziemy do porozumienia. Dziękujemy i powodzenia!', 'Musimy zrezygnować — nasz rynek na to nie pozwala.', 'To dla nas za dużo. Kończymy rozmowę, powodzenia.']), null, 'walk'); b.st = 'no'; return; }
+    xkSay(b, 'ai', `Podtrzymujemy: ${mL(b.o.p, x.lid)}/${G[x.g].u} — to nasze ostatnie słowo.`, b.o, 'final'); return; }
+  if (!inLim) { b.pat -= far ? 2 : 1; if (b.pat <= 0) { b.k = 1; b.fin = 1; } else b.k = Math.min(.95, b.k + b.soft * (1 - b.k) + .05); }
+  else b.k = Math.min(1, b.k + b.soft * (1 - b.k) + .12);
+  let p = xkOff(x, b, L); if (b.fin) p = sell ? L * .995 : L * 1.005;
+  if (same) { p = sell ? Math.min(p, P) : Math.max(p, P); if (inLim && !b.fin) p = (p + P) / 2; }
+  p = xkRound(p, x.lid);
+  if (same && (sell ? p >= P - 1e-9 : p <= P + 1e-9)) { xkSay(b, 'ai', 'Zgoda — przyjmujemy Wasze warunki.', null, 'acc'); xkDeal(s, x, b, my); return; }
+  const up = sell ? 'podnieść' : 'zejść', pt = `${mL(p, x.lid)}/${G[x.g].u}`;
+  const tx = b.fin ? `To nasza ostatnia propozycja: ${pt}. ${sell ? 'Wyżej' : 'Niżej'} nie pójdziemy.` : xPick([`Możemy ${up} do ${pt}.`, `Spotkajmy się bliżej środka: ${pt}.`, `Zarząd zgodzi się na ${pt}.`, `Ok, ${pt} — to już blisko naszej granicy.`]);
+  b.o = { ...o, p, T: V.C.T ? V.C.T.id : null };
+  xkSay(b, 'ai', `${far ? (sell ? 'To grubo powyżej tego, co płacimy na rynku. ' : 'To dużo poniżej naszych kosztów. ') : ''}${notes.join(' ')} ${tx}${same ? '' : xkWhyP(x, o, V.C)}`.trim(), b.o, b.fin ? 'final' : 'off');
+}
+function xkDeal(s, x, b, o) { // umowa zawarta
+  const C = xkCost(x, b.flid, o), m = C.R ? C.R.m : o.m === 'auto' ? 'road' : o.m;
+  x.st = 'on'; b.st = 'deal'; b.due = null;
+  x.deal = { p: o.p, q: o.q, n: o.n, ev: o.ev, d0: o.d0, dl: o.dl, m, T: C.T ? C.T.id : null, fid: b.fid, flid: b.flid, fn: b.fn, cc: b.cc, bid: b.id, t0: s.clock, b: [] };
+  xkSay(b, 'sys', `✅ Umowa zawarta: ${xkTT(x, { ...o, m })}`, null, 'deal');
+  for (const y of x.bids) if (y !== b && y.st === 'talk') { y.st = 'gone'; y.due = null; xkSay(y, 'sys', 'Kontrakt zawarty z inną firmą — rozmowa zakończona.'); }
+  if (x.doc) { const k = KT.find(z => z.id === x.doc); if (!k || k.st === 'open') ktSettle(x.doc); x.doc = null; }
+  addNews(s, `🤝 Umowa: ${x.dir === 'sell' ? 'sprzedaż' : 'zakup'} ${G[x.g].n} — ${b.fn} (${LOC[b.flid].n}, ${cName(b.cc)}): ${uq(o.q, x.g)} × ${o.n}, ${mL(o.p, x.lid)}/${G[x.g].u}`);
+  if (S === s) toast(`🤝 Umowa z ${b.fn}`);
+}
+function xkSrc(L, x) { const g = x.g; return stores(L).filter(st => st.k === 'm' || st.k === 'y' || (st.k === 'b' && B[st.o.t] && B[st.o.t].out[g])).sort((a, b) => (b.id === x.sid) - (a.id === x.sid)); }
+function xkRun(s, x) { // partie kontraktu: wysyłka, dotarcie, zapłata, kary
+  const D = x.deal, g = x.g; if (!D || !G[g]) return false; let ch = false; D.b = D.b || [];
+  for (let i = 0; i < D.n; i++) {
+    const Ti = D.t0 + (D.d0 + i * D.ev) * DAY, bt = D.b[i] || (D.b[i] = { st: 'wait' });
+    if (bt.st === 'wait') {
+      const C = xkCost(x, D.flid, D), Td = Ti - (C.ok && D.dl !== 'exw' ? C.h : 0) * HOUR;
+      if (x.dir === 'sell') {
+        const L = s.L[x.lid], av = L ? xkSrc(L, x).reduce((a, st) => a + (st.inv[g] || 0), 0) : 0;
+        if (!bt.w && s.clock >= Td - 12 * HOUR && s.clock < Td && av < D.q - 1e-6) { bt.w = 1; addNews(s, `⚠️ Za ${durTxt(Td - s.clock)} wysyłka do ${D.fn}: potrzeba ${uq(D.q, g)} ${G[g].n}, w ${LOC[x.lid].n} jest ${uq(av, g)}`); if (S === s) toast(`⚠️ Brakuje towaru na eksport do ${D.fn}`); ch = true; }
+        if (s.clock < Td) continue;
+        let got = 0; if (L) for (const st of xkSrc(L, x)) { const need = D.q - got; if (need <= 1e-9) break; const tk = qI(g, Math.min(st.inv[g] || 0, need)); if (tk > 1e-9) got += takeSt(L, st.id, g, tk, `kontrakt → ${D.fn}`); }
+        got = Math.min(D.q, got); const pay = got > 0 && C.ok ? C.me * got / D.q : 0; if (pay > 0) { payC(s, curOf(x.lid), pay); fin(s, 'eksp', -pay); }
+        Object.assign(bt, { st: 'go', q: got, t1: Ti, c: pay });
+        addNews(s, got < D.q - 1e-6 ? `⚠️ Kontrakt ${D.fn}: wysłano tylko ${uq(got, g)} z ${uq(D.q, g)} ${G[g].n} — zabrakło towaru` : `📤 Partia ${i + 1}/${D.n} dla ${D.fn}: ${uq(got, g)} ${G[g].n}${D.dl === 'exw' ? ' — kupiec odebrał z magazynu' : ` — ${IMM[D.m] ? IMM[D.m].ic : '🚚'} dotrze za ${durTxt(Ti - s.clock)}`}`); ch = true;
+      } else {
+        if (s.clock < Td) continue;
+        const cost = D.p * D.q;
+        if (!canC(s, curOf(x.lid), cost)) { const pen = cost * .1; payC(s, curOf(x.lid), pen); fin(s, 'kary', -pen); Object.assign(bt, { st: 'miss', q: 0, t1: Ti });
+          addNews(s, `❌ Kontrakt ${D.fn}: za mało ${curOf(x.lid)} na partię ${i + 1} (${mL(cost, x.lid)}) — przepadła, kara ${mL(pen, x.lid)}`); ch = true; continue; }
+        payC(s, curOf(x.lid), cost); fin(s, 'zak', -cost); fq(s, 3, g, D.q); pxAdd(s, g, 'b', cost, D.q);
+        const f = firmById(D.flid, D.fid); if (f) { const fm = (s.fm = s.fm || {})[f.id] || (s.fm[f.id] = {}); fm[g] = (fm[g] || 0) - D.q; mkAdd(f, g, -D.q); }
+        const to = D.dl === 'exw' ? D.flid : D.dl === 'term' ? (D.T || (C.T && C.T.id) || x.lid) : x.lid;
+        (s.imp = s.imp || []).push({ id: 'im' + s.nid++, g, q: D.q, left: D.q, m: D.dl === 'exw' ? 'road' : D.m, from: D.flid, fn: `${D.fn}${D.dl === 'exw' ? ' — odbiór u sprzedawcy' : ' (kontrakt)'}`, to, mid: D.dl === 'dap' ? x.sid : null, dap: D.dl === 'dap' ? 1 : 0, xo: D.dl === 'exw' ? 1 : 0, t0: s.clock, t1: Math.max(s.clock, Ti), st: 'go', tot: cost, xk: x.id, cur: curOf(x.lid) });
+        Object.assign(bt, { st: 'go', q: D.q, t1: Ti, c: cost });
+        addNews(s, `📥 Partia ${i + 1}/${D.n} od ${D.fn}: zapłacono ${mL(cost, x.lid)} — ${D.dl === 'exw' ? `gotowa do odbioru w ${LOC[D.flid].n}` : D.dl === 'term' ? `dotrze do terminalu ${LOC[to] ? LOC[to].n : ''} za ${durTxt(Ti - s.clock)}` : `dotrze do magazynu za ${durTxt(Ti - s.clock)}`}`); ch = true;
+      }
+    } else if (bt.st === 'go' && s.clock >= bt.t1) {
+      if (x.dir === 'sell') {
+        const miss = Math.max(0, D.q - (bt.q || 0)), rev = (bt.q || 0) * D.p * (1 - taxOf(x.lid));
+        if (rev > 0) { earnC(s, curOf(x.lid), rev); fin(s, 'sprz', rev); fq(s, 2, g, bt.q); pxAdd(s, g, 's', rev, bt.q); }
+        let pen = 0; if (miss > 1e-6) { pen = miss * D.p * .25; payC(s, curOf(x.lid), pen); fin(s, 'kary', -pen); }
+        bt.st = miss > 1e-6 ? (bt.q > 0 ? 'part' : 'miss') : 'ok'; bt.rev = rev;
+        { const f = firmById(D.flid, D.fid); if (f && bt.q > 0) { const fm = (s.fm = s.fm || {})[f.id] || (s.fm[f.id] = {}); fm[g] = (fm[g] || 0) + bt.q; mkAdd(f, g, bt.q); } } // u kupca towaru przybywa — następne oferty niższe
+        addNews(s, `💰 ${D.fn} zapłacił ${mL(rev, x.lid)} za partię ${i + 1}/${D.n}${pen ? ` · kara za brak ${uq(miss, g)}: ${mL(pen, x.lid)}` : ''}`);
+      } else bt.st = 'ok';
+      ch = true;
+    }
+  }
+  if (D.b.length >= D.n && D.b.every(z => z.st !== 'wait' && z.st !== 'go')) { x.st = 'done'; x.te = s.clock; addNews(s, `🤝 Kontrakt z ${D.fn} zakończony (${G[g].n})`); ch = true; }
+  return ch;
+}
+function xkTick(s) { // co sekundę: firmy odpowiadają, partie jadą; zwraca true, gdy coś się zmieniło
+  if (!s.xk || !s.xk.length) return false; let ch = false;
+  for (const x of s.xk) {
+    if (!G[x.g] || !LOC[x.lid]) continue;
+    if (x.st === 'open') {
+      while (x.nx && s.clock >= x.nx && x.ci < (x.cand || []).length && x.bids.filter(b => b.st === 'talk').length < 4 && x.bids.length < 6) { xkArrive(s, x); ch = true; }
+      for (const b of x.bids) if (b.due && s.clock >= b.due && x.st === 'open') { b.due = null; const n0 = b.msgs.length; if (b.pend === 'open') xkFirst(s, x, b); else xkAns(s, x, b); ch = true;
+        const m = b.msgs[b.msgs.length - 1]; if (S === s && b.msgs.length > n0 && m && m.w === 'ai' && !(ui.xc && ui.xc[0] === x.id && ui.xc[1] === b.id && !$('modal').hidden)) toast(`💬 ${b.fn}: ${String(m.x).replace(/<[^>]+>/g, '').slice(0, 60)}…`); }
+      if (x.st === 'open' && x.doc) { const k = KT.find(z => z.id === x.doc); if (k && k.st !== 'open') { x.st = 'end'; x.te = s.clock; for (const b of x.bids) if (b.st === 'talk') { b.st = 'gone'; b.due = null; xkSay(b, 'sys', `Kontrakt przyjął gracz ${esc(k.takerName || '')} — rozmowa zakończona.`); } addNews(s, `📄 Twoje zlecenie ${G[x.g].n} przyjął gracz — rozmowy z firmami zakończone`); ch = true; } }
+      if (x.st === 'open' && s.clock - x.t > 2 * DAY && !x.bids.some(b => b.st === 'talk' && b.due)) { x.st = 'end'; x.te = s.clock; for (const b of x.bids) if (b.st === 'talk') { b.st = 'gone'; xkSay(b, 'sys', 'Oferta wygasła po 2 dniach.'); } if (x.doc) { ktSettle(x.doc); x.doc = null; } ch = true; }
+    } else if (x.st === 'on') ch = xkRun(s, x) || ch;
+  }
+  const n0 = s.xk.length; s.xk = s.xk.filter(x => !((x.st === 'done' || x.st === 'end') && s.clock - (x.te || x.t) > 3 * DAY)); if (s.xk.length !== n0) ch = true;
+  return ch;
+}
+// ----- widoki: lista, strona kontraktu, czat, nowa oferta -----
+const xkUn = () => (S.xk || []).reduce((a, x) => a + x.bids.reduce((c, b) => c + (b.u || 0), 0), 0);
+function xkCard(x) {
+  const g = x.g, D = x.deal, o = D || x.o, un = x.bids.reduce((a, b) => a + (b.u || 0), 0), tk = x.bids.filter(b => b.st === 'talk').length, ty = x.bids.some(b => b.due && b.st === 'talk');
+  let st = '';
+  if (x.st === 'open') { const best = x.bids.filter(b => b.st === 'talk' && b.o).sort((a, b) => x.dir === 'sell' ? b.o.p - a.o.p : a.o.p - b.o.p)[0];
+    st = x.bids.length ? `${tk} ${pl(tk, 'firma', 'firmy', 'firm')} w rozmowie${best ? ` · najlepiej ${mL(best.o.p, x.lid)}` : ''}${ty ? ' · ✍️ ktoś pisze…' : ''}` : '⏳ firmy czytają ofertę…'; }
+  else if (x.st === 'on') { const i = D.b.findIndex(z => z.st === 'wait' || z.st === 'go'), bt = D.b[i], Ti = D.t0 + (D.d0 + Math.max(0, i) * D.ev) * DAY;
+    st = `${flag(D.cc)} ${esc(D.fn)} · partia ${i < 0 ? D.n : i + 1}/${D.n}${bt ? bt.st === 'go' ? ` w drodze, ${durTxt(Ti - S.clock)}` : ` za ${durTxt(Ti - S.clock)}` : ''}`; }
+  else st = x.st === 'done' ? `✅ zakończony · ${esc(D ? D.fn : '')}` : 'zamknięty';
+  return `<button class="xkC ${un ? 'un' : ''} ${x.st}" data-a="xkOpen" data-id="${x.id}"><span class="vI">${x.dir === 'sell' ? '📤' : '📥'}</span><span class="vT"><span class="vN"><b>${x.dir === 'sell' ? 'Sprzedam' : 'Kupię'}: ${G[g].n}</b><em>${uq(o.q, g)} × ${o.n}</em></span><small>${st}</small></span>
+    <span class="vE"><b>${mL(o.p, x.lid)}</b>${un ? `<i class="xkDot">${un}</i>` : '<i>›</i>'}</span></button>`;
+}
+function xkSec() { // Rynek › Kontrakty: Twoje kontrakty z firmami
+  const L = (S.xk || []).slice().sort((a, b) => (b.st === 'open' || b.st === 'on') - (a.st === 'open' || a.st === 'on') || b.t - a.t);
+  return `<div class="xkTop"><b>🤝 Kontrakty z firmami</b><small>Wystaw ofertę — firmy z całego świata odpowiedzą, a cenę, ilość, terminy i dostawę ustalicie na czacie.</small>
+    <div class="xkNew"><button class="btn p" data-a="xkNew" data-v="sell"><b>📤 Sprzedam</b><small>też eksport</small></button><button class="btn" data-a="xkNew" data-v="buy"><b>📥 Kupię</b><small>od firm${USER && DB ? ' i graczy' : ''}</small></button></div></div>${L.map(xkCard).join('')}`;
+}
+function xkTerms(x, o, D) { // tabelka warunków
+  const g = x.g, d = XDL[x.dir][o.dl];
+  return `<div class="xkT">${[['Cena', `<b>${mL(o.p, x.lid)}</b>/${G[g].u}`], ['Partia', uq(o.q, g)], ['Partie', o.n > 1 ? `${o.n} co ${xDn(o.ev)}` : '1'], ['Pierwsza', `za ${xDn(o.d0)}`], ['Dostawa', `${d[0]} ${d[1]}`], ['Transport', o.m && o.m !== 'auto' && IMM[o.m] ? `${IMM[o.m].ic} ${IMM[o.m].n}` : '⚡ najtaniej'],
+    ['Razem', `${uq(o.q * o.n, g)} · ${mL(o.p * o.q * o.n, x.lid)}`]].map(([a, b]) => `<span><i>${a}</i>${b}</span>`).join('')}</div>`;
+}
+function xbRow(x, b) {
+  const l = LOC[b.flid], m = b.msgs[b.msgs.length - 1], last = b.due && b.st === 'talk' ? '✍️ pisze…' : m ? String(m.x).replace(/<[^>]+>/g, '').slice(0, 90) : '';
+  const dv = b.o ? Math.round((b.o.p / x.o.p - 1) * 100) : 0, lab = b.st === 'no' ? 'zrezygnowała' : b.st === 'gone' ? 'zakończona' : b.st === 'deal' ? '✅ umowa' : '';
+  return `<button class="xbR ${b.st} ${b.u ? 'un' : ''}" data-a="xcOpen" data-id="${x.id}" data-b="${b.id}"><span class="xbF">${flag(b.cc)}</span><span class="vT"><span class="vN"><b>${esc(b.fn)}</b></span><small><b>${esc(l ? l.n : '?')}</b>${lab ? ` · <b>${lab}</b>` : ''} · ${esc(last)}</small></span>
+    <span class="vE">${b.o && b.st === 'talk' ? `<b>${mL(b.o.p, x.lid)}</b><small class="${(x.dir === 'sell' ? dv >= 0 : dv <= 0) ? 'pos' : 'neg'}">${dv > 0 ? '+' : ''}${dv}%</small>` : ''}${b.u ? `<i class="xkDot">${b.u}</i>` : '<i>›</i>'}</span></button>`;
+}
+function xkPageHtml() {
+  const x = (S.xk || []).find(y => y.id === ui.xp); if (!x || !G[x.g]) return ''; const g = x.g, D = x.deal, st = stById(S.L[x.lid], x.sid);
+  let h = `<div class="sheet xkS"><div class="row"><span class="grow mut small">Kontrakt z firmami · ${x.dir === 'sell' ? 'sprzedaż' : 'zakup'}</span><button class="btn s" data-a="close">Zamknij</button></div>
+    <div class="ktHero"><span>${gIc(g)}</span><div><b>${x.dir === 'sell' ? 'Sprzedam' : 'Kupię'}: ${G[g].n}</b><small>${x.dir === 'sell' ? 'z' : 'do'}: ${esc(st ? st.n : 'magazyn')} (${esc(LOC[x.lid].n)})</small></div></div>`;
+  if (x.st === 'open' || (x.st === 'end' && !D)) {
+    h += `<div class="vSecH">Twoja oferta</div>${xkTerms(x, x.o)}`;
+    const bs = x.bids.slice().sort((a, b) => (b.st === 'talk') - (a.st === 'talk') || (b.u || 0) - (a.u || 0));
+    h += `<div class="vSecH">Firmy<span>${x.bids.length}</span>${x.sc === 'abroad' ? '<em class="grow">tylko inne kontynenty</em>' : x.sc === 'land' ? '<em class="grow">Twój ląd</em>' : '<em class="grow">cały świat</em>'}</div>`;
+    h += bs.length ? bs.map(b => xbRow(x, b)).join('') : `<div class="card mut small">⏳ Firmy czytają Twoją ofertę — pierwsze odpowiedzi w ciągu minuty. Dostaniesz powiadomienie.</div>`;
+    if (x.doc) h += `<div class="bzNote ai">👤 Oferta wisi też na kontrakty.xyx — gdy dogadasz się z firmą, zniknie stamtąd, a zablokowane pieniądze wrócą.</div>`;
+    if (x.st === 'open') h += `<div class="btns" style="margin-top:10px"><button class="btn" data-a="xkDel" data-id="${x.id}">${ui.xkArm === x.id ? 'Na pewno wycofać?' : 'Wycofaj ofertę'}</button></div>`;
+  } else {
+    const b = x.bids.find(y => y.id === D.bid);
+    h += `<div class="vSecH">Umowa z: ${flag(D.cc)} ${esc(D.fn)} <em class="grow">${esc(LOC[D.flid] ? LOC[D.flid].n : '')}</em></div>${xkTerms(x, D)}`;
+    h += `<div class="vSecH">Partie</div><div class="xkBs">${Array.from({ length: D.n }, (_, i) => { const bt = D.b[i] || { st: 'wait' }, Ti = D.t0 + (D.d0 + i * D.ev) * DAY;
+      const t = bt.st === 'wait' ? `za ${durTxt(Ti - S.clock)}` : bt.st === 'go' ? (x.dir === 'sell' ? `w drodze — ${uq(bt.q, g)}, zapłata za ${durTxt(Ti - S.clock)}` : `w drodze — ${uq(bt.q, g)}, dotrze za ${durTxt(Ti - S.clock)}`) : bt.st === 'ok' ? (x.dir === 'sell' ? `✅ ${uq(bt.q, g)} · ${mL(bt.rev || 0, x.lid)}` : `✅ ${uq(bt.q, g)} dostarczone`) : bt.st === 'part' ? `⚠️ tylko ${uq(bt.q, g)} · kara` : bt.st === 'cut' ? '✂️ anulowana' : '❌ przepadła';
+      return `<div class="xkB ${bt.st}"><b>${i + 1}</b><span>${t}</span></div>`; }).join('')}</div>`;
+    if (x.dir === 'sell' && x.st === 'on') { const L = S.L[x.lid], av = L ? xkSrc(L, x).reduce((a, z) => a + (z.inv[g] || 0), 0) : 0; h += `<div class="mut small" style="margin:6px 2px">W ${esc(LOC[x.lid].n)} masz teraz ${uq(av, g)} ${G[g].n.toLowerCase()} — na każdą partię potrzeba ${uq(D.q, g)}. Brak = kara 25% wartości braku.</div>`; }
+    if (x.dir === 'buy' && x.st === 'on' && D.dl !== 'dap') h += `<div class="mut small" style="margin:6px 2px">${D.dl === 'exw' ? 'Towar czeka u sprzedawcy' : 'Towar czeka w terminalu'} — odbierz ciężarówkami: Transport → Przywóz. 2 doby za darmo, potem składowe.</div>`;
+    h += `<div class="btns" style="margin-top:10px">${b ? `<button class="btn" data-a="xcOpen" data-id="${x.id}" data-b="${b.id}">💬 Rozmowa</button>` : ''}${x.st === 'on' ? `<button class="btn" data-a="xkDrop" data-id="${x.id}">${ui.xkArm === x.id ? `Zerwać? Kara ${mL(xkPen(x), x.lid)}` : 'Zerwij umowę'}</button>` : ''}</div>`;
+  }
+  return h + '</div>';
+}
+const xkPen = x => { const D = x.deal; if (!D) return 0; const left = D.n - D.b.filter(z => z.st !== 'wait').length; return left * D.q * D.p * .1; };
+function xkPage(id) { ui.xp = id; ui.xc = null; const m = $('modal'); m.hidden = false; ui.xH = xkPageHtml(); m.innerHTML = ui.xH; if (!ui.xH) m.hidden = true; }
+function xfEst(x, b, o) { // co z tego wyjdzie: Twoje koszty i wynik
+  if (!b) return ''; const C = xkCost(x, b.flid, o), g = x.g, u = G[g].u;
+  if (!C.ok) return `<div class="warn">${esc(C.why)}</div>`;
+  const dm = xkDmin(x, o, C), R = C.R, tr = R ? `${IMM[R.m] ? IMM[R.m].ic : ''} ${esc(R.via)} · ${durTxt(R.h * HOUR)}` : '';
+  let h = `<div class="xfE">`;
+  if (x.dir === 'sell') { const gross = o.p * o.q, tax = gross * taxOf(x.lid), net = gross - tax - C.me, loc = mkSellP(x.lid, g) * o.q;
+    h += `<div class="v2Mr"><span>Za partię: ${uq(o.q, g)} × ${mL(o.p, x.lid)}</span><b>${mL(gross, x.lid)}</b></div>${C.me > 0 ? `<div class="v2Mr"><span>Twój transport${C.T ? ` do ${esc(C.T.n)}` : ''}${o.dl === 'dap' ? ' i cło' : ''}</span><b class="neg">−${mL(C.me, x.lid)}</b></div>` : ''}
+      <div class="v2Mr"><span>Podatek ${Math.round(taxOf(x.lid) * 100)}%</span><b class="neg">−${mL(tax, x.lid)}</b></div><div class="v2Mr" style="border-top:1px solid var(--line);padding-top:6px"><span><b>Na rękę</b> za partię · razem ×${o.n}</span><b class="${net > loc ? 'pos' : ''}">${mL(net, x.lid)} · ${mL(net * o.n, x.lid)}</b></div>
+      <div class="mut small">Na rynku u siebie: ok. ${mL(loc, x.lid)} za partię${C.fi > 0 ? ` · transport kupca: ${tr}` : tr ? ` · ${tr}` : ''}</div>`; }
+  else { const cost = o.p * o.q, own = C.own ? C.me : 0, loc = mkBuyP(x.lid, g) * o.q;
+    h += `<div class="v2Mr"><span>Za partię: ${uq(o.q, g)} × ${mL(o.p, x.lid)}</span><b>${mL(cost, x.lid)}</b></div>${own > 0 ? `<div class="v2Mr"><span>Twój odbiór ciężarówkami (szac.)</span><b class="neg">~${mL(own, x.lid)}</b></div>` : ''}
+      <div class="v2Mr" style="border-top:1px solid var(--line);padding-top:6px"><span><b>Razem</b> za partię · ×${o.n}</span><b class="${cost + own < loc ? 'pos' : ''}">${mL(cost + own, x.lid)} · ${mL((cost + own) * o.n, x.lid)}</b></div>
+      <div class="mut small">Kupując u siebie: ok. ${mL(loc, x.lid)} za partię${C.fi > 0 ? ` · ${tr}` : ''}</div>`; }
+  if (o.d0 < dm) h += `<div class="warn" style="margin-top:6px">Pierwsza partia najwcześniej za ${xDn(dm)} (transport).</div>`;
+  return h + '</div>';
+}
+function xfForm(x, b) { // kontroferta
+  const F = ui.xf, c = curOf(x.lid), u = G[x.g].u, mid = b.o ? (b.o.p + (b.my ? b.my.p : x.o.p)) / 2 : 0;
+  const chips = [b.o ? ['ich', b.o.p] : null, b.o ? ['środek', xkRound(mid, x.lid)] : null, ['moja', b.my ? b.my.p : x.o.p]].filter(Boolean);
+  const sel = (k, a, b2, f) => `<select data-in="xf" data-k="${k}">${Array.from({ length: b2 - a + 1 }, (_, i) => a + i).map(v => `<option value="${v}" ${v === +F[k] ? 'selected' : ''}>${f ? f(v) : v}</option>`).join('')}</select>`;
+  return `<div class="xf"><label class="f">Cena za ${u} (${c})</label><input type="number" inputmode="decimal" min="0" step="any" data-in="xf" data-k="p" value="${esc(F.pv)}">
+    <div class="chips xfC">${chips.map(([n, v]) => `<button data-a="xfP" data-v="${v}">${n}: ${mL(v, x.lid)}</button>`).join('')}</div>
+    <div class="grid2"><div><label class="f">Partia (${u})</label><input type="number" inputmode="decimal" min="0" step="any" data-in="xf" data-k="q" value="${+(+F.q).toFixed(3)}"></div><div><label class="f">Ile partii</label>${sel('n', 1, 12)}</div>
+      <div><label class="f">Co ile dni</label>${sel('ev', 1, 14)}</div><div><label class="f">Pierwsza za (dni)</label>${sel('d0', 1, 21)}</div></div>
+    <label class="f">Dostawa</label><div class="xfDl">${['exw', 'term', 'dap'].map(k => `<button class="${F.dl === k ? 'on' : ''}" data-a="xfDl" data-v="${k}"><i>${XDL[x.dir][k][0]}</i><b>${XDL[x.dir][k][1]}</b></button>`).join('')}</div>
+    <div class="mut small" style="margin:4px 2px 0">${XDL[x.dir][F.dl][2]}</div>
+    <label class="f">Transport</label><select data-in="xf" data-k="m">${XM.map(([k, n]) => `<option value="${k}" ${F.m === k ? 'selected' : ''}>${n}</option>`).join('')}</select>
+    <div id="xfEst">${xfEst(x, b, xfO(x))}</div><button class="btn p" style="width:100%;margin-top:8px;min-height:46px" data-a="xcSend">Wyślij propozycję</button></div>`;
+}
+function xfO(x) { const F = ui.xf, c = curOf(x.lid); return { p: (+String(F.pv).replace(',', '.') || 0) / rate(c), q: qI(x.g, Math.max(0, +String(F.q).replace(',', '.') || 0)), n: +F.n, ev: +F.ev, d0: +F.d0, dl: F.dl, m: F.m }; }
+function xcHtml() {
+  const [xid, bid] = ui.xc || [], x = (S.xk || []).find(y => y.id === xid), b = x && x.bids.find(y => y.id === bid); if (!b || !G[x.g]) return '';
+  b.u = 0; const l = LOC[b.flid], me = LOC[x.lid], k = Math.round(gcL(me, l)), fo = b.o, mo = b.my || x.o;
+  const row = (n, a, c) => `<span><i>${n}</i><b>${a}</b><b class="${a !== c ? 'd' : ''}">${c}</b></span>`, T = o => o ? o : null;
+  const fv = (o, f) => o ? f(o) : '—';
+  let h = `<div class="sheet xcS"><div class="row xcHd"><button class="btn s" data-a="xkOpen" data-id="${x.id}">‹</button><span class="xcAv">${flag(b.cc)}</span><div class="grow"><b>${esc(b.fn)}</b><small>${esc(l.n)}, ${esc(cName(l.cc))}${CN[l.c] && CN[l.c].n !== cName(l.cc) ? ` · ${esc(CN[l.c].n)}` : ''} · ${kmTxt(k)} od ${esc(me.n)}</small></div><button class="btn s" data-a="close">✕</button></div>
+    <div class="xcTb"><span class="xcTh"><i></i><b>Ty</b><b>Firma</b></span>${[['Cena', o => `${mL(o.p, x.lid)}`], ['Partia', o => uq(o.q, x.g)], ['Partie', o => o.n > 1 ? `${o.n} co ${o.ev} d` : '1'], ['Pierwsza', o => `za ${o.d0} d`], ['Dostawa', o => `${XDL[x.dir][o.dl][0]} ${XDL[x.dir][o.dl][1]}`], ['Transport', o => o.m && o.m !== 'auto' && IMM[o.m] ? IMM[o.m].ic + ' ' + IMM[o.m].n.split(' ')[0] : '⚡ najtaniej']].map(([n, f]) => row(n, fv(mo, f), fv(fo, f))).join('')}</div>
+    <div class="xcM">${b.msgs.map(m => m.w === 'sys' ? `<div class="xm sys"><span>${m.x}</span></div>` : `<div class="xm ${m.w}"><div class="xb">${m.x}${m.o && m.w === 'me' ? '' : ''}</div><small>${new Date(m.t).toTimeString().slice(0, 5)}</small></div>`).join('')}
+      ${b.due && b.st === 'talk' ? `<div class="xm ai"><div class="xb xty"><i></i><i></i><i></i></div></div>` : ''}</div>`;
+  if (b.st !== 'talk') h += `<div class="xcEnd">${b.st === 'deal' ? `✅ Umowa zawarta — <button class="lnk" data-a="xkOpen" data-id="${x.id}">szczegóły i partie ›</button>` : b.st === 'no' ? 'Firma zakończyła rozmowę.' : 'Rozmowa zakończona.'}</div>`;
+  else if (b.due) h += `<div class="xcEnd">✍️ ${esc(b.fn)} pisze odpowiedź…</div>`;
+  else { h += `<div class="xcAct">${fo ? `<button class="btn p" data-a="xcAcc">✓ Przyjmuję</button>` : ''}<button class="btn ${ui.xfo ? 'on' : ''}" data-a="xcFo">↔ Kontroferta</button><button class="btn" data-a="xcEnd" title="Zakończ rozmowę">✕</button></div>`;
+    if (fo && !ui.xfo) h += `<div class="mut small" style="margin:6px 2px">${xfEst(x, b, fo).replace(/<div class="warn"[^]*?<\/div>/, '')}</div>`;
+    if (ui.xfo) h += xfForm(x, b); }
+  return h + '</div>';
+}
+function xcSheet() { const m = $('modal'), sh = !m.hidden && m.querySelector('.xcS'), html = xcHtml(); if (!html) { m.hidden = true; ui.xc = null; return; }
+  const [x, b] = xcCur(), k = `${ui.xc.join('|')}|${b.msgs.length}|${b.due ? 1 : 0}`, nw = !sh || ui.xcK !== k; ui.xcK = k;
+  m.hidden = false; if (sh) morph(m, html); else m.innerHTML = html; ui.xH = html;
+  const M = m.querySelector('.xcM'); if (M && nw) requestAnimationFrame(() => { M.scrollTop = M.scrollHeight; }); }
+function xkRefresh() { // otwarty czat / strona kontraktu nadążają za odpowiedziami firm
+  const m = $('modal'); if (m.hidden) { ui.xc = null; ui.xp = null; return; }
+  if (ui.xc && m.querySelector('.xcS')) { const html = xcHtml(); if (html !== ui.xH) xcSheet(); }
+  else if (ui.xp && m.querySelector('.xkS')) { const html = xkPageHtml(); if (html !== ui.xH) { morph(m, html); ui.xH = html; } }
+}
+// ----- nowa oferta -----
+function xkNDef(dir) {
+  const mg = xkMags(), my = ktMyGoods(); let g = null, best = null;
+  if (dir === 'sell') { let bq = 0; for (const z of mg) for (const k in z.st.inv) if (G[k] && z.st.inv[k] * price(k) > bq) { bq = z.st.inv[k] * price(k); g = k; best = z; } if (!g) g = [...my][0] || GK[0]; }
+  else g = GK.find(k => Object.values(S.L).some(L => L.bld.some(b => B[b.t] && (B[b.t].in || {})[k]))) || GK[0];
+  const z = best || mg[0], lid = z ? z.lid : S.hl, q = dir === 'sell' && z ? Math.max(qMin(g), qI(g, Math.min(z.st.inv[g] || 24 / G[g].w, 24 / G[g].w * 2))) : qI(g, Math.max(qMin(g), 24 / G[g].w));
+  return { dir, g, lid, sid: z ? z.sid : null, q: String(+(+q).toFixed(3)), n: 3, ev: 2, d0: 3, pv: null, dl: dir === 'sell' ? 'dap' : 'dap', m: 'auto', sc: 'all', pl: !!(USER && DB) && dir === 'buy' };
+}
+function xkNO(N) { const c = curOf(N.lid); return { p: (+String(N.pv).replace(',', '.') || 0) / rate(c), q: qI(N.g, Math.max(0, +String(N.q).replace(',', '.') || 0)), n: +N.n, ev: +N.ev, d0: +N.d0, dl: N.dl, m: N.m }; }
+function xkHint(N) { // co firmy dają/chcą przy tych warunkach — z kilku najlepszych
+  const o = xkNO(N); if (!(o.q > 0) || !G[N.g]) return null; const cs = xkCands({ dir: N.dir, g: N.g, lid: N.lid, o, sc: N.sc }).slice(0, 6); if (!cs.length) return null;
+  const v = cs.map(c => c.v).sort((a, b) => a - b); return { lo: v[0], hi: v[v.length - 1], mid: v[Math.floor(v.length / 2)], n: cs.length, far: cs.filter(c => c.ab).length };
+}
+function xkNewSheet() {
+  const N = ui.xkN, m = $('modal'); if (!N) return; const mg = xkMags(), sell = N.dir === 'sell', c = curOf(N.lid), u = G[N.g] ? G[N.g].u : '';
+  if (!mg.some(z => z.lid === N.lid && z.sid === N.sid) && mg[0]) { N.lid = mg[0].lid; N.sid = mg[0].sid; }
+  const H = mg.length && G[N.g] ? xkHint(N) : null;
+  if (N.pv == null && G[N.g]) { const base = H ? (sell ? H.hi * .97 : H.lo * 1.02) : sell ? lBase(S, N.lid, N.g) * 1.2 : mkBuyP(N.lid, N.g) * .95; N.pv = String(+(xkRound(base, N.lid) * rate(c)).toFixed(2)); }
+  const o = xkNO(N), z = mg.find(y => y.lid === N.lid && y.sid === N.sid), have = z ? z.st.inv[N.g] || 0 : 0, gl = sell ? [...new Set([...ktMyGoods(), ...GK])].filter(k => G[k]) : GK;
+  const sel = (k, a, b2, f) => `<select data-in="xkN" data-k="${k}">${Array.from({ length: b2 - a + 1 }, (_, i) => a + i).map(v => `<option value="${v}" ${v === +N[k] ? 'selected' : ''}>${f ? f(v) : v}</option>`).join('')}</select>`;
+  const blk = N.pl && !sell ? Math.round(o.p * o.q * o.n * 100) / 100 : 0;
+  const was = !m.hidden && m.querySelector('.xkN'); m.hidden = false;
+  const html = `<div class="sheet bzDet xkN"><div class="row"><b class="grow" style="font-size:19px">${sell ? '📤 Sprzedam' : '📥 Kupię'}</b><button class="btn s" data-a="close">Zamknij</button></div>
+    <div class="mut small" style="margin:2px 0 8px">${sell ? 'Firmy z całego świata zobaczą ofertę i odezwą się na czacie — każda może negocjować cenę, ilość, terminy i sposób dostawy. Eksport na inne kontynenty jedzie statkiem, pociągiem albo samolotem przewoźnika.' : 'Firmy (też z innych kontynentów) zaproponują dostawy — negocjujecie cenę, ilość, terminy i sposób dostawy na czacie.'}</div>
+    ${!mg.length ? '<div class="warn">Potrzebujesz magazynu — postaw go na działce (Produkcja › Buduj i działki).</div></div>' : `
+    <label class="f">Towar</label><select data-in="xkN" data-k="g">${DEP.map(dp => { const gs = gl.filter(k => GDEP(k) === dp.id); return gs.length ? `<optgroup label="${dp.n}">${gs.map(k => `<option value="${k}" ${k === N.g ? 'selected' : ''}>${G[k].n}</option>`).join('')}</optgroup>` : ''; }).join('')}</select>
+    <label class="f">${sell ? 'Z magazynu' : 'Do magazynu'}</label><select data-in="xkN" data-k="st">${mg.map(y => `<option value="${y.lid}|${y.sid}" ${y.lid === N.lid && y.sid === N.sid ? 'selected' : ''}>${esc(LOC[y.lid].n)} — ${esc(y.st.n)}${sell ? ` · ${uq(y.st.inv[N.g] || 0, N.g)}` : ` · wolne ${qty(stFreeOf(y.st))} t`}</option>`).join('')}</select>
+    <div class="grid2"><div><label class="f">Partia (${u})</label><input type="number" inputmode="decimal" min="0" step="any" data-in="xkN" data-k="q" value="${esc(N.q)}"></div><div><label class="f">Ile partii</label>${sel('n', 1, 12)}</div>
+      <div><label class="f">Co ile dni</label>${sel('ev', 1, 14)}</div><div><label class="f">Pierwsza za (dni)</label>${sel('d0', 1, 21)}</div></div>
+    ${sell && have < o.q ? `<div class="mut small" style="margin-top:4px">W tym magazynie jest ${uq(have, N.g)} — resztę musisz wyprodukować albo dowieźć przed wysyłką.</div>` : ''}
+    <label class="f">Dostawa</label><div class="xfDl">${['exw', 'term', 'dap'].map(k => `<button class="${N.dl === k ? 'on' : ''}" data-a="xkDl" data-v="${k}"><i>${XDL[N.dir][k][0]}</i><b>${XDL[N.dir][k][1]}</b></button>`).join('')}</div>
+    <div class="mut small" style="margin:4px 2px 0">${XDL[N.dir][N.dl][2]}</div>
+    <div class="grid2"><div><label class="f">Transport</label><select data-in="xkN" data-k="m">${XM.map(([k, n]) => `<option value="${k}" ${N.m === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+      <div><label class="f">Gdzie szukać firm</label><select data-in="xkN" data-k="sc">${[['all', '🌍 Cały świat'], ['abroad', '✈️ Inne kontynenty'], ['land', '🏠 Mój kontynent']].map(([k, n]) => `<option value="${k}" ${N.sc === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
+    <label class="f">Cena za ${u} (${c})</label><input type="number" inputmode="decimal" min="0" step="any" data-in="xkN" data-k="pv" value="${esc(N.pv)}">
+    <div class="xkH">${H ? `${sell ? 'Firmy płacą' : 'Firmy sprzedają'} przy tej dostawie ok. <b>${mL(H.lo, N.lid)}–${mL(H.hi, N.lid)}</b>/${u} (${H.n} najlepszych${H.far ? `, ${H.far} z innych kontynentów` : ''}). ${sell ? 'Wyżej = mniej chętnych i twardsze negocjacje.' : 'Niżej = mniej chętnych.'}` : 'Nie widzę firm dla takich warunków — zmień dostawę, transport albo zasięg.'}
+      <div class="mut small">Rynek u Ciebie: ${sell ? `sprzedaż ok. ${mL(mkSellP(N.lid, N.g), N.lid)}` : `zakup ok. ${mL(mkBuyP(N.lid, N.g), N.lid)}`}/${u}</div></div>
+    ${!sell && USER && DB ? `<label class="xkPl"><input type="checkbox" data-in="xkN" data-k="pl" ${N.pl ? 'checked' : ''}><span><b>👤 Pokaż też graczom</b> na kontrakty.xyx — zablokujesz ${mL(blk || o.p * o.q * o.n, N.lid)}; jak dogadasz się z firmą, pieniądze wrócą.</span></label>` : ''}
+    <div class="bzInfoBox" id="xkSum">${xkNSum()}</div>
+    <div class="btns"><button class="btn p" style="flex:1;min-height:50px" data-a="xkPost" ${o.p > 0 && o.q >= qMin(N.g) ? '' : 'disabled'}>Opublikuj — firmy odpowiedzą w kilka minut</button></div></div>`}`;
+  if (was) morph(m, html); else m.innerHTML = html;
+}
+function xkNSum() { const N = ui.xkN; if (!N || !G[N.g]) return ''; const o = xkNO(N); return `Cały kontrakt: <b>${uq(o.q * o.n, N.g)}</b> za <b>${mL(o.p * o.q * o.n, N.lid)}</b> · ${o.n > 1 ? `${o.n} partii co ${xDn(o.ev)}, ` : ''}pierwsza za ${xDn(o.d0)}.`; }
+function xkPost() {
+  const N = ui.xkN; if (!N || !G[N.g] || !LOC[N.lid]) return; const o = xkNO(N);
+  if (!(o.p > 0) || !(o.q >= qMin(N.g))) { toast('Uzupełnij ilość i cenę'); return; }
+  const x = { id: 'xk' + S.nid++, dir: N.dir, g: N.g, lid: N.lid, sid: N.sid, o, sc: N.sc, st: 'open', t: S.clock, bids: [], ci: 0, nx: S.clock + xr(8, 20) * 1000 };
+  ui.xkCC = {}; const cs = xkCands(x); if (!cs.length) { toast('Żadna firma nie przyjmie takich warunków — zmień dostawę, transport albo zasięg'); return; }
+  const top = cs.slice(0, 4), rest = cs.slice(4).sort(() => Math.random() - .5); x.cand = [...top.sort(() => Math.random() - .5), ...rest].slice(0, 8);
+  (S.xk = S.xk || []).push(x);
+  if (N.pl && N.dir === 'buy' && USER && DB) xkKtPost(x);
+  addNews(S, `🤝 Oferta: ${N.dir === 'sell' ? 'sprzedam' : 'kupię'} ${uq(o.q, N.g)} ${G[N.g].n} × ${o.n} po ${mL(o.p, N.lid)} — czekam na firmy`);
+  ui.xkN = null; save(); xkPage(x.id); render(true); toast('Oferta opublikowana — firmy odezwą się na czacie');
+}
+function xkKtPost(x) { // zakup: ta sama oferta dla graczy na kontrakty.xyx (dziennie, jak kontrakty graczy)
+  const st = stById(S.L[x.lid], x.sid), o = x.o, days = Math.min(14, Math.max(1, (o.n - 1) * o.ev + 1)), per = o.q * o.n / days, tot = Math.round(per * days * o.p * 100) / 100, c = curOf(x.lid);
+  if (!st || !canL(x.lid, tot)) { toast(`Za mało ${c}, żeby pokazać ofertę graczom — idzie tylko do firm`); return; }
+  payC(S, c, tot); save(); const pos = stPos(x.lid, st);
+  DB.collection('kontrakty').add({ uid: USER.uid, from: clean(S.name), col: S.color, lid: x.lid, sid: x.sid, la: pos[0], lo: pos[1], dn: `${st.n} (${LOC[x.lid].n})`, g: x.g, per, days, price: o.p, tot, paid: 0, done: {}, st: 'open', ts: Date.now(), tg: S.clock })
+    .then(r => { const y = (S.xk || []).find(z => z.id === x.id); if (y && y.st === 'open') y.doc = r.id; else ktSettle(r.id); save(); })
+    .catch(() => { earnC(S, c, tot); save(); toast('Nie udało się pokazać oferty graczom'); });
+}
+
+function xcCur() { const [xid, bid] = ui.xc || [], x = (S.xk || []).find(y => y.id === xid), b = x && x.bids.find(y => y.id === bid); return [x, b]; }
+function xkChoose() { const m = $('modal'); m.hidden = false;
+  m.innerHTML = `<div class="sheet bzDet"><div class="row"><b class="grow" style="font-size:19px">Dodaj kontrakt</b><button class="btn s" data-a="close">Zamknij</button></div>
+    <button class="xkCh" data-a="xkNew" data-v="sell"><i>📤</i><span><b>Sprzedam</b><small>firmy z całego świata kupią Twój towar — też eksport na inne kontynenty; negocjacje na czacie</small></span></button>
+    <button class="xkCh" data-a="xkNew" data-v="buy"><i>📥</i><span><b>Kupię</b><small>firmy zaproponują dostawy${USER && DB ? ', a gracze zobaczą zlecenie na kontrakty.xyx' : ''}; negocjacje na czacie</small></span></button>
+    ${USER && DB ? '<button class="xkCh" data-a="ktNewP"><i>👤</i><span><b>Tylko dla graczy</b><small>zapotrzebowanie dziennie, jak dotąd</small></span></button>' : ''}</div>`; }
+
 // ----- opłacalność: koszt i zysk na 1 sztukę wyrobu -----
 const PX_OLD = 3 * 864e5;
 function pxGet(g) { const o = S.px && S.px[g]; if (!o) return { b: null, s: null, t: 0, bq: 0, sq: 0 };
@@ -4602,7 +4996,7 @@ function incHtml(lid) { // co jedzie do składów w tej miejscowości
   return `<div class="card inc"><b>🚚 W drodze do: ${esc(LOC[lid].n)}</b>${vs.map(v => `<div class="row small"><span class="grow">${esc(uName(v, !v.k))} — <b>${uq(v.q, v.g)} ${G[v.g].n}</b> → ${esc(stripN(v.dr || {}) || 'skład')}</span><span class="mut">za ${durTxt(Math.max(0, (v.tA || v.t1) - S.clock))}</span></div>`).join('')}
     ${tr.map(x => { const b = L.bld.find(y => y.id === x.b); return `<div class="row small"><span class="grow">↪ ${uq(x.q, x.g)} ${G[x.g].n}: ${esc(x.fn)} → ${esc(b ? B[b.t].n : 'skład')} <span class="mut">(wewnątrz miejscowości)</span></span><span class="mut">za ${durTxt(Math.max(0, x.t - S.clock))}</span></div>`; }).join('')}</div>`; }
 // ----- nowy interfejs: Handel › Rynek — Moje towary | Ceny i firmy | Kontrakty | Kantor -----
-const mSeg = M => `<div class="seg4 mSeg">${[['tow', '📦 Towary'], ['ceny', '💲 Ceny'], ['kt', '📄 Kontrakty'], ['kantor', '💱 Kantor']].map(([v, n]) => `<button class="${M === v ? 'on' : ''}" data-a="msub" data-v="${v}">${n}</button>`).join('')}</div>`;
+const mSeg = M => `<div class="seg4 mSeg">${[['tow', '📦 Towary'], ['ceny', '💲 Ceny'], ['kt', `📄 Kontrakty${S && xkUn() ? ` <i class="xkDot">${xkUn()}</i>` : ''}`], ['kantor', '💱 Kantor']].map(([v, n]) => `<button class="${M === v ? 'on' : ''}" data-a="msub" data-v="${v}">${n}</button>`).join('')}</div>`;
 function mTow(lid, list) { // towary w miejscowości zbiorczo, z wartością i sprzedażą; składy zwinięte
   const L = S.L[lid], ss = stores(L), agg = {};
   for (const st of ss) for (const [g, q] of Object.entries(st.inv)) { if (!(q > 1e-3) || !G[g]) continue; const a = agg[g] || (agg[g] = { q: 0, m: 0, b: 0, src: null, sq: 0 }); a.q += q; if (st.k === 'b') a.b += q; else a.m += q;
@@ -4871,20 +5265,20 @@ function imEnd(s, id, skip) { // import odebrany do końca: trasy, które z nieg
 function imTick(s) { // co godzinę: dotarcie do terminalu (TIR: rozładunek w magazynie)
   if (!s.imp || !s.imp.length) return;
   for (const x of s.imp) { if (x.st !== 'go' || s.clock < x.t1 || !G[x.g]) continue; x.st = 'term'; x.freeT = s.clock + IM_FREE_D * DAY;
-    if (x.m === 'road' && s.L[x.to]) { const put = fl(putL(s.L[x.to], x.g, x.left, x.mid, false, `import ${IMM.road.n}`)); x.left = fl(x.left - put);
+    if (((x.m === 'road' && !x.xo) || x.dap) && s.L[x.to]) { const put = fl(putL(s.L[x.to], x.g, x.left, x.mid, false, `import ${IMM.road.n}`)); x.left = fl(x.left - put);
       addNews(s, `🚛 Import dojechał: ${uq(put, x.g)} ${G[x.g].n} w magazynie (${LOC[x.to].n})${x.left > 1e-6 ? ` — ${uq(x.left, x.g)} nie zmieściło się i czeka przy magazynie` : ''}`); }
     else addNews(s, `📦 ${IMM[x.m].ic} Dotarło do terminalu ${LOC[x.to].n}: ${uq(x.left, x.g)} ${G[x.g].n}. Odbierz ciężarówkami: Transport → Przywóz. Za darmo przez ${IM_FREE_D} doby.`); }
   const gone = s.imp.filter(x => x.st === 'term' && x.left <= 1e-6); if (gone.length) { s.imp = s.imp.filter(x => !gone.includes(x)); gone.forEach(x => imEnd(s, x.id)); }
 }
 function imStor(s) { // raz na dobę: składowe w terminalu po darmowych 2 dobach
-  for (const x of s.imp || []) if (x.st === 'term' && x.left > 1e-6 && s.clock > (x.freeT || 0) && LOC[x.to]) { const f = Math.max(20, IM_STOR * x.left * G[x.g].w); payC(s, curOf(x.to), f); fin(s, 'imp', -f); }
+  for (const x of s.imp || []) if (x.st === 'term' && x.left > 1e-6 && s.clock > (x.freeT || 0) && LOC[x.to]) { const f = Math.max(20, IM_STOR * x.left * G[x.g].w); payC(s, x.cur || curOf(x.to), f); fin(s, 'imp', -f); }
 }
 function vImports() { // Transport: importy w drodze i w terminalach
   const L = S.imp || []; if (!L.length) return `<div class="imBar"><span class="grow"><b>🌍 Import z zagranicy</b><small>statek, pociąg, samolot albo TIR — bez własnych</small></span><button class="btn s" data-a="imOpen">Nowy import</button></div>`;
   return `<h2 style="display:flex;align-items:center;gap:8px"><span class="grow">🌍 Import</span><button class="btn s" data-a="imOpen">Nowy import</button></h2>${L.map(x => { const k = clamp((S.clock - x.t0) / Math.max(1, x.t1 - x.t0), 0, 1), fr = x.st === 'term' ? Math.max(0, (x.freeT || 0) - S.clock) : 0;
     return `<div class="card imC"><div class="row"><span class="grow"><b>${IMM[x.m].ic} ${uq(x.st === 'term' ? x.left : x.q, x.g)} ${G[x.g].n}</b><small class="mut" style="display:block">${esc(LOC[x.from] ? LOC[x.from].n : '?')} → ${esc(LOC[x.to] ? LOC[x.to].n : '?')} · ${esc(x.fn)}</small></span>
       ${x.st === 'term' ? `<button class="btn s p" data-a="dpNew" data-v="in">Odbierz</button>` : `<span class="mut small">za ${durTxt(x.t1 - S.clock)}</span>`}</div>
-      ${x.st === 'go' ? `<div class="wkBar" style="margin-top:8px"><i style="width:${(k * 100).toFixed(1)}%"></i></div>` : `<div class="mut small" style="margin-top:6px">W terminalu${x.m === 'road' ? ' przy magazynie' : ''} — ${fr > 0 ? `składowanie za darmo jeszcze ${durTxt(fr)}` : `<span class="neg">składowe ${mH(Math.max(20, IM_STOR * x.left * G[x.g].w))}/dobę</span>`}</div>`}</div>`; }).join('')}`;
+      ${x.st === 'go' ? `<div class="wkBar" style="margin-top:8px"><i style="width:${(k * 100).toFixed(1)}%"></i></div>` : `<div class="mut small" style="margin-top:6px">${x.xo ? 'U sprzedawcy — odbierz ciężarówkami' : `W terminalu${x.m === 'road' ? ' przy magazynie' : ''}`} — ${fr > 0 ? `składowanie za darmo jeszcze ${durTxt(fr)}` : `<span class="neg">składowe ${mH(Math.max(20, IM_STOR * x.left * G[x.g].w))}/dobę</span>`}</div>`}</div>`; }).join('')}`;
 }
 
 function dpTargets() { // przywóz: tylko Twoje magazyny; najpierw te na działce z zakładem, który coś zużywa (wsad od razu)
@@ -5759,6 +6153,7 @@ function render(force) {
     if (ui.vK !== k || !v.firstChild) { v.innerHTML = html; ui.vK = k; } else { morph(v, html); if (v.classList.contains('enter')) [...v.children].forEach((c, i) => c.style.setProperty('--i', Math.min(i, 12))); } }
   if (ui.bsh) { const m = $('modal'), sh = m.querySelector('.bshS'); if (m.hidden || !sh) ui.bsh = null; else { const x = bSheetHtml(); if (!x) { m.hidden = true; ui.bsh = null; } else if (x !== ui.bshH) { morph(m, x); ui.bshH = x; } } }
   if (ui.vsh) { const m = $('modal'), sh = m.querySelector('.vshS'); if (m.hidden || !sh || ui.dp) ui.vsh = null; else { const x = vSheetHtml(); if (!x) { m.hidden = true; ui.vsh = null; } else if (x !== ui.vshH) { morph(m, x); ui.vshH = x; } } }
+  xkRefresh();
   if (ui.tab === 'bazar') { const c = v.querySelector('.bzCats'), on = c && c.querySelector('.on'); if (c) c.scrollLeft = ui.bzCatX ?? (on ? Math.max(0, on.offsetLeft - (c.clientWidth - on.offsetWidth) / 2) : 0); }
   if (ui.dpTop) { ui.dpTop = false; v.scrollTop = 0; }
   if (ui.tab !== ui.animTab && !RM) { // wejście zakładki: karty wjeżdżają kaskadowo
@@ -6236,7 +6631,26 @@ function act(a, d) {
     case 'ktOpen': ui.bzArm = null; ktOpen(d.id, d.s); return;
     case 'ctAcc2': if (ui.bzArm !== d.id) { ui.bzArm = d.id; ktOpen(d.id, 'ai'); return; } ui.bzArm = null; act('ctAcc', { id: d.id }); $('modal').hidden = true; return;
     case 'ktAcc': if (ui.bzArm !== d.id) { ui.bzArm = d.id; ktOpen(d.id, 'pl'); return; } ktAcc(d.id); return;
-    case 'ktNew': if (!USER || !DB) { toast('Kontrakty graczy działają po zalogowaniu'); return; } ui.ktN = {}; ktNewSheet(); return;
+    case 'ktNew': xkChoose(); return;
+    case 'ktNewP': if (!USER || !DB) { toast('Kontrakty graczy działają po zalogowaniu'); return; } ui.ktN = {}; ktNewSheet(); return;
+    case 'xkNew': ui.xkN = xkNDef(d.v); xkNewSheet(); return;
+    case 'xkDl': if (ui.xkN) { ui.xkN.dl = d.v; xkNewSheet(); } return;
+    case 'xkPost': xkPost(); return;
+    case 'xkList': ui.tab = 'magazyn'; ui.msub = 'kt'; $('view').scrollTop = 0; break;
+    case 'xkOpen': ui.xkArm = null; xkPage(d.id); return;
+    case 'xkDel': { const x = (S.xk || []).find(y => y.id === d.id); if (!x || x.st !== 'open') return; if (ui.xkArm !== d.id) { ui.xkArm = d.id; xkPage(d.id); return; } ui.xkArm = null;
+      x.st = 'end'; x.te = S.clock; for (const b of x.bids) if (b.st === 'talk') { b.st = 'gone'; b.due = null; xkSay(b, 'sys', 'Oferta wycofana.'); } if (x.doc) { ktSettle(x.doc); x.doc = null; } toast('Oferta wycofana'); xkPage(d.id); break; }
+    case 'xkDrop': { const x = (S.xk || []).find(y => y.id === d.id); if (!x || x.st !== 'on') return; if (ui.xkArm !== d.id) { ui.xkArm = d.id; xkPage(d.id); return; } ui.xkArm = null;
+      const D = x.deal, pen = xkPen(x); payC(S, curOf(x.lid), pen); fin(S, 'kary', -pen); for (let i = 0; i < D.n; i++) { if (!D.b[i] || D.b[i].st === 'wait') D.b[i] = { st: 'cut' }; }
+      addNews(S, `✂️ Zerwano umowę z ${D.fn} — kara ${mL(pen, x.lid)}`); toast(`Umowa zerwana — kara ${mL(pen, x.lid)}`); xkRun(S, x); xkPage(d.id); break; }
+    case 'xcOpen': { ui.xc = [d.id, d.b]; ui.xp = d.id; ui.xfo = false; ui.xf = null; const m = $('modal'); if (!m.querySelector('.xcS')) m.innerHTML = ''; xcSheet(); break; }
+    case 'xcAcc': { const [x, b] = xcCur(); if (!b || !b.o || b.st !== 'talk' || b.due || x.st !== 'open') return; xkSay(b, 'me', `Przyjmuję Waszą ofertę: ${xkTT(x, b.o)}`); xkDeal(S, x, b, b.o); ui.xfo = false; xcSheet(); break; }
+    case 'xcFo': { const [x, b] = xcCur(); if (!b) return; ui.xfo = !ui.xfo; if (ui.xfo) { const o = b.o || b.my || x.o; ui.xf = { pv: String(+(xkRound(o.p, x.lid) * rate(curOf(x.lid))).toFixed(2)), q: String(o.q), n: o.n, ev: o.ev, d0: o.d0, dl: o.dl, m: o.m || 'auto' }; } xcSheet(); return; }
+    case 'xfP': { const [x] = xcCur(); if (!x || !ui.xf) return; ui.xf.pv = String(+(+d.v * rate(curOf(x.lid))).toFixed(2)); xcSheet(); return; }
+    case 'xfDl': if (ui.xf) { ui.xf.dl = d.v; xcSheet(); } return;
+    case 'xcSend': { const [x, b] = xcCur(); if (!b || b.st !== 'talk' || b.due || !ui.xf || x.st !== 'open') return; const o = xfO(x); if (!(o.p > 0) || !(o.q >= qMin(x.g))) { toast('Podaj cenę i ilość'); return; }
+      b.my = o; xkSay(b, 'me', `Proponuję: ${xkTT(x, o)}`, o, 'me'); b.due = S.clock + xr(5, 13) * 1000; b.pend = 'ans'; ui.xfo = false; xcSheet(); break; }
+    case 'xcEnd': { const [x, b] = xcCur(); if (!b || b.st !== 'talk') return; b.st = 'gone'; b.due = null; xkSay(b, 'me', 'Dziękuję, rezygnuję z rozmowy.'); xcSheet(); break; }
     case 'ktPost': ktPost(); return;
     case 'ktDel': if (ui.bzArm !== d.id) { ui.bzArm = d.id; ktOpen(d.id, 'post'); return; } ui.bzArm = null; $('modal').hidden = true; ktSettle(d.id); return;
     case 'bzC': brNav({ s: 'bz', c: d.v, err: null }, 380); break;
@@ -6385,6 +6799,13 @@ document.addEventListener('change', e => {
   else if (['ktD', 'ktG', 'ktPer', 'ktDays', 'ktPr'].includes(k)) { const N = ui.ktN || (ui.ktN = {});
     if (k === 'ktD') { const [l, sid] = t.value.split('|'); N.lid = l; N.sid = sid; N.pr = null; } else if (k === 'ktG') { N.g = t.value; N.pr = null; } else if (k === 'ktPer') N.per = t.value; else if (k === 'ktDays') N.days = +t.value; else N.pr = t.value;
     ktNewSheet(); return; }
+  else if (k === 'xkN') { const N = ui.xkN; if (!N) return; const f = t.dataset.k;
+    if (f === 'st') { const [l, sid] = t.value.split('|'); N.lid = l; N.sid = sid; N.pv = null; }
+    else if (f === 'g') { N.g = t.value; N.pv = null; N.q = String(+(qI(N.g, Math.max(qMin(N.g), 24 / G[N.g].w))).toFixed(3)); }
+    else if (f === 'pl') N.pl = t.checked; else N[f] = ['n', 'ev', 'd0'].includes(f) ? +t.value : t.value;
+    setTimeout(xkNewSheet); return; } // po zdarzeniu — nie podmieniamy pola w trakcie opuszczania go
+
+  else if (k === 'xf') { if (!ui.xf) return; const f = t.dataset.k; if (f === 'p') ui.xf.pv = t.value; else ui.xf[f] = ['n', 'ev', 'd0'].includes(f) ? +t.value : t.value; setTimeout(xcSheet); return; }
   else if (k === 'imG') { if (ui.im) { ui.im.g = t.value || null; ui.im.o = null; ui.im.m = null; ui.im.q = 0; imSheet(); } return; }
   else if (k === 'imCc') { if (ui.im) { ui.im.cc = t.value; const l = Object.keys(S.L).find(x => LOC[x].cc === t.value && imMags(t.value).some(y => y.lid === x)) || Object.keys(S.L).find(x => LOC[x].cc === t.value); if (l) ui.im.tl = l; ui.im.o = null; ui.im.m = null; ui.im.to = null; imSheet(); } return; }
   else if (k === 'imTo') { if (ui.im) { ui.im.to = t.value; imSheet(); } return; }
@@ -7213,14 +7634,15 @@ function loop() { // co sekundę: symulacja do teraz, animacja pojazdów; render
   if (n % 15 === 0) processPend();
   if (n % 30 === 0) save();
   if (ui.seasonEnd) { ui.seasonEnd = false; toast(`Koniec sezonu! Miejsce ${S.lastSeason.pos}, +${S.lastSeason.pp} pkt prestiżu`); }
-  if (n % 5 === 0 || S.hour !== h0) render(false); else renderTop();
+  const xch = xkTick(S);
+  if (n % 5 === 0 || S.hour !== h0 || xch) render(false); else renderTop();
 }
 document.addEventListener('visibilitychange', () => {
   if (!S) return;
   if (document.hidden) { save(); cloudSave(true); }
   else if (S.setup) { advance(S, gNow()); save(); render(true); }
 });
-if (VERSION === 'dev') window.__xyx = { get S() { return S; }, plotGeo, pxAdd, unitEcon, buyFrom, sellNPC, contSellers, firmsOf, cxMap, snapCalc, roadNear, setRDF: f => { RDF = f; }, placeBld, pkStat, msgMakeB, msgAnsB, wkTarget, wkWhy, msgCondB, wkDaily, get PKV() { return PKV; }, bumpPK: () => PKV++, fxAuto, buyFrom, firmsOf, imOffers, imQuote, imTick, imBest, onUser, AUP, get au() { return au; }, get ui() { return ui; }, staffNeed, save, offCost, offRent, wkHourly, drvHourly, ktSync, processPend, recvDeliv, ktAi, get KT() { return KT; }, grpTick, drvOn, drvsOf, drvTarget, minW, drvDaily, drvF, sellNPC, ensureL, ctMag, notifPlan, mkOthers, mkFlush, MK, MKP, asleep, firmById, NET, sessClaim, netSet, onUser, planTimes, estRoute, loadMin, get ADM() { return ADM; }, FBMY, openAdmin, listenMyFb, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = ui.ktUnsub = ui.prUnsub = null; listenBz(); listenAuc(); listenKt(); listenPr(); }, drvPool, jobsHourly, drvAutoAssign, get PR() { return PR; }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
+if (VERSION === 'dev') window.__xyx = { get S() { return S; }, render, xkTick, xkCands, xkCost, xkLeg, xkVal, plotGeo, pxAdd, unitEcon, buyFrom, sellNPC, contSellers, firmsOf, cxMap, snapCalc, roadNear, setRDF: f => { RDF = f; }, placeBld, pkStat, msgMakeB, msgAnsB, wkTarget, wkWhy, msgCondB, wkDaily, get PKV() { return PKV; }, bumpPK: () => PKV++, fxAuto, buyFrom, firmsOf, imOffers, imQuote, imTick, imBest, onUser, AUP, get au() { return au; }, get ui() { return ui; }, staffNeed, save, offCost, offRent, wkHourly, drvHourly, ktSync, processPend, recvDeliv, ktAi, get KT() { return KT; }, grpTick, drvOn, drvsOf, drvTarget, minW, drvDaily, drvF, sellNPC, ensureL, ctMag, notifPlan, mkOthers, mkFlush, MK, MKP, asleep, firmById, NET, sessClaim, netSet, onUser, planTimes, estRoute, loadMin, get ADM() { return ADM; }, FBMY, openAdmin, listenMyFb, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = ui.ktUnsub = ui.prUnsub = null; listenBz(); listenAuc(); listenKt(); listenPr(); }, drvPool, jobsHourly, drvAutoAssign, get PR() { return PR; }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
 registerCustom(null);
 let LISTEN = false; // ciężkie nasłuchy dopiero po wczytaniu firmy — żeby pobranie zapisu z chmury nie stało w kolejce
 function bootListen() { if (LISTEN || !FB) return; LISTEN = true; listenBld(); listenOrders(); listenOffers(); listenAuc(); listenBz(); listenKt(); listenPr(); }
