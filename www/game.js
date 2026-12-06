@@ -5370,7 +5370,7 @@ function dpPlan() { // pełny plan kursu: dojazd, odbiór, jazda, rozładunek, k
   let have = Infinity;
   if (pick.k === 'st') { const st = stById(S.L[pick.lid], pick.id); have = st ? st.inv[d.g] || 0 : 0; }
   else if (pick.k === 'veh') have = u.q; else if (pick.k === 'of') have = pick.have; else if (pick.k === 'imp') { const x = (S.imp || []).find(y => y.id === pick.id); have = x ? x.left : 0; }
-  const mx = qI(d.g, fl(Math.min(uCapG(u, ship, d.g), d.rt && pick.k === 'st' ? Infinity : have))), q = qI(d.g, clamp(fl(d.m === 'in' && d.rt && pick.k !== 'imp' ? mx : d.q ?? mx), 0, mx)), pp = spPos(pick), dp = spPos(drop);
+  const mx = qI(d.g, fl(Math.min(uCapG(u, ship, d.g), d.rt && pick.k === 'st' ? Infinity : have))), q = qI(d.g, clamp(fl(iqOn(d) && d.rt && pick.k !== 'imp' ? mx : d.q ?? mx), 0, mx)), pp = spPos(pick), dp = spPos(drop);
   const leg0 = pick.k !== 'veh' && !(ship ? u.at === pick.lid : near(here, pp));
   const r0 = leg0 ? rtGet(rkey(here, pp)) : null, r1 = rtGet(rkey(pp, dp));
   const P = { u, ship, here, pick, drop, g: d.g, q, mx, have, pp, dp, leg0, r0, r1, ready: (!leg0 || !!r0) && !!r1 };
@@ -5490,7 +5490,7 @@ function vDispatch() {
     if (noCarry(u, ship, P.g)) body += `<div class="warn">🚫 ${noCarry(u, ship, P.g)}.${LAW[P.g] ? ' Kup lawetę: Transport › Pojazdy — laweta (4 auta) albo autotransporter (8 lub 12 aut).' : ''}</div>`;
     if (d.m === 'in' && !d.grp) { const vs = dpVehs(d.pick).filter(([v, sh]) => !sh); if (vs.length > 1) body += `<div class="vpick">${vs.slice(0, 10).map(([v, sh]) => `<button class="${v === u ? 'on' : ''}" data-a="dpVeh" data-id="${v.id}" data-sh=""><b>${uIc(v, sh)} ${uName(v, sh)}</b><small>${noCarry(v, sh, d.g) ? '🚫 nie wozi tego · ' : ''}${capTxt(v, sh)} · ${kmTxt(dKm(v, [P.pp[0], P.pp[1]]))} od odbioru</small></button>`).join('')}</div>`; }
     if (P.pick.k === 'veh') body += `<div class="flow">W pojeździe: <em>${uq(P.q, P.g)} ${G[P.g].n}</em></div>`;
-    else if (d.m === 'in' && d.rt && P.pick.k !== 'imp') body += `<div class="mut small" style="margin:4px 0 8px">Ładunek na kurs liczy zlecenie (niżej) — do ${uq(P.mx, P.g)} naraz${LAW[P.g] && !ship ? ' na lawecie' : ''}.</div>`;
+    else if (iqOn(d) && d.rt && P.pick.k !== 'imp') body += `<div class="mut small" style="margin:4px 0 8px">Ładunek na kurs liczy zlecenie (niżej) — do ${uq(P.mx, P.g)} naraz${LAW[P.g] && !ship ? ' na lawecie' : ''}.</div>`;
     else body += `<label class="f">Ilość: ${G[P.g].n.toLowerCase()}</label><div class="qty"><input type="range" min="0" max="${P.mx}" step="${SZT(P.g) || P.mx > 50 ? 1 : P.mx > 5 ? .1 : .001}" value="${P.q}" data-in="dpQ" style="--p:${P.mx ? P.q / P.mx * 100 : 0}%"><span class="qv" id="dpQv">${uq(P.q, P.g)}</span></div>
       <div class="mut small">${LAW[P.g] && !ship ? `${P.q * LAW[P.g]} z ${VEH[u.k].sl || 0} miejsc na lawecie` : `${qty(P.q * G[P.g].w)} t z ${qty(P.mx * G[P.g].w)} t`}${P.have < Infinity ? ` · w składzie teraz ${uq(P.have, P.g)}` : ''}${SZT(P.g) ? ' · tylko całe sztuki' : ''}</div>`;
     if (!P.ready) {
@@ -5521,10 +5521,14 @@ function vDispatch() {
         body += `<label class="chk"><input type="checkbox" data-in="dpFull" ${d.full ? 'checked' : ''}> Tylko pełny ładunek (${qty(tn)} t)</label><div class="mut small" style="margin:2px 0 0 32px">${d.full
           ? `Pojazd bierze dokładnie ${qty(tn)} t i czeka w składzie, aż tyle będzie.${tn > room + 1e-6 ? ` <span class="neg">Składy w ${esc(LOC[P.pick.lid].n)} zmieszczą tylko ${qty(room)} t — zmniejsz ilość albo rozbuduj magazyn.</span>` : ''}`
           : `Odznaczone: pojazd bierze tyle, ile jest (do ${qty(tn)} t). Gdy skład jest pusty — stoi i czeka na towar.`}</div>`; }
-      if (d.m === 'in' && canRt && (d.grp || d.rt)) { const st = stById(S.L[P.drop.lid], P.drop.id), w = G[P.g].w, cap = st ? st.cap / w : 0, have = st ? st.inv[P.g] || 0 : 0, nv = d.grp ? Math.max(1, ((S.vg || []).find(x => x.id === d.grp.id) || { vs: [1] }).vs.length) : 1;
-        if (!d.iqM) d.iqM = 'tot'; if (!(d.iqX > 0)) d.iqX = d.iqM === 'need' ? 24 : d.iqM === 'tot' ? fl(Math.min(P.mx * nv * 5, Math.max(P.mx, (cap - have) || P.mx))) : d.iqM === 'fix' ? fl(Math.min(cap, P.mx * nv)) : fl(Math.max(P.mx, Math.min(cap * .5, P.mx * nv * 4)));
-        body += `<label class="f" style="margin-top:12px">Ile przywieźć?</label>
-          <div class="seg3 iqSeg iq4">${[['tot', 'Razem', 'przywieź łącznie i koniec'], ['fix', 'Stała ilość', 'poniżej połowy — dowozi całą'], ['keep', 'Zapas', 'dowozi brakującą ilość'], ['need', 'Pod zapotrzeb.', 'zapas na X godzin pracy zakładów']].map(([v, n, t]) => `<button class="${d.iqM === v ? 'on' : ''}" data-a="dpIq" data-v="${v}" title="${t}">${n}</button>`).join('')}</div>
+      const sendIq = d.m === 'send' && P.drop.k === 'st' && P.pick.k === 'st';
+      if (sendIq && canRt && (d.grp || d.rt) && (!d.iqM || d.iqM === 'all')) { d.iqM = 'all'; body += `<label class="f" style="margin-top:12px">Ile dowieźć?</label>
+          <div class="seg3 iqSeg iq5">${IQM5.map(([v, n, t]) => `<button class="${d.iqM === v ? 'on' : ''}" data-a="dpIq" data-v="${v}" title="${t}">${n}</button>`).join('')}</div>
+          <div class="mut small">Wozi wszystko, co jest w składzie, w kółko. Wybierz „Pod zapotrzeb.”, żeby dowoził tylko tyle, ile zakłady w ${esc(LOC[P.drop.lid].n)} zużyją — liczy też czas dojazdu.</div>`; }
+      else if ((d.m === 'in' || sendIq) && canRt && (d.grp || d.rt)) { const st = stById(S.L[P.drop.lid], P.drop.id), w = G[P.g].w, cap = st ? st.cap / w : 0, have = st ? st.inv[P.g] || 0 : 0, nv = d.grp ? Math.max(1, ((S.vg || []).find(x => x.id === d.grp.id) || { vs: [1] }).vs.length) : 1;
+        if (!d.iqM || d.iqM === 'all') d.iqM = 'tot'; if (!(d.iqX > 0)) d.iqX = d.iqM === 'need' ? 24 : d.iqM === 'tot' ? fl(Math.min(P.mx * nv * 5, Math.max(P.mx, (cap - have) || P.mx))) : d.iqM === 'fix' ? fl(Math.min(cap, P.mx * nv)) : fl(Math.max(P.mx, Math.min(cap * .5, P.mx * nv * 4)));
+        body += `<label class="f" style="margin-top:12px">${sendIq ? 'Ile dowieźć?' : 'Ile przywieźć?'}</label>
+          <div class="seg3 iqSeg ${sendIq ? 'iq5' : 'iq4'}">${(sendIq ? IQM5 : IQM5.slice(1)).map(([v, n, t]) => `<button class="${d.iqM === v ? 'on' : ''}" data-a="dpIq" data-v="${v}" title="${t}">${n}</button>`).join('')}</div>
           <div class="iqRow"><input type="number" min="0" step="any" inputmode="decimal" data-in="dpIqX" value="${+(+d.iqX).toFixed(3)}" aria-label="${d.iqM === 'need' ? 'Zapas na ile godzin' : 'Ilość do przywiezienia'}"><span>${d.iqM === 'need' ? 'h pracy' : esc(G[P.g].u)}</span>${d.iqM === 'need' ? [12, 24, 48].map(n => `<button data-a="dpIqH" data-v="${n}">${n} h</button>`).join('') : [1, 5, 20].map(n => `<button data-a="dpIqK" data-v="${n * nv}">${n * nv} ${pl(n * nv, 'kurs', 'kursy', 'kursów')}</button>`).join('')}</div>
           <div class="mut small" id="iqHint">${iqHint(d, P, cap, have)}</div>`; }
       const ctD = canRt && d.rt && isCtDrop(P.drop, P.g);
@@ -6050,17 +6054,19 @@ function drawDP() {
   if (on && ck !== ui.dpCam) { ui.dpCam = ck; const ps = [...pts.map(p => [p.la, p.lo]), ...lines.flatMap(l => l.geo.map(c => [c[1], c[0]]))]; if (ps.length) fitPts(ps, 14, 45); }
   if (!on) ui.dpCam = null;
 }
-function iqNew(P, d, extra) { // nowy przywóz z ilością (razem / zapas)
-  if (!d || d.m !== 'in' || !(d.iqX > 0) || !P.drop || P.drop.k !== 'st') return null; const id = 'iq' + Date.now().toString(36) + Math.floor(Math.random() * 1e4);
+const IQM5 = [['all', 'Ile jest', 'wozi wszystko, co jest w składzie'], ['tot', 'Razem', 'przywieź łącznie i koniec'], ['fix', 'Stała ilość', 'poniżej połowy — dowozi całą'], ['keep', 'Zapas', 'dowozi brakującą ilość'], ['need', 'Pod zapotrzeb.', 'zapas na X godzin pracy zakładów']];
+const iqOn = d => !!d && (d.m === 'in' || (d.m === 'send' && !!d.iqM && d.iqM !== 'all' && !!d.drop && d.drop.k === 'st' && !!d.pick && d.pick.k === 'st')); // przywóz zawsze; kurs z własnych składów — gdy wybrano ilość
+function iqNew(P, d, extra) { // nowy przywóz/kurs z ilością (razem / stała / zapas / pod zapotrzebowanie)
+  if (!iqOn(d) || !(d.iqX > 0) || !P.drop || P.drop.k !== 'st') return null; const id = 'iq' + Date.now().toString(36) + Math.floor(Math.random() * 1e4);
   (S.iq = S.iq || {})[id] = { id, m: ['keep', 'fix', 'need'].includes(d.iqM) ? d.iqM : 'tot', x: +d.iqX, done: 0, lid: P.drop.lid, mid: P.drop.id, n: stripN(P.drop), g: P.g, t0: S.clock, ...(extra || {}) }; return id; }
 function dpRte(P, g, want, full) { const r = { pk: P.pick, dr: P.drop, g, want, full: !!full, rt2: { km: P.r1.km, s: P.r1.s }, auto: rAuto(P.drop, g, ui.dp), after: ui.dp.after || 'best' }, iq = iqNew(P, ui.dp); if (iq) r.iq = iq; return r; }
 function dpLaunch() { // wyjazd zaplanowanego kursu
   advance(S, gNow());
   const P = dpPlan(); if (!P || !P.ready || !(P.q > 0)) { render(true); return; }
-  const { u, ship } = P, g = P.g, want = ui.dp.m === 'in' && ui.dp.rt && ['tot', 'fix'].includes(ui.dp.iqM) && ui.dp.iqX > 0 ? fl(Math.min(P.q, ui.dp.iqX)) : P.q; let fee = 0;
+  const { u, ship } = P, g = P.g, want = iqOn(ui.dp) && ui.dp.rt && ['tot', 'fix'].includes(ui.dp.iqM) && ui.dp.iqX > 0 ? fl(Math.min(P.q, ui.dp.iqX)) : P.q; let fee = 0;
   if (ui.dp.addQ && P.pick.k !== 'veh' && uRq(u).length) { // kolejne zlecenie do kolejki pojazdu
     if (!ship && grpOf(u)) { toast('Pojazd jest w grupie — zlecenia dodaj w grupie'); render(true); return; }
-    if (ui.dp.m === 'in' && !(ui.dp.iqX > 0)) { toast('Ustaw, ile przywieźć'); return; }
+    if (iqOn(ui.dp) && !(ui.dp.iqX > 0)) { toast('Ustaw, ile przywieźć'); return; }
     const r = dpRte(P, g, want, ui.dp.full && P.pick.k === 'st'), cur = u.r, a = [...uRq(u), r]; rtRev(P.pp, P.dp);
     u.rq = a; u.rqi = u.rqi ?? a.indexOf(cur); u.r = cur;
     if (u.st === 'idle' && !u.pend && !(u.q > 0)) { u.wait = ''; routeNext(S, u, ship); }
@@ -6563,7 +6569,7 @@ function act(a, d) {
     case 'grpRt': { const gr = (S.vg || []).find(x => x.id == d.id); if (!gr) return; if (!gr.vs.length) { toast('Najpierw dodaj pojazdy do grupy'); return; }
       $('modal').hidden = true; ui.tab = 'logistyka'; ui.dp = { m: ['buy', 'in'].includes(d.v) ? d.v : 'send', st: 0, dir: 1, rt: true, grp: { id: gr.id, i: +d.i, add: !!d.q } }; if (ui.snap === 'peek') setSnap('half'); break; }
     case 'dpGrpSave': { const P = dpPlan(), dg = ui.dp && ui.dp.grp, gr = dg && (S.vg || []).find(x => x.id === dg.id); if (!P || !gr || !gr.sch[dg.i] || !(P.q > 0)) return;
-      if (ui.dp.m === 'in' && !(ui.dp.iqX > 0)) { toast('Ustaw, ile przywieźć'); return; }
+      if (iqOn(ui.dp) && !(ui.dp.iqX > 0)) { toast('Ustaw, ile przywieźć'); return; }
       const t = { pk: P.pick, dr: P.drop, g: P.g, wantT: P.q >= P.mx - 1e-9 ? 0 : P.q * G[P.g].w, full: !!(ui.dp.full && P.pick.k === 'st'), auto: rAuto(P.drop, P.g, ui.dp), after: ui.dp.after || 'best', rt2: P.r1 ? { km: P.r1.km, s: P.r1.s } : null };
       { const iq = iqNew(P, ui.dp, { gr: gr.id }); if (iq) t.iq = iq; }
       const x = gr.sch[dg.i], n0 = slotRq(x).length; slotSet(x, dg.add ? [...slotRq(x), t] : [t]);
