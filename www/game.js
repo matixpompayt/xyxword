@@ -4744,10 +4744,10 @@ function xkRun(s, x) { // partie kontraktu: wysyłka, dotarcie, zapłata, kary
         const L = s.L[x.lid], av = L ? xkSrc(L, x).reduce((a, st) => a + (st.inv[g] || 0), 0) : 0;
         if (!bt.w && s.clock >= Td - 12 * HOUR && s.clock < Td && av < D.q - 1e-6) { bt.w = 1; addNews(s, `⚠️ Za ${durTxt(Td - s.clock)} wysyłka do ${D.fn}: potrzeba ${uq(D.q, g)} ${G[g].n}, w ${LOC[x.lid].n} jest ${uq(av, g)}`); if (S === s) toast(`⚠️ Brakuje towaru na eksport do ${D.fn}`); ch = true; }
         if (s.clock < Td) continue;
-        let got = 0; if (L) for (const st of xkSrc(L, x)) { const need = D.q - got; if (need <= 1e-9) break; const tk = qI(g, Math.min(st.inv[g] || 0, need)); if (tk > 1e-9) got += takeSt(L, st.id, g, tk, `kontrakt → ${D.fn}`); }
-        got = Math.min(D.q, got); const pay = got > 0 && C.ok ? C.me * got / D.q : 0; if (pay > 0) { payC(s, curOf(x.lid), pay); fin(s, 'eksp', -pay); }
+        const want = xkWant(x, L); let got = 0; if (L) for (const st of xkSrc(L, x)) { const need = want - got; if (need <= 1e-9) break; const tk = qI(g, Math.min(st.inv[g] || 0, need)); if (tk > 1e-9) got += takeSt(L, st.id, g, tk, `kontrakt → ${D.fn}`); }
+        got = Math.min(want, got); const pay = got > 0 && C.ok ? C.me * got / D.q : 0; if (pay > 0) { payC(s, curOf(x.lid), pay); fin(s, 'eksp', -pay); }
         Object.assign(bt, { st: 'go', q: got, t1: Ti, c: pay });
-        addNews(s, got < D.q - 1e-6 ? `⚠️ Kontrakt ${D.fn}: wysłano tylko ${uq(got, g)} z ${uq(D.q, g)} ${G[g].n} — zabrakło towaru` : `📤 Partia ${i + 1}/${D.n} dla ${D.fn}: ${uq(got, g)} ${G[g].n}${D.dl === 'exw' ? ' — kupiec odebrał z magazynu' : ` — ${IMM[D.m] ? IMM[D.m].ic : '🚚'} dotrze za ${durTxt(Ti - s.clock)}`}`); ch = true;
+        addNews(s, got < D.q - 1e-6 ? `⚠️ Kontrakt ${D.fn}: wysłano tylko ${uq(got, g)} z ${uq(D.q, g)} ${G[g].n} — zabrakło towaru` : `📤 Partia ${i + 1}/${D.n} dla ${D.fn}: ${uq(got, g)} ${G[g].n}${got > D.q + 1e-6 ? ` (+${uq(got - D.q, g)} ponad umowę)` : ''}${D.dl === 'exw' ? ' — kupiec odebrał z magazynu' : ` — ${IMM[D.m] ? IMM[D.m].ic : '🚚'} dotrze za ${durTxt(Ti - s.clock)}`}`); ch = true;
       } else {
         if (s.clock < Td) continue;
         const cost = D.p * D.q;
@@ -4834,7 +4834,7 @@ function xkPageHtml() {
     const b = x.bids.find(y => y.id === D.bid);
     const C = xkCost(x, D.flid, D), hS = C.ok && D.dl !== 'exw' ? C.h : 0, cov = x.dir === 'sell' ? xkCover(x) : {};
     h += `<div class="vSecH">Umowa z: ${flag(D.cc)} ${esc(D.fn)} <em class="grow">${esc(LOC[D.flid] ? LOC[D.flid].n : '')}</em></div>`;
-    if (x.st === 'on') h += xkTodo(x, C);
+    if (x.st === 'on') h += xkTodo(x, C) + (x.dir === 'sell' ? xkTkBox(x) : '');
     h += xkTerms(x, D);
     h += `<div class="vSecH">Partie</div><div class="xkBs">${Array.from({ length: D.n }, (_, i) => { const bt = D.b[i] || { st: 'wait' }, Ti = D.t0 + (D.d0 + i * D.ev) * DAY, Td = Ti - hS * HOUR, cv = cov[i];
       const t = bt.st === 'wait' ? (x.dir === 'sell' ? `${D.dl === 'exw' ? 'odbiór z magazynu' : 'wysyłka'} za ${durTxt(Td - S.clock)}${cv ? cv.ok ? ' · <span class="pos">✓ towar jest</span>' : ` · <span class="neg">brakuje ${uq(cv.miss, g)}</span>` : ''}` : `${D.dl === 'exw' ? 'gotowa u sprzedawcy' : 'sprzedawca wysyła'} za ${durTxt(Td - S.clock)}`) : bt.st === 'go' ? (x.dir === 'sell' ? `w drodze — ${uq(bt.q, g)}, zapłata za ${durTxt(Ti - S.clock)}` : `w drodze — ${uq(bt.q, g)}, dotrze za ${durTxt(Ti - S.clock)}`) : bt.st === 'ok' ? (x.dir === 'sell' ? `✅ ${uq(bt.q, g)} · ${mL(bt.rev || 0, x.lid)}` : `✅ ${uq(bt.q, g)} dostarczone`) : bt.st === 'part' ? `⚠️ tylko ${uq(bt.q, g)} · kara` : bt.st === 'cut' ? '✂️ anulowana' : '❌ przepadła';
@@ -4842,6 +4842,20 @@ function xkPageHtml() {
     h += `<div class="btns" style="margin-top:10px">${b ? `<button class="btn" data-a="xcOpen" data-id="${x.id}" data-b="${b.id}">💬 Rozmowa</button>` : ''}${x.st === 'on' ? `<button class="btn" data-a="xkDrop" data-id="${x.id}">${ui.xkArm === x.id ? `Zerwać? Kara ${mL(xkPen(x), x.lid)}` : 'Zerwij umowę'}</button>` : ''}</div>`;
   }
   return h + '</div>';
+}
+const XK_CAP = 3; // kupiec weźmie najwyżej 3× partię z umowy na raz
+function xkWant(x, L) { // ile oddać przy odbiorze/wysyłce: według umowy, wszystko z magazynu albo wpisana ilość (nie mniej niż partia, najwyżej 3×)
+  const D = x.deal, g = x.g, cap = D.q * XK_CAP;
+  if (D.tk === 'all') { const st = L && stById(L, x.sid); return qI(g, Math.min(cap, Math.max(D.q, st ? st.inv[g] || 0 : 0))); }
+  if (D.tk === 'fix') return qI(g, clamp(+D.tkq || D.q, D.q, cap));
+  return D.q;
+}
+function xkTkBox(x) { // ustawienie: ile oddać przy każdym odbiorze
+  const D = x.deal, g = x.g, L = S.L[x.lid], st = L && stById(L, x.sid), tk = D.tk || 'deal', w = xkWant(x, L);
+  return `<label class="f" style="margin-top:4px">Ile oddać przy ${D.dl === 'exw' ? 'odbiorze' : 'wysyłce'}?</label>
+    <div class="seg3 xkTk">${[['deal', `Wg umowy`, uq(D.q, g)], ['all', 'Wszystko z magazynu', st ? uq(st.inv[g] || 0, g) : '—'], ['fix', 'Ile wpiszę', '']].map(([v, n, d]) => `<button class="${tk === v ? 'on' : ''}" data-a="xkTk" data-id="${x.id}" data-v="${v}">${n}${d ? `<small>${d}</small>` : ''}</button>`).join('')}</div>
+    ${tk === 'fix' ? `<div class="row" style="gap:8px;margin-top:6px"><input type="number" inputmode="decimal" min="${D.q}" max="${D.q * XK_CAP}" step="any" data-in="xkTkQ" data-id="${x.id}" value="${+(+(D.tkq || D.q)).toFixed(3)}" style="flex:1"><span class="mut small">${G[g].u} na raz</span></div>` : ''}
+    <div class="mut small" style="margin:4px 2px 8px">${tk === 'deal' ? `Kupiec bierze dokładnie ${uq(D.q, g)}.` : `Teraz oddasz ${uq(w, g)} — nadwyżkę kupiec płaci po cenie z umowy, ${mL(D.p, x.lid)}/${G[g].u} (na raz od ${uq(D.q, g)} do ${uq(D.q * XK_CAP, g)}). Pilnuj, żeby zostało na kolejne partie — brak to kara.`}</div>`;
 }
 function xkCover(x) { // czy obecny zapas w mieście wystarczy na kolejne partie — liczone razem ze wszystkimi kontraktami sprzedaży tego towaru z tej miejscowości
   const g = x.g, L = S.L[x.lid]; if (!L) return {}; let av = xkSrc(L, x).reduce((a, z) => a + (z.inv[g] || 0), 0); const ev = [];
@@ -4862,6 +4876,7 @@ function xkTodo(x, C) { // co gracz ma zrobić — jasno, na górze umowy
   return `<div class="xkDo ${c0 && !c0.ok ? 'bad' : ''}">${how}<div style="margin-top:6px">Twoja rola: w chwili ${D.dl === 'exw' ? 'odbioru' : 'wysyłki'} musi być <b>${uq(D.q, g)}</b> w ${esc(LOC[x.lid].n)} — gra bierze najpierw z tego magazynu, potem z innych magazynów, placu i zakładów, które to produkują. Teraz jest <b>${uq(av, g)}</b>${c0 ? c0.ok ? ' — <span class="pos">na najbliższą partię wystarczy</span>' : ` — <span class="neg">na najbliższą partię brakuje ${uq(c0.miss, g)}</span>` : ''}. Brak = kara 25% wartości braku.</div></div>`;
 }
 const xkPen = x => { const D = x.deal; if (!D) return 0; const left = D.n - D.b.filter(z => z.st !== 'wait').length; return left * D.q * D.p * .1; };
+function xkPageRef() { const m = $('modal'); if (!m.hidden && m.querySelector('.xkS')) { const html = xkPageHtml(); morph(m, html); ui.xH = html; } }
 function xkPage(id) { ui.xp = id; ui.xc = null; const m = $('modal'); m.hidden = false; ui.xH = xkPageHtml(); m.innerHTML = ui.xH; if (!ui.xH) m.hidden = true; }
 function xfEst(x, b, o) { // co z tego wyjdzie: Twoje koszty i wynik
   if (!b) return ''; const C = xkCost(x, b.flid, o), g = x.g, u = G[g].u;
@@ -6863,6 +6878,7 @@ function act(a, d) {
     case 'wcGo': { const k = ui.wcK ?? .1; if (wcApply(k)) { toast(`✂️ Płace obniżone o ${Math.round(k * 100)}%`); wcSheet(); } break; }
     case 'wcRest': if (S.wcut && S.wcut.st !== 'done') { wcRestore(); toast('🤝 Płace przywrócone'); if (!$('modal').hidden && $('modal').querySelector('.wcS')) wcSheet(); } break;
     case 'xkOpen': ui.xkArm = null; xkPage(d.id); return;
+    case 'xkTk': { const x = (S.xk || []).find(y => y.id === d.id); if (!x || !x.deal) return; x.deal.tk = d.v; if (d.v === 'fix' && !x.deal.tkq) x.deal.tkq = x.deal.q * 2; xkPageRef(); break; }
     case 'xkDel': { const x = (S.xk || []).find(y => y.id === d.id); if (!x || x.st !== 'open') return; if (ui.xkArm !== d.id) { ui.xkArm = d.id; xkPage(d.id); return; } ui.xkArm = null;
       x.st = 'end'; x.te = S.clock; for (const b of x.bids) if (b.st === 'talk') { b.st = 'gone'; b.due = null; xkSay(b, 'sys', 'Oferta wycofana.'); } if (x.doc) { ktSettle(x.doc); x.doc = null; } toast('Oferta wycofana'); xkPage(d.id); break; }
     case 'xkDrop': { const x = (S.xk || []).find(y => y.id === d.id); if (!x || x.st !== 'on') return; if (ui.xkArm !== d.id) { ui.xkArm = d.id; xkPage(d.id); return; } ui.xkArm = null;
@@ -7034,6 +7050,7 @@ document.addEventListener('change', e => {
     else if (f === 'pl') N.pl = t.checked; else N[f] = ['n', 'ev', 'd0'].includes(f) ? +t.value : t.value;
     setTimeout(xkNewSheet); return; } // po zdarzeniu — nie podmieniamy pola w trakcie opuszczania go
 
+  else if (k === 'xkTkQ') { const x = (S.xk || []).find(y => y.id === t.dataset.id); if (!x || !x.deal) return; x.deal.tkq = qI(x.g, clamp(+String(t.value).replace(',', '.') || x.deal.q, x.deal.q, x.deal.q * XK_CAP)); save(); setTimeout(xkPageRef); return; }
   else if (k === 'xf') { if (!ui.xf) return; const f = t.dataset.k; if (f === 'p') ui.xf.pv = t.value; else ui.xf[f] = ['n', 'ev', 'd0'].includes(f) ? +t.value : t.value; setTimeout(xcSheet); return; }
   else if (k === 'imG') { if (ui.im) { ui.im.g = t.value || null; ui.im.o = null; ui.im.m = null; ui.im.q = 0; imSheet(); } return; }
   else if (k === 'imCc') { if (ui.im) { ui.im.cc = t.value; const l = Object.keys(S.L).find(x => LOC[x].cc === t.value && imMags(t.value).some(y => y.lid === x)) || Object.keys(S.L).find(x => LOC[x].cc === t.value); if (l) ui.im.tl = l; ui.im.o = null; ui.im.m = null; ui.im.to = null; imSheet(); } return; }

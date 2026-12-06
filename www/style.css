@@ -1493,3 +1493,4 @@ i.xkDot{display:inline-grid;place-items:center;min-width:18px;height:18px;paddin
 .crAid{margin-top:10px}.crAid>b{display:block;font-size:14px}.crAid .xkCh:disabled{opacity:.55}
 .xkDo{background:var(--surf2);border:1px solid var(--line);border-left:3px solid var(--ok);border-radius:12px;padding:10px 12px;margin:0 0 8px;font-size:13.5px;line-height:1.45}
 .xkDo.bad{border-left-color:var(--bad)}
+.xkTk button{display:flex;flex-direction:column;align-items:center;line-height:1.2;min-height:44px;font-size:12px}.xkTk button small{font-size:10.5px;font-weight:500;opacity:.8}
