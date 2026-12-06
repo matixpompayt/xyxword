@@ -5724,6 +5724,27 @@ function renderTop() {
   if (wb && wb.innerHTML !== html) wb.innerHTML = html; void nw;
   $('seasonFill').style.width = ((S.hour % SEASON_H) / SEASON_H * 100) + '%';
 }
+// ----- morph: podmienia w DOM tylko to, co się zmieniło — animacje nie startują od nowa, przewinięcie, obrazki i fokus zostają -----
+const MTPL = document.createElement('template');
+function morph(el, html) { MTPL.innerHTML = html; mKids(el, MTPL.content); MTPL.innerHTML = ''; }
+const mSame = (a, b) => a.nodeType === b.nodeType && a.nodeName === b.nodeName && (a.nodeType !== 1 || (a.id === b.id && a.getAttribute('data-a') === b.getAttribute('data-a')));
+function mAttrs(o, n) {
+  for (let i = o.attributes.length - 1; i >= 0; i--) { const at = o.attributes[i].name; if (!n.hasAttribute(at) && !(at === 'open' && o.tagName === 'DETAILS')) o.removeAttribute(at); }
+  for (const { name, value } of n.attributes) if (o.getAttribute(name) !== value) o.setAttribute(name, value); }
+function mKids(a, b) {
+  let o = a.firstChild;
+  for (const n of [...b.childNodes]) {
+    if (!o) { a.appendChild(n); continue; }
+    const nx = o.nextSibling;
+    if (!mSame(o, n)) a.replaceChild(n, o);
+    else if (o.nodeType !== 1) { if (o.nodeValue !== n.nodeValue) o.nodeValue = n.nodeValue; }
+    else if (/^(INPUT|TEXTAREA|SELECT)$/.test(o.tagName)) { if (o !== document.activeElement && o.outerHTML !== n.outerHTML) a.replaceChild(n, o); } // pole, w którym piszesz, zostaje nietknięte
+    else { mAttrs(o, n); mKids(o, n); }
+    o = nx;
+  }
+  while (o) { const nx = o.nextSibling; a.removeChild(o); o = nx; } }
+{ const m = document.getElementById('modal'); if (m && window.MutationObserver) { let was = m.hidden, t;
+  new MutationObserver(() => { if (was && !m.hidden) { m.classList.add('op'); clearTimeout(t); t = setTimeout(() => m.classList.remove('op'), 450); } was = m.hidden; }).observe(m, { attributes: true, attributeFilter: ['hidden'] }); } }
 function render(force) {
   if (!S) return;
   renderTop();
@@ -5734,9 +5755,10 @@ function render(force) {
   const v = $('view');
   if (!VIEWS[ui.tab]) ui.tab = v2() ? 'pulpit' : 'firma';
   if (v2()) document.body.dataset.sec = SEC2[ui.tab] || 'd';
-  v.innerHTML = (v2() && (ui.tab === 'magazyn' || ui.tab === 'gielda') ? hSeg2() : '') + VIEWS[ui.tab]();
-  if (ui.bsh) { const m = $('modal'), sh = m.querySelector('.bshS'); if (m.hidden || !sh) ui.bsh = null; else { const x = bSheetHtml(); if (!x) { m.hidden = true; ui.bsh = null; } else if (x !== ui.bshH) { const y = sh.scrollTop; m.innerHTML = x; ui.bshH = x; const s2 = m.querySelector('.bshS'); if (s2) s2.scrollTop = y; } } }
-  if (ui.vsh) { const m = $('modal'), sh = m.querySelector('.vshS'); if (m.hidden || !sh || ui.dp) ui.vsh = null; else { const x = vSheetHtml(); if (!x) { m.hidden = true; ui.vsh = null; } else if (x !== ui.vshH) { const y = sh.scrollTop; m.innerHTML = x; ui.vshH = x; const s2 = m.querySelector('.vshS'); if (s2) s2.scrollTop = y; } } }
+  { const html = (v2() && (ui.tab === 'magazyn' || ui.tab === 'gielda') ? hSeg2() : '') + VIEWS[ui.tab](), k = ui.tab + (v2() ? 2 : 1);
+    if (ui.vK !== k || !v.firstChild) { v.innerHTML = html; ui.vK = k; } else { morph(v, html); if (v.classList.contains('enter')) [...v.children].forEach((c, i) => c.style.setProperty('--i', Math.min(i, 12))); } }
+  if (ui.bsh) { const m = $('modal'), sh = m.querySelector('.bshS'); if (m.hidden || !sh) ui.bsh = null; else { const x = bSheetHtml(); if (!x) { m.hidden = true; ui.bsh = null; } else if (x !== ui.bshH) { morph(m, x); ui.bshH = x; } } }
+  if (ui.vsh) { const m = $('modal'), sh = m.querySelector('.vshS'); if (m.hidden || !sh || ui.dp) ui.vsh = null; else { const x = vSheetHtml(); if (!x) { m.hidden = true; ui.vsh = null; } else if (x !== ui.vshH) { morph(m, x); ui.vshH = x; } } }
   if (ui.tab === 'bazar') { const c = v.querySelector('.bzCats'), on = c && c.querySelector('.on'); if (c) c.scrollLeft = ui.bzCatX ?? (on ? Math.max(0, on.offsetLeft - (c.clientWidth - on.offsetWidth) / 2) : 0); }
   if (ui.dpTop) { ui.dpTop = false; v.scrollTop = 0; }
   if (ui.tab !== ui.animTab && !RM) { // wejście zakładki: karty wjeżdżają kaskadowo
@@ -5762,7 +5784,7 @@ function render(force) {
   }
 }
 function renderUpd() {
-  $('upd').innerHTML = ui.update ? `<div class="updbar"><div class="grow" style="flex:1"><b>Nowa wersja ${esc(ui.update.v)}</b><div class="mut small">Masz ${esc(VERSION)}</div></div><button class="btn p s" data-a="getUpd">${IS_WEB() ? 'Odśwież' : 'Pobierz'}</button></div>` : '';
+  morph($('upd'), ui.update ? `<div class="updbar"><div class="grow" style="flex:1"><b>Nowa wersja ${esc(ui.update.v)}</b><div class="mut small">Masz ${esc(VERSION)}</div></div><button class="btn p s" data-a="getUpd">${IS_WEB() ? 'Odśwież' : 'Pobierz'}</button></div>` : '');
 }
 let toastT;
 function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 2200); }

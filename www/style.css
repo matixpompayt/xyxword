@@ -571,7 +571,7 @@ details.vgrp summary small{font-size:12.5px;color:var(--mut)}
 @keyframes drive{0%{transform:none}40%{transform:translateX(-6px)}100%{transform:translateX(320px)}}
 #view.enter>*{animation:rise .45s var(--ease2) both;animation-delay:calc(var(--i,0)*40ms)}
 .modal:not([hidden]){animation:fade .2s ease}
-.modal .sheet{animation:up .4s var(--ease)}
+.modal.op .sheet{animation:up .4s var(--ease)}
 .cashv.up{animation:flashUp .7s ease}
 .cashv.down{animation:flashDn .7s ease}
 .tut:not([hidden]){animation:rise .4s var(--ease2)}
