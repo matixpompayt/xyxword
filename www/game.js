@@ -343,7 +343,7 @@ const B = {
   fab_agd:   { n: 'Fabryka AGD',           d: 'mech', t: 2, c: [10, 1500],     in: { stal: .04, plastik: .015, kable: .002 }, out: { agd: 1 } },
   fab_row:   { n: 'Fabryka rowerów',       d: 'mech', t: 2, c: [5, 1000],      in: { stal: .008, aluminium: .006, opony: .2 }, out: { rowery: 1 } },
   fab_trak:  { n: 'Fabryka traktorów',     d: 'mech', t: 2, c: [.1, 15],       in: { stal: 4, opony: 4, paliwo: .1 }, out: { traktory: 1 } },
-  fab_aut:   { n: 'Fabryka samochodów',    d: 'mech', t: 2, c: [1, 180],       in: { stal: 1, plastik: .2, chipy: .1, opony: 5 }, out: { auta: 1 } }, // Hyundai Ulsan ~1,5 mln/rok
+  fab_aut:   { n: 'Fabryka samochodów',    d: 'mech', t: 2, c: [1, 180],       in: { stal: 1, plastik: .2, chipy: .1, opony: 5, paliwo: .045 }, out: { auta: 1 } }, // Hyundai Ulsan ~1,5 mln/rok; paliwo: 60 l benzyny na auto ≈ 45 kg
 };
 // ===== POZIOMY I KOSZTY =====
 const LVMAX = 10, T0 = 72, T0UP = 48;                     // 10 poziomów; budowa zwraca się w ~150 h gry
@@ -5102,7 +5102,7 @@ function revEst(f, g, q, lid) {
 // ===== TRANSPORT: nowy kurs — mapa + panel od dołu =====
 const VIC = { van: '🚐', truck: '🚚', tir: '🚛', law4: '🚚', law8: '🚛', law12: '🚛' };
 const uIc = (u, ship) => ship ? '🚢' : VIC[u.k] || '🚚';
-const GIC = { opony: '🛞', chipy: '💻', auta: '🚗', stal: '🔩', wegiel: '⚫', ruda: '🪨' };
+const GIC = { paliwo: '⛽', ropa: '🛢️', opony: '🛞', chipy: '💻', auta: '🚗', stal: '🔩', wegiel: '⚫', ruda: '🪨' };
 const gIc = g => GIC[g] || (DEP.find(x => x.id === GDEP(g)) || {}).i || '📦';
 const stIc = st => st.k === 'm' ? '🏬' : st.k === 'y' ? '🧱' : (DEP.find(x => x.id === (B[st.o.t] || {}).d) || {}).i || '🏭';
 const idleU = u => u.st === 'idle' && !u.r && !u.pend;
