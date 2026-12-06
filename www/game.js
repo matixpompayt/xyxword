@@ -4262,7 +4262,10 @@ function bStock(lid, b) { // ile czego jest: wsad (u siebie / na działce / w dr
   const ins = Object.entries(d.in || {}).filter(([g]) => G[g]).map(([g, v]) => { const own = inv[g] || 0, here = locQ(L, b, g), tr = trIn(L, b, g), r = v * ph;
     const at = SL.filter(st => (st.inv[g] || 0) > 1e-6).map(st => [st.k === 'b' ? (st.o === b ? 'w zakładzie' : st.n) : st.k === 'm' ? 'w magazynie' : 'na placu', st.inv[g]]);
     return { g, own, here, tr, at, r, h: r > 0 ? (here + tr) / r : Infinity, hb: (here + tr) / (r || v * pn || 1) }; });
-  const outs = Object.entries(d.out).filter(([g]) => G[g]).map(([g, v]) => ({ g, own: inv[g] || 0, all: invOf(L, g), r: v * ph * locF(S, lid, d, g) }));
+  const outs = Object.entries(d.out).filter(([g]) => G[g]).map(([g, v]) => { const here = locQ(L, b, g), ow = SL.find(st => st.o === b), out = ow ? (L.tr || []).filter(x => x.g === g && x.fn === ow.n).reduce((a, x) => a + x.q, 0) : 0;
+    const at = SL.filter(st => (st.inv[g] || 0) > 1e-6).map(st => [st.k === 'b' ? (st.o === b ? 'w zakładzie' : st.n) : st.k === 'm' ? 'w magazynie' : 'na placu', st.inv[g]]);
+    const sc = SL.reduce((a, st) => a + (st.cap || 0), 0);
+    return { g, own: inv[g] || 0, here, at, all: invOf(L, g), out, sc, r: v * ph * locF(S, lid, d, g) }; });
   return { ins, outs, w: invW(inv), cap: capB(b) }; }
 const hLv = h => h < .75 ? 'lo' : h < 2 ? 'md' : '';
 const hTxt = h => !isFinite(h) ? '' : h < 1 ? `${Math.max(0, Math.round(h * 60))} min` : h < 48 ? `${(Math.round(h * 10) / 10).toString().replace('.', ',')} h` : `${Math.round(h / 24)} dni`;
@@ -4275,12 +4278,13 @@ function bStkHtml(lid, b) { // sekcja „Zapasy” w karcie zakładu
   if (k.ins.length) h += `<div class="skG">Wsad <span>dostępne na działce · pasek: zapas na 24 h</span></div>` + k.ins.map(x => row(x.g, x.here, 0, x.hb / 24, hLv(x.h),
     [x.r > 0 ? (x.h < 1e-3 ? '<span class="neg">brak — produkcja stoi</span>' : `starczy na ${hTxt(x.h)}`) : '', x.r > 0 ? `zużycie ${uq(x.r, x.g)}/h` : '',
      x.at.length > 1 || (x.at[0] && x.at[0][0] !== 'w zakładzie') ? x.at.map(([n, q]) => `${n} ${uq(q, x.g)}`).join(', ') : '', x.tr > 1e-6 ? `🚜 w drodze ${uq(x.tr, x.g)}` : ''].filter(Boolean).join(' · '))).join('');
-  if (k.outs.length) h += `<div class="skG">Wyrób</div>` + k.outs.map(x => row(x.g, x.own, 0, x.own * G[x.g].w / k.cap, '',
-    [x.r > 0 ? `+${uq(x.r, x.g)}/h` : '', x.all - x.own > 1e-6 ? `razem w ${esc(LOC[lid].n)}: ${uq(x.all, x.g)}` : ''].filter(Boolean).join(' · '))).join('');
+  if (k.outs.length) h += `<div class="skG">Wyrób <span>na działce, na bieżąco · pasek: zajęte miejsce</span></div>` + k.outs.map(x => row(x.g, x.here, 0, x.sc > 0 ? x.here * G[x.g].w / x.sc : 0, '',
+    [x.r > 0 ? `+${uq(x.r, x.g)}/h` : '', x.at.length > 1 || (x.at[0] && x.at[0][0] !== 'w zakładzie') ? x.at.map(([n, q]) => `${n} ${uq(q, x.g)}`).join(', ') : '',
+     x.out > 1e-6 ? `🚜 wiezie na inną działkę ${uq(x.out, x.g)}` : '', x.all - x.here > 1e-6 ? `razem w ${esc(LOC[lid].n)}: ${uq(x.all, x.g)}` : ''].filter(Boolean).join(' · '))).join('');
   return h + '</div>'; }
 function bSkLine(lid, b) { // krótko w wierszu: wsad (kolor = na ile starczy) → wyroby
   const k = bStock(lid, b); if (!k) return '';
-  const i = k.ins.map(x => `<span class="${hLv(x.h)}">${G[x.g].n} <b>${qty(x.here)}</b></span>`).join(' · '), o = k.outs.map(x => `${G[x.g].n} <b>${qty(x.own)}</b> ${G[x.g].u}`).join(' · ');
+  const i = k.ins.map(x => `<span class="${hLv(x.h)}">${G[x.g].n} <b>${qty(x.here)}</b></span>`).join(' · '), o = k.outs.map(x => `${G[x.g].n} <b>${qty(x.here)}</b> ${G[x.g].u}`).join(' · ');
   return `<span class="bSkL">${i ? i + ' → ' : '📦 '}${o}</span>`; }
 function bRow(lid, b) {
   const d = B[b.t], st = bStat(lid, b), u = unitEcon(lid, b) || [], mg = mainG(b.t), e = b.ek, rate = e && e.h > .5 && e.o[mg] ? e.o[mg] / e.h : 0, ph = u.reduce((a, x) => a + x.prof * x.rate, 0);
@@ -4302,6 +4306,7 @@ function vProd2() {
   return h; }
 function bSheetHtml() { const [lid, id] = ui.bsh || [], L = S.L[lid], b = L && L.bld.find(x => x.id == id); if (!b) return '';
   return `<div class="sheet bshS"><div class="row" style="margin-bottom:8px"><span class="grow mut small">Zakład · ${esc(LOC[lid].n)}</span><button class="btn s" data-a="close">Zamknij</button></div>${bCardHtml(lid, b)}</div>`; }
+function bshRef() { if (ui.bsh) { const m = $('modal'), sh = m.querySelector('.bshS'); if (m.hidden || !sh) ui.bsh = null; else { const x = bSheetHtml(); if (!x) { m.hidden = true; ui.bsh = null; } else if (x !== ui.bshH) { morph(m, x); ui.bshH = x; } } } }
 function bSheet(lid, id) { ui.bsh = [lid, id]; const m = $('modal'); m.hidden = false; ui.bshH = bSheetHtml(); m.innerHTML = ui.bshH; if (!ui.bshH) { m.hidden = true; ui.bsh = null; } }
 function bCardHtml(lid, b) { // pełna karta zakładu (Produkcja i okno zakładu)
     const d = B[b.t], k = capQ(b.t, b.l) * (1 + .08 * S.perk.prod), uc = upCost(b), mg = mainG(b.t);
@@ -6385,7 +6390,7 @@ function render(force) {
   if (v2()) document.body.dataset.sec = SEC2[ui.tab] || 'd';
   { const html = (v2() && (ui.tab === 'magazyn' || ui.tab === 'gielda') ? hSeg2() : '') + VIEWS[ui.tab](), k = ui.tab + (v2() ? 2 : 1);
     if (ui.vK !== k || !v.firstChild) { v.innerHTML = html; ui.vK = k; } else { morph(v, html); if (v.classList.contains('enter')) [...v.children].forEach((c, i) => c.style.setProperty('--i', Math.min(i, 12))); } }
-  if (ui.bsh) { const m = $('modal'), sh = m.querySelector('.bshS'); if (m.hidden || !sh) ui.bsh = null; else { const x = bSheetHtml(); if (!x) { m.hidden = true; ui.bsh = null; } else if (x !== ui.bshH) { morph(m, x); ui.bshH = x; } } }
+  bshRef();
   if (ui.vsh) { const m = $('modal'), sh = m.querySelector('.vshS'); if (m.hidden || !sh || ui.dp) ui.vsh = null; else { const x = vSheetHtml(); if (!x) { m.hidden = true; ui.vsh = null; } else if (x !== ui.vshH) { morph(m, x); ui.vshH = x; } } }
   xkRefresh();
   if (ui.tab === 'bazar') { const c = v.querySelector('.bzCats'), on = c && c.querySelector('.on'); if (c) c.scrollLeft = ui.bzCatX ?? (on ? Math.max(0, on.offsetLeft - (c.clientWidth - on.offsetWidth) / 2) : 0); }
@@ -7881,7 +7886,7 @@ function loop() { // co sekundę: symulacja do teraz, animacja pojazdów; render
   if (n % 30 === 0) save();
   if (ui.seasonEnd) { ui.seasonEnd = false; toast(`Koniec sezonu! Miejsce ${S.lastSeason.pos}, +${S.lastSeason.pp} pkt prestiżu`); }
   const xch = xkTick(S);
-  if (n % 5 === 0 || S.hour !== h0 || xch) render(false); else renderTop();
+  if (n % 5 === 0 || S.hour !== h0 || xch) render(false); else { renderTop(); bshRef(); } // otwarta karta zakładu — ilości na bieżąco, co sekundę
 }
 document.addEventListener('visibilitychange', () => {
   if (!S) return;
