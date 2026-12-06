@@ -1473,3 +1473,16 @@ i.xkDot{display:inline-grid;place-items:center;min-width:18px;height:18px;paddin
 .ctgG>.row{gap:8px;align-items:center;margin-bottom:6px}
 .ctgW{display:flex;align-items:center;gap:8px;padding:8px 9px;border-radius:10px;background:var(--surf2);margin-top:6px}
 .ctgW small{display:block;color:var(--mut);font-size:12px}.ctgW.on{box-shadow:inset 0 0 0 1px var(--ok)}.ctgW.on small{color:var(--ok)}
+/* kryzysy i boomy */
+.crC{background:var(--surf);border:1px solid var(--line);border-radius:16px;padding:10px 12px;margin:0 0 12px}
+.crH{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:4px}.crH b{font-size:15px}.crH small{color:var(--mut);font-size:11.5px}
+.crE{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px dashed var(--line)}.crE:first-of-type{border-top:0}
+.crE>i{font-style:normal;font-size:20px;width:26px;text-align:center}.crE small{display:block;color:var(--mut);font-size:12px;line-height:1.35}.crE .grow{min-width:0}
+.crE>em{font-style:normal;font-weight:800;font-size:15px;white-space:nowrap}.crE.krach>em,.crE.rec>em{color:var(--bad)}.crE.boom>em{color:var(--ok)}
+.crE.me small b{color:var(--yel)}
+.crW{display:flex;align-items:center;gap:8px;margin-top:8px;padding:8px 10px;border-radius:11px;background:var(--surf2);font-size:12.5px;line-height:1.35}.crW .btn{margin-left:auto;flex:0 0 auto}
+.crW.warn{box-shadow:inset 0 0 0 1px var(--yel)}.crW.bad{box-shadow:inset 0 0 0 1px var(--bad)}
+.crCut{display:flex;align-items:center;gap:10px;width:100%;margin-top:8px;padding:10px 12px;border-radius:12px;background:var(--acc-soft);border:1px solid var(--acc-line);color:var(--ink);text-align:left;font:inherit}
+.crCut small{display:block;color:var(--mut);font-size:12px;line-height:1.3}.crCut>i{font-style:normal;font-size:20px;color:var(--acc)}
+.wcSeg{display:grid;grid-template-columns:repeat(4,1fr)}
+.crMore{display:block;width:100%;margin-top:4px;padding:6px 0 0;border:0;border-top:1px dashed var(--line);background:none;color:var(--acc);font:inherit;font-size:12.5px;text-align:left}

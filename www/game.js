@@ -731,7 +731,33 @@ function distF(lid, g) { // daleko od producentów = drożej (do +35%), blisko =
   if (S) for (const id in S.L) if (S.L[id].bld.some(b => B[b.t].out[g])) d = Math.min(d, km(lid, id));
   return DFC[k] = .85 + .5 * (1 - Math.exp(-d / 1500));
 }
-const lBase = (s, lid, g) => price(g, s) * cpf(LOC[lid].cc, g) * distF(lid, g) * T(lid).sell;
+// ===== KRYZYSY I BOOMY: wspólne dla wszystkich graczy — losowanie z zegara gry co 6 h (każdy gracz liczy to samo) =====
+const CR_SLOT = 6 * 36e5, CR_BACK = 32; // sloty wstecz (8 dób)
+const CR_ECO = ['PL', 'PL', 'PL', 'DE', 'DE', 'DE', 'FR', 'GB', 'IT', 'ES', 'NL', 'BE', 'CZ', 'SK', 'AT', 'SE', 'UA', 'RO', 'HU', 'TR', 'US', 'CA', 'MX', 'BR', 'AR', 'CN', 'JP', 'KR', 'IN', 'ID', 'AU', 'ZA', 'NG', 'EG', 'SA', 'RU'];
+const CR_WHY = { krach: ['nadprodukcja', 'spadek popytu', 'tani import z Azji', 'zapchane magazyny hurtowni', 'nowa technologia — taniej produkują', 'rekordowe zbiory', 'odwołane zamówienia'],
+  boom: ['susza', 'strajk w zakładach', 'awaria dużej fabryki', 'wojna handlowa i cła', 'nagły popyt z Chin', 'blokada szlaku morskiego', 'pożar w rafinerii'],
+  rec: ['recesja', 'kryzys bankowy', 'krach na giełdzie', 'wysokie stopy procentowe', 'kryzys energetyczny', 'kryzys zadłużenia'] };
+const crR = (k, i) => { let h = hashS(`kryzys:${i}:${k}`); h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16; return (h >>> 0) / 4294967296; }; // wymieszany hash — każdy los niezależny
+function crGen(k) { // wydarzenie, które zaczyna się w slocie k (albo null)
+  const r = crR(k, 0), t0 = k * CR_SLOT, pk = (a, i) => a[Math.floor(crR(k, i) * a.length) % a.length];
+  if (r < .04) { const z = crR(k, 1), sc = z < .15 ? 'w' : z < .65 ? 'c' : 'cc', v = sc === 'w' ? null : sc === 'c' ? pk(['eu', 'eu', 'eu', ...CONT.map(c => c.id)], 2) : pk(CR_ECO, 2), d = 3 + Math.floor(crR(k, 3) * 5);
+    return { id: 'cr' + k, k, ty: 'rec', sc, v, f: (sc === 'w' ? .85 : .8) + crR(k, 4) * .1, t0, t1: t0 + d * 864e5, gs: [], why: pk(CR_WHY.rec, 5) }; } // recesja: świat / kontynent (Europa częściej) / państwo
+  if (r < .04 + .12) { const boom = crR(k, 1) < .45, n = 1 + Math.floor(crR(k, 2) * crR(k, 2) * 4), gs = [];
+    for (let i = 0; gs.length < n && i < 12; i++) { const g = pk(GK, 10 + i); if (!gs.includes(g)) gs.push(g); }
+    const d = 1 + Math.floor(crR(k, 4) * 5), w = crR(k, 5) < .6;
+    return { id: 'cr' + k, k, ty: boom ? 'boom' : 'krach', sc: w ? 'w' : 'c', v: w ? null : pk(CONT, 6).id, f: boom ? 1.3 + crR(k, 3) * .7 : .4 + crR(k, 3) * .3, t0, t1: t0 + d * 864e5, gs, why: pk(CR_WHY[boom ? 'boom' : 'krach'], 7) }; }
+  return null;
+}
+let CRA = { h: -1, a: [] };
+function crAct(s) { // trwające teraz wydarzenia (pamięć na godzinę)
+  const t = (s && s.clock) || gNow(), h = Math.floor(t / 36e5); if (CRA.h === h) return CRA.a;
+  const k0 = Math.floor(t / CR_SLOT), a = [];
+  for (let k = k0 - CR_BACK; k <= k0; k++) { const e = crGen(k); if (e && e.t0 <= t && t < e.t1) { const fd = Math.min(1, (e.t1 - t) / (12 * 36e5)); e.fe = 1 + (e.f - 1) * fd; a.push(e); } }
+  CRA = { h, a }; return a;
+}
+const crIn = (e, l) => !!l && (e.sc === 'w' || (e.sc === 'c' ? l.c === e.v : l.cc === e.v));
+function crF(s, lid, g) { const a = crAct(s); if (!a.length) return 1; const l = LOC[lid]; let f = 1; for (const e of a) if ((e.ty === 'rec' || e.gs.includes(g)) && crIn(e, l)) f *= e.fe; return f; }
+const lBase = (s, lid, g) => price(g, s) * cpf(LOC[lid].cc, g) * distF(lid, g) * T(lid).sell * crF(s, lid, g);
 // ===== FIRMY (odbiorcy w miejscowościach) =====
 const GF = { // jakie towary kupuje dany typ firmy
   food: ['chleb', 'ser', 'wedliny', 'filety', 'soki', 'piwo', 'wino', 'wodka', 'czekolada', 'ciastka', 'lody', 'olej', 'cukier', 'maka', 'jaja', 'mleko'],
@@ -936,7 +962,7 @@ const offF = lid => { const l = LOC[lid]; return l.t === 'w' ? .6 : clamp(.8 + M
 const offCost = lid => Math.round(licCost(LOC[lid].cc) * .04 * offF(lid) / 100) * 100;
 const OFF_N = 3; // osoby w biurze, 1 zmiana 8 h
 const offPart = lid => { const l = LOC[lid], cc = l.cc, h = l.t === 'w' ? 4 : clamp(4 + Math.log10(Math.max(l.pop || 1e4, 1e4) / 1e4) * 8, 4, 30); // czynsz = tyle godzin płacy minimalnej na dobę (wieś ~4, metropolia ~25)
-  return { rent: minW(cc) * h, staff: OFF_N * wkExp(cc) * 8 }; };
+  return { rent: minW(cc) * h, staff: OFF_N * wkExp(cc) * 8 * ((typeof S !== 'undefined' && S && S.offK) || 1) }; }; // płace biura: obniżka w kryzysie (S.offK)
 const offRent = lid => { const p = offPart(lid); return Math.round((p.rent + p.staff) * 100) / 100; }; // na dobę: czynsz lokalu + 3 osoby w biurze (realne stawki kraju)
 function resF(s, lid, g) { // państwo × region × wydarzenia na kontynencie
   const l = LOC[lid]; let f = (cRes(l.cc)[g] || 1) * (rRes(l.rg)[g] || 1);
@@ -1747,7 +1773,7 @@ function staffF(b) { // mnożnik produkcji od obsady i morale
 }
 function wkTarget(b, lid) {
   const r = wkR(b), q = b.ww / wkExp(wkCC(lid));
-  return clamp(70 + clamp((q - 1) * 80, -50, 25) + (r < 1 ? -(1 - r) * 60 : Math.min(WK_OVER, r - 1) * 30) + (b.mbU && S && S.clock < b.mbU ? b.mb || 0 : 0) - pkPen(lid, b), 0, 100);
+  return clamp(70 + clamp((q - 1) * 80, -50, 25) + (r < 1 ? -(1 - r) * 60 : Math.min(WK_OVER, r - 1) * 30) + (b.mbU && S && S.clock < b.mbU ? b.mb || 0 : 0) - pkPen(lid, b) + wcT(b.wc, b.ww, wkExp(wkCC(lid))), 0, 100);
 }
 function wkWhy(b, lid) {
   const r = wkR(b), q = b.ww / wkExp(wkCC(lid)), o = [];
@@ -2658,7 +2684,7 @@ function drvWhy(d) { // co wpływa na morale
   if (d.off && S && S.clock < d.off) r.push('na urlopie');
   return r;
 }
-const drvTarget = d => clamp(70 + clamp((d.w / drvExp(d) - 1) * 80, -50, 25) + (shLen(d.sh) > 8 ? -5 * (shLen(d.sh) - 8) : shLen(d.sh) <= 6 ? 3 : 0) + (d.mbU && S && S.clock < d.mbU ? d.mb || 0 : 0), 0, 100); // 70 = zadowolony; płaca −20% → −16, każda godzina ponad 8 → −5
+const drvTarget = d => clamp(70 + clamp((d.w / drvExp(d) - 1) * 80, -50, 25) + (shLen(d.sh) > 8 ? -5 * (shLen(d.sh) - 8) : shLen(d.sh) <= 6 ? 3 : 0) + (d.mbU && S && S.clock < d.mbU ? d.mb || 0 : 0) + wcT(d.wc, d.w, drvExp(d)), 0, 100); // 70 = zadowolony; płaca −20% → −16, każda godzina ponad 8 → −5
 function drvF(s, u) { // wpływ kierowcy na czas i paliwo: doświadczenie pomaga, niskie morale szkodzi
   const d = drvOn(s, u) || drvsOf(s, u)[0]; if (!d) return { t: 1, f: 1 }; return drvFd(d);
 }
@@ -3137,7 +3163,8 @@ function hourly(s) { // raz na godzinę: rynki, kursy, AI, wydarzenia, kontrakty
   for (const g of GK) { const m = s.m[g]; m.sat *= .96; m.d = clamp(m.d + (1 - m.d) * .03 + rnd(-.015, .015), .5, 1.8); }
   for (const a of s.ai) { a.w *= 1 + a.r * rnd(.4, 1.6); if (Math.random() < .3) { const g = pick(GK); s.m[g].sat += SC(g) * rnd(0, .03) * (Math.random() < .3 ? -1 : 1); } }
   s.ev = s.ev.filter(e => e.until > s.hour);
-  if (Math.random() < 1 / 30) randomEvent(s);
+  if (Math.random() < 1 / 60) randomEvent(s); // wydobycie na kontynencie; kryzysy i boomy cen — wspólne (crAct)
+  crHourly(s);
   if (s.hour % 3 === 0) for (const g of GK) { const h = s.m[g].h; h.push(price(g, s)); if (h.length > 16) h.shift(); }
   s.fh = s.fh || []; s.fh.push(s.fc || {}); if (s.fh.length > 24) s.fh.shift(); s.fc = {};
   s.inc = finSum(s).op; // wynik operacyjny /h (bez inwestycji)
@@ -3165,17 +3192,10 @@ function advance(s, to) { // symulacja zdarzeniowa do chwili „to” (ms czasu 
 }
 function rtRetry(s) { s.rtTry = s.clock; for (const u of s.veh) if (u.st === 'idle' && u.r) routeNext(s, u, false); for (const u of s.ships) if (u.st === 'idle' && u.r) routeNext(s, u, true); }
 const hour = s => { prod(s, 1); s.clock = (s.clock || gNow()) + HOUR; trArrive(s); s.hT = s.clock + HOUR; for (const u of [...s.veh, ...s.ships]) if (u.st !== 'idle' && u.t1 <= s.clock) arrive(s, u, !u.k); hourly(s); rtRetry(s); }; // test / zgodność
-function randomEvent(s) {
-  const t = Math.random();
-  if (t < .5) {
-    const g = pick(GK), up = Math.random() < .55;
-    s.m[g].d = clamp(s.m[g].d * (up ? 1.35 : .72), .5, 1.8);
-    addNews(s, up ? `Boom na rynku: ${G[g].n} drożeje!` : `Krach: ${G[g].n} tanieje.`);
-  } else {
-    const c = pick(CONT), raws = Object.keys(c.r), g = pick(raws), good = Math.random() < .45;
-    s.ev.push({ c: c.id, g, f: good ? 1.5 : .5, until: s.hour + 48 });
-    addNews(s, good ? `${c.n}: nowe złoża — ${G[g].n} +50% przez 2 dni` : `${c.n}: kryzys — ${G[g].n} −50% przez 2 dni`);
-  }
+function randomEvent(s) { // wydobycie surowca na kontynencie (ceny — patrz kryzysy wspólne)
+  const c = pick(CONT), raws = Object.keys(c.r), g = pick(raws), good = Math.random() < .45;
+  s.ev.push({ c: c.id, g, f: good ? 1.5 : .5, until: s.hour + 48 });
+  addNews(s, good ? `⛏️ ${c.n}: nowe złoża — wydobycie: ${G[g].n} +50% przez 2 dni` : `⛏️ ${c.n}: problemy w kopalniach — wydobycie: ${G[g].n} −50% przez 2 dni`);
 }
 function ranking(s = S) {
   const list = s.ai.map(a => ({ n: a.n, w: a.w, me: false }));
@@ -5045,7 +5065,7 @@ function vMagazyn() {
   if (V2 && MS === 'tow') return mSeg(MS) + mTow(lid, list);
   if (V2 && MS === 'kt') return mSeg(MS) + kontrakty();
   if (V2 && MS === 'kantor') return mSeg(MS) + kantor();
-  let h = V2 ? mSeg(MS) : (UI2 ? '' : `<button class="zGo" data-tab="zysk">💰 <b>Zyski na towarach</b><span class="mut small">koszt i zysk na 1 sztuce każdego wyrobu ›</span></button>`) + kantor() + `<h2>Składy i magazyny</h2>` + locChips(list, lid, 'ml');
+  let h = V2 ? mSeg(MS) + crCard() : crCard() + (UI2 ? '' : `<button class="zGo" data-tab="zysk">💰 <b>Zyski na towarach</b><span class="mut small">koszt i zysk na 1 sztuce każdego wyrobu ›</span></button>`) + kantor() + `<h2>Składy i magazyny</h2>` + locChips(list, lid, 'ml');
   if (!V2) {
   h += `<div class="card"><div class="row"><b class="grow">${flag(l.cc)} ${l.n}</b><span class="mut small">${qty(stUsed(S, lid))} / ${qty(stCap(S, lid))} t</span></div>
     <div class="mut small">Każdy zakład ma własny skład (~4 h produkcji), nadmiar idzie do magazynu. Zakłady w tej miejscowości same biorą surowce z magazynów — przywieziony towar szybko przechodzi do zakładu. Towar sprzedajesz, wysyłając pojazd do firmy.</div></div>` + incHtml(lid);
@@ -5875,6 +5895,85 @@ if (MQD && MQD.addEventListener) MQD.addEventListener('change', () => { if (v2()
 function hSeg2() { // Handel: Rynek · Giełda · Internet
   return `<div class="hSeg">${[['magazyn', 'Rynek', 'towary, ceny, kantor'], ['zysk', 'Zyski', 'na towarach'], ['gielda', 'Giełda', 'gracze'], ['bazar', 'Internet', 'ogłoszenia, praca']].map(([t, n, d]) => `<button class="${ui.tab === t ? 'on' : ''}" data-tab="${t}"><b>${n}</b><small>${d}</small></button>`).join('')}</div>`;
 }
+// ----- kryzys w firmie: obniżka płac wszystkim (zakłady, kierowcy, biura) — nie poniżej minimalnej; po kryzysie 3 dni na przywrócenie -----
+const crScope = e => e.sc === 'w' ? '🌍 cały świat' : e.sc === 'c' ? `🗺️ ${CN[e.v] ? CN[e.v].n : e.v}` : `${flag(e.v)} ${esc(cName(e.v))}`;
+const crTitle = e => e.ty === 'rec' ? `Recesja — ${e.sc === 'w' ? 'cały świat' : e.sc === 'c' ? (CN[e.v] ? CN[e.v].n : e.v) : esc(cName(e.v))}` : `${e.ty === 'krach' ? 'Krach' : 'Boom'}: ${e.gs.map(g => G[g].n).join(', ')}`;
+const crPct = e => `${e.fe > 1 ? '+' : '−'}${Math.round(Math.abs(e.fe - 1) * 100)}%`;
+function crMine(s) { // wydarzenia, które bolą Twoją firmę: recesja tam, gdzie działasz, albo krach na to, co produkujesz
+  const a = crAct(s); if (!a.length || !s || !s.L) return []; const ls = Object.keys(s.L).filter(lid => LOC[lid]), outs = new Set();
+  for (const lid of ls) for (const b of s.L[lid].bld) if (B[b.t]) for (const g in B[b.t].out) outs.add(g);
+  return a.filter(e => e.ty === 'rec' ? ls.some(lid => crIn(e, LOC[lid])) : e.ty === 'krach' && e.gs.some(g => outs.has(g)));
+}
+function wcAll() { return { bs: allB(S), ds: S.drv || [], offs: Object.values(S.off || {}).filter(o => o && LOC[o.lid]) }; }
+function wcCost(k) { // płace na dobę ($): teraz i po obniżce o k; ilu ludzi; ilu już na minimalnej
+  const { bs, ds, offs } = wcAll(); let now = 0, nw = 0, n = 0, fl = 0;
+  for (const { lid, b } of bs) { const mw = minW(wkCC(lid)), w2 = Math.max(mw, b.ww * (1 - k)), c = wkHourCost(b) * 24; now += c; nw += b.ww > 0 ? c * w2 / b.ww : c; n += b.wk; if (b.ww * (1 - k) < mw - 1e-9) fl++; }
+  for (const d of ds) { const mw = minW(d.cc), w2 = Math.max(mw, d.w * (1 - k)); now += dayCost(d.w, d.sh); nw += dayCost(w2, d.sh); n++; if (d.w * (1 - k) < mw - 1e-9) fl++; }
+  for (const o of offs) { const st = offPart(o.lid).staff, k0 = S.offK || 1, k2 = Math.max(1 / 1.1, k0 * (1 - k)); now += st; nw += st * k2 / k0; n += OFF_N; }
+  return { now, nw, n, fl };
+}
+function wcApply(k) {
+  const mine = crMine(S); if (!mine.length) { toast('Obniżka płac jest możliwa tylko w czasie kryzysu'); return false; }
+  const { bs, ds } = wcAll(); let q = 0;
+  for (const { lid, b } of bs) { const w2 = Math.max(minW(wkCC(lid)), b.ww * (1 - k)); if (w2 >= b.ww - 1e-9) continue; if (b.wc == null) b.wc = b.ww; const real = 1 - w2 / b.ww; b.ww = w2; b.wm = clamp((b.wm ?? 70) - real * 30, 0, 100); const out = Math.round(b.wk * real * .1); b.wk = Math.max(0, b.wk - out); q += out; }
+  for (const d of ds) { const w2 = Math.max(minW(d.cc), d.w * (1 - k)); if (w2 >= d.w - 1e-9) continue; if (d.wc == null) d.wc = d.w; const real = 1 - w2 / d.w; d.w = w2; d.m = clamp(d.m - real * 30, 0, 100); }
+  S.offK = Math.max(1 / 1.1, (S.offK || 1) * (1 - k));
+  const p0 = S.wcut && S.wcut.st !== 'done' ? S.wcut.p : 0;
+  S.wcut = { t: S.clock, p: 1 - (1 - p0) * (1 - k), st: 'on', cr: mine.map(e => e.id), end: null, dl: null };
+  addNews(S, `✂️ Kryzys: płace obniżone o ${Math.round(k * 100)}% (zakłady, kierowcy, biura)${q ? ` — odeszło ${q} ${pl(q, 'osoba', 'osoby', 'osób')}` : ''}`);
+  return true;
+}
+function wcRestore() {
+  let n = 0; for (const { b } of allB(S)) if (b.wc != null) { b.ww = Math.max(b.ww, b.wc); delete b.wc; b.wm = clamp((b.wm ?? 70) + 5, 0, 100); n++; }
+  for (const d of S.drv || []) if (d.wc != null) { d.w = Math.max(d.w, d.wc); delete d.wc; d.m = clamp(d.m + 5, 0, 100); n++; }
+  S.offK = 1; if (S.wcut) { S.wcut.st = 'done'; S.wcut.te = S.clock; }
+  addNews(S, '🤝 Płace przywrócone do poziomu sprzed kryzysu — załogi zadowolone');
+}
+function wcT(w0, w, ex) { // morale po obniżce: w kryzysie ludzie rozumieją (kara mniejsza), po terminie — złość
+  const W = S && S.wcut; if (w0 == null || !W || W.st === 'done') return 0; const pen = Math.max(0, (w0 - w) / Math.max(1e-9, ex) * 80);
+  return W.st === 'on' ? pen * .6 : W.st === 'grace' ? pen * .4 : -15; }
+function crHourly(s) { // ogłoszenia kryzysów i pilnowanie terminu przywrócenia płac
+  const seen = s.crSeen || (s.crSeen = []), mineIds = new Set(crMine(s).map(e => e.id));
+  for (const e of crAct(s)) if (!seen.includes(e.id)) { seen.push(e.id); if (seen.length > 60) seen.splice(0, seen.length - 60);
+    const t = `${e.ty === 'boom' ? '📈' : e.ty === 'rec' ? '🌧️' : '📉'} ${crTitle(e)} ${crPct(e)} (${crScope(e).replace(/<[^>]+>/g, '')}, ${durTxt(e.t1 - s.clock)}) — ${e.why}${mineIds.has(e.id) ? ' · dotyczy Twojej firmy' : ''}`;
+    addNews(s, t); if (s === S) toast(t.length > 110 ? t.slice(0, 108) + '…' : t); }
+  const W = s.wcut; if (!W || W.st === 'done') return;
+  for (const { b } of allB(s)) if (b.wc != null && b.ww >= b.wc - 1e-9) delete b.wc;
+  for (const d of s.drv || []) if (d.wc != null && d.w >= d.wc - 1e-9) delete d.wc;
+  if (!allB(s).some(({ b }) => b.wc != null) && !(s.drv || []).some(d => d.wc != null) && (s.offK || 1) >= 1 - 1e-9) { W.st = 'done'; return; }
+  const mine = mineIds.size > 0;
+  if (mine && W.st !== 'on') { W.st = 'on'; W.end = W.dl = null; }
+  else if (!mine && W.st === 'on') { W.st = 'grace'; W.end = s.clock; W.dl = s.clock + 3 * DAY; addNews(s, '📈 Kryzys minął — związki zawodowe chcą przywrócenia płac w ciągu 3 dni'); if (s === S) toast('Kryzys minął — przywróć płace w ciągu 3 dni'); }
+  else if (W.st === 'grace' && s.clock > W.dl) { W.st = 'angry'; for (const { b } of allB(s)) if (b.wc != null) b.wm = clamp((b.wm ?? 70) - 15, 0, 100); for (const d of s.drv || []) if (d.wc != null) d.m = clamp(d.m - 15, 0, 100);
+    addNews(s, '✊ Płace nie wróciły po kryzysie — załogi są wściekłe, morale spada, grozi strajk'); if (s === S) toast('✊ Załogi czekają na przywrócenie płac'); }
+}
+function crCard(full) { // karta kryzysów (Pulpit, Rynek)
+  const a = crAct(S), mine = new Set(crMine(S).map(e => e.id)), W = S.wcut && S.wcut.st !== 'done' ? S.wcut : null;
+  if (!a.length && !W) return '';
+  let h = `<div class="crC"><div class="crH"><b>${a.some(e => e.ty !== 'boom') ? '📉 Kryzysy na rynkach' : a.length ? '📈 Boom na rynkach' : '✂️ Płace po kryzysie'}</b><small>wspólne dla wszystkich graczy</small></div>`;
+  const srt = a.slice().sort((x, y) => mine.has(y.id) - mine.has(x.id) || (y.ty === 'rec') - (x.ty === 'rec') || Math.abs(y.fe - 1) - Math.abs(x.fe - 1)), lim = ui.crAll ? 99 : Math.max(3, mine.size);
+  h += srt.slice(0, lim).map(e => `<div class="crE ${e.ty} ${mine.has(e.id) ? 'me' : ''}"><i>${e.ty === 'boom' ? '📈' : e.ty === 'rec' ? '🌧️' : '📉'}</i><span class="grow"><b>${crTitle(e)}</b><small>${crScope(e)} · ${e.why} · jeszcze ${durTxt(e.t1 - S.clock)}${mine.has(e.id) ? ' · <b>dotyczy Twojej firmy</b>' : ''}</small></span><em>${crPct(e)}</em></div>`).join('') + (srt.length > lim ? `<button class="crMore" data-a="crAll">+ ${srt.length - lim} ${pl(srt.length - lim, 'wydarzenie', 'wydarzenia', 'wydarzeń')} na świecie ›</button>` : ui.crAll && srt.length > 3 ? '<button class="crMore" data-a="crAll">Zwiń</button>' : '');
+  if (W && W.st === 'on') h += `<div class="crW">✂️ Płace obniżone o ${Math.round(W.p * 100)}% — po kryzysie masz 3 dni na ich przywrócenie.<button class="btn s" data-a="wcOpen">Płace</button></div>`;
+  else if (W && W.st === 'grace') h += `<div class="crW warn">⏳ Kryzys minął — przywróć płace w ciągu ${durTxt(W.dl - S.clock)}, inaczej morale spadnie i grozi strajk.<button class="btn s p" data-a="wcRest">Przywróć płace</button></div>`;
+  else if (W && W.st === 'angry') h += `<div class="crW bad">✊ Załogi czekają na przywrócenie płac — morale spada.<button class="btn s p" data-a="wcRest">Przywróć płace</button></div>`;
+  else if (mine.size) h += `<button class="crCut" data-a="wcOpen"><span class="grow"><b>✂️ Obniż płace wszystkim pracownikom</b><small>kryzys dotyczy Twojej firmy — zakłady, kierowcy, biura; nie poniżej minimalnej</small></span><i>›</i></button>`;
+  return h + '</div>';
+}
+function wcSheet() {
+  const m = $('modal'), mine = crMine(S), k = ui.wcK ?? .1, C0 = wcCost(0), C = wcCost(k), { bs, ds, offs } = wcAll(), nw = bs.reduce((a, x) => a + x.b.wk, 0), W = S.wcut && S.wcut.st !== 'done' ? S.wcut : null;
+  m.hidden = false;
+  m.innerHTML = `<div class="sheet bzDet wcS"><div class="row"><b class="grow" style="font-size:19px">✂️ Płace w kryzysie</b><button class="btn s" data-a="close">Zamknij</button></div>
+    ${mine.length ? `<div class="crC">${mine.map(e => `<div class="crE ${e.ty} me"><i>${e.ty === 'rec' ? '🌧️' : '📉'}</i><span class="grow"><b>${crTitle(e)}</b><small>${crScope(e)} · ${e.why} · jeszcze ${durTxt(e.t1 - S.clock)}</small></span><em>${crPct(e)}</em></div>`).join('')}</div>`
+      : '<div class="warn">Teraz żaden kryzys nie dotyczy Twojej firmy — płace obniżysz tylko w kryzysie (recesja tam, gdzie działasz, albo krach na to, co produkujesz).</div>'}
+    ${W ? `<div class="flow" style="margin:8px 0">Płace są już obniżone o ${Math.round(W.p * 100)}%${W.st === 'on' ? '' : ` — <b>kryzys minął</b>${W.st === 'grace' ? `, przywróć je w ciągu ${durTxt(W.dl - S.clock)}` : ', załogi się złoszczą'}`}.</div>` : ''}
+    <div class="mut small" style="margin:8px 0">Obniżka obejmie wszystkich: ${nw.toLocaleString('pl-PL')} ${pl(nw, 'pracownika', 'pracowników', 'pracowników')} w ${bs.length} ${pl(bs.length, 'zakładzie', 'zakładach', 'zakładach')}, ${ds.length} ${pl(ds.length, 'kierowcę', 'kierowców', 'kierowców')} i ${offs.length * OFF_N} ${pl(offs.length * OFF_N, 'osobę', 'osoby', 'osób')} w biurach. Nikt nie zarobi mniej niż płaca minimalna w swoim kraju.</div>
+    ${mine.length ? `<label class="f">O ile obniżyć?</label><div class="seg4 wcSeg">${[.05, .1, .2, .3].map(v => `<button class="${Math.abs(k - v) < 1e-6 ? 'on' : ''}" data-a="wcK" data-v="${v}">−${Math.round(v * 100)}%</button>`).join('')}</div>
+    <div class="card v2M" style="margin-top:8px"><div class="v2Mr"><span>Płace teraz</span><b>${mH(C0.now)}/dobę</b></div><div class="v2Mr"><span>Po obniżce</span><b>${mH(C.nw)}/dobę</b></div><div class="v2Mr"><span>Oszczędzasz</span><b class="pos">${mH(C0.now - C.nw)}/dobę</b></div>
+      ${C.fl ? `<div class="mut small">${C.fl} ${pl(C.fl, 'zakład/kierowca dojdzie', 'zakłady/kierowców dojdzie', 'zakładów/kierowców dojdzie')} do płacy minimalnej — tam obniżka będzie mniejsza.</div>` : ''}</div>
+    <div class="mut small" style="margin:8px 2px">Skutki: morale spadnie o ok. ${Math.round(k * 30)} pkt — w kryzysie ludzie rozumieją, więc mniej niż zwykle; odejdzie ok. ${Math.round(nw * k * .1)} ${pl(Math.round(nw * k * .1), 'osoba', 'osoby', 'osób')}. Po kryzysie związki zażądają przywrócenia płac — masz na to 3 dni, potem morale mocno spada i grozi strajk.</div>
+    <button class="btn p" style="width:100%;min-height:48px" data-a="wcGo">✂️ Obniż płace o ${Math.round(k * 100)}%</button>` : ''}
+    ${W ? `<button class="btn ${W.st === 'on' ? '' : 'p'}" style="width:100%;margin-top:8px;min-height:46px" data-a="wcRest">🤝 Przywróć płace sprzed kryzysu</button>` : ''}</div>`;
+}
 function v2Todo() { // co wymaga uwagi — od najpilniejszego
   const T = [], stop = [], wait = [], strike = [];
   for (const lid in S.L) for (const b of S.L[lid].bld) { if (!B[b.t]) continue; if (b.strike) strike.push([lid, b]); else if (b.st && /^Stoi/.test(b.st)) stop.push([lid, b]); else if (b.st && b.st.startsWith('🚜')) wait.push([lid, b]); }
@@ -5883,6 +5982,9 @@ function v2Todo() { // co wymaga uwagi — od najpilniejszego
   stop.slice(0, 3).forEach(([lid, b]) => T.push({ s: 'p', ic: '⛔', t: `${B[b.t].n} stoi`, d: `${LOC[lid].n} · ${b.st.replace(/^Stoi — /, '')}`, a: 'bGo', l: lid, b: 'Pokaż' }));
   if (stop.length > 3) T.push({ s: 'p', ic: '⛔', t: `Stoi jeszcze ${stop.length - 3} ${pl(stop.length - 3, 'zakład', 'zakłady', 'zakładów')}`, d: 'Zobacz w Produkcji', tab: 'budowa', b: 'Produkcja' });
   if (wait.length) T.push({ s: 'p', ic: '🚜', t: `${wait.length} ${pl(wait.length, 'zakład czeka', 'zakłady czekają', 'zakładów czeka')} na dowóz z innej działki`, d: 'Magazyn na tej samej działce co zakład = wsad od razu', a: 'bGo', l: wait[0][0], b: 'Pokaż' });
+  { const W = S.wcut && S.wcut.st !== 'done' ? S.wcut : null, mc = crMine(S);
+    if (W && W.st !== 'on') T.push({ s: 'd', ic: W.st === 'angry' ? '✊' : '⏳', t: 'Przywróć płace po kryzysie', d: W.st === 'angry' ? 'Termin minął — morale spada, grozi strajk' : `Kryzys minął — zostało ${durTxt(W.dl - S.clock)}`, a: 'wcRest', b: 'Przywróć' });
+    else if (mc.length && !W) T.push({ s: 'd', ic: '📉', t: 'Kryzys dotyczy Twojej firmy', d: `${crTitle(mc[0]).replace(/<[^>]+>/g, '')} ${crPct(mc[0])} — możesz obniżyć płace wszystkim`, a: 'wcOpen', b: 'Płace' }); }
   const nm = (S.msgs || []).filter(m => m.st === 'new').length;
   if (nm) T.push({ s: 'd', ic: '✉️', t: `${nm} ${pl(nm, 'nowa wiadomość', 'nowe wiadomości', 'nowych wiadomości')} od pracowników`, d: 'Odpowiedz, żeby morale nie spadało', go: 'kp:msg', b: 'Odpowiedz' });
   const nd = S.veh.filter(u => !drvsOf(S, u).length).length;
@@ -5908,7 +6010,7 @@ function vPulpit() {
   const wt = all.filter(([u]) => u.st === 'idle' && u.r).length, fr = all.filter(([u]) => u.st === 'idle' && !u.r).length;
   const wages = -((R.plac || 0) + (R.placz || 0) + (R.placa || 0)), hc = homeCur();
   let h = `<div class="v2Do">${T.length ? T.map(r => `<button class="v2R" data-sec="${r.s}" ${v2At(r)}><span class="v2Ri">${r.ic}</span><span class="grow"><b>${esc(r.t)}</b><small>${esc(r.d)}</small></span><span class="v2Rb">${r.b}</span></button>`).join('')
-    : '<div class="v2Ok"><b>Wszystko działa</b><small>Zakłady pracują, pojazdy jeżdżą — nic nie czeka na Twoją decyzję.</small></div>'}</div>`;
+    : '<div class="v2Ok"><b>Wszystko działa</b><small>Zakłady pracują, pojazdy jeżdżą — nic nie czeka na Twoją decyzję.</small></div>'}</div>` + crCard();
   h += `<h2>Twoja firma teraz</h2><div class="v2Secs">
     <div class="v2S" data-sec="p" data-tab="budowa" role="button"><div class="v2Sh"><span>Produkcja</span><i>›</i></div><div class="v2Sm"><em>${bs.length}</em> ${pl(bs.length, 'zakład', 'zakłady', 'zakładów')}</div>
       <div class="v2Ss">${bs.length ? `${bs.length - bad - off} pracuje${bad ? ` · <span class="neg">${bad} stoi</span>` : ''}${off ? ` · ${off} wyłączone` : ''} · płace ${mH(wages)}/h` : 'Kup działkę i postaw pierwszy zakład'}</div></div>
@@ -6665,6 +6767,11 @@ function act(a, d) {
     case 'xkDl': if (ui.xkN) { ui.xkN.dl = d.v; xkNewSheet(); } return;
     case 'xkPost': xkPost(); return;
     case 'xkList': ui.tab = 'magazyn'; ui.msub = 'kt'; $('view').scrollTop = 0; break;
+    case 'wcOpen': wcSheet(); return;
+    case 'crAll': ui.crAll = !ui.crAll; break;
+    case 'wcK': ui.wcK = +d.v; wcSheet(); return;
+    case 'wcGo': { const k = ui.wcK ?? .1; if (wcApply(k)) { toast(`✂️ Płace obniżone o ${Math.round(k * 100)}%`); wcSheet(); } break; }
+    case 'wcRest': if (S.wcut && S.wcut.st !== 'done') { wcRestore(); toast('🤝 Płace przywrócone'); if (!$('modal').hidden && $('modal').querySelector('.wcS')) wcSheet(); } break;
     case 'xkOpen': ui.xkArm = null; xkPage(d.id); return;
     case 'xkDel': { const x = (S.xk || []).find(y => y.id === d.id); if (!x || x.st !== 'open') return; if (ui.xkArm !== d.id) { ui.xkArm = d.id; xkPage(d.id); return; } ui.xkArm = null;
       x.st = 'end'; x.te = S.clock; for (const b of x.bids) if (b.st === 'talk') { b.st = 'gone'; b.due = null; xkSay(b, 'sys', 'Oferta wycofana.'); } if (x.doc) { ktSettle(x.doc); x.doc = null; } toast('Oferta wycofana'); xkPage(d.id); break; }
@@ -7674,7 +7781,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { save(); cloudSave(true); }
   else if (S.setup) { advance(S, gNow()); save(); render(true); }
 });
-if (VERSION === 'dev') window.__xyx = { get S() { return S; }, render, xkTick, xkCands, xkCost, xkLeg, xkVal, plotGeo, pxAdd, unitEcon, buyFrom, sellNPC, contSellers, firmsOf, cxMap, snapCalc, roadNear, setRDF: f => { RDF = f; }, placeBld, pkStat, msgMakeB, msgAnsB, wkTarget, wkWhy, msgCondB, wkDaily, get PKV() { return PKV; }, bumpPK: () => PKV++, fxAuto, buyFrom, firmsOf, imOffers, imQuote, imTick, imBest, onUser, AUP, get au() { return au; }, get ui() { return ui; }, staffNeed, save, offCost, offRent, wkHourly, drvHourly, ktSync, processPend, recvDeliv, ktAi, get KT() { return KT; }, grpTick, drvOn, drvsOf, drvTarget, minW, drvDaily, drvF, sellNPC, ensureL, ctMag, notifPlan, mkOthers, mkFlush, MK, MKP, asleep, firmById, NET, sessClaim, netSet, onUser, planTimes, estRoute, loadMin, get ADM() { return ADM; }, FBMY, openAdmin, listenMyFb, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = ui.ktUnsub = ui.prUnsub = null; listenBz(); listenAuc(); listenKt(); listenPr(); }, drvPool, jobsHourly, drvAutoAssign, get PR() { return PR; }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
+if (VERSION === 'dev') window.__xyx = { get S() { return S; }, render, crAct, crGen, crMine, crHourly, crF, wcApply, wkTarget, drvTarget, xkTick, xkCands, xkCost, xkLeg, xkVal, plotGeo, pxAdd, unitEcon, buyFrom, sellNPC, contSellers, firmsOf, cxMap, snapCalc, roadNear, setRDF: f => { RDF = f; }, placeBld, pkStat, msgMakeB, msgAnsB, wkTarget, wkWhy, msgCondB, wkDaily, get PKV() { return PKV; }, bumpPK: () => PKV++, fxAuto, buyFrom, firmsOf, imOffers, imQuote, imTick, imBest, onUser, AUP, get au() { return au; }, get ui() { return ui; }, staffNeed, save, offCost, offRent, wkHourly, drvHourly, ktSync, processPend, recvDeliv, ktAi, get KT() { return KT; }, grpTick, drvOn, drvsOf, drvTarget, minW, drvDaily, drvF, sellNPC, ensureL, ctMag, notifPlan, mkOthers, mkFlush, MK, MKP, asleep, firmById, NET, sessClaim, netSet, onUser, planTimes, estRoute, loadMin, get ADM() { return ADM; }, FBMY, openAdmin, listenMyFb, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = ui.ktUnsub = ui.prUnsub = null; listenBz(); listenAuc(); listenKt(); listenPr(); }, drvPool, jobsHourly, drvAutoAssign, get PR() { return PR; }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
 registerCustom(null);
 let LISTEN = false; // ciężkie nasłuchy dopiero po wczytaniu firmy — żeby pobranie zapisu z chmury nie stało w kolejce
 function bootListen() { if (LISTEN || !FB) return; LISTEN = true; listenBld(); listenOrders(); listenOffers(); listenAuc(); listenBz(); listenKt(); listenPr(); }
