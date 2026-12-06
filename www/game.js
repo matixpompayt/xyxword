@@ -2379,7 +2379,7 @@ function ktOpen(id, s) { // strona kontraktu
   const hqs = Object.keys(S.L).length ? Object.keys(S.L) : [S.hl], near = hqs.sort((a, b) => km(a, x.lid) - km(b, x.lid))[0], dk = km(near, x.lid);
   const isP = s === 'pl' || s === 'post' || x.kind === 'p';
   let act = '';
-  if (s === 'on') act = `<button class="btn p bzBuy" data-a="ctSend" data-id="${esc(x.id)}">🚚 Wyślij towar</button><button class="btn" data-a="ctDrop" data-id="${esc(x.id)}">${x.kind === 'p' ? 'Oddaj' : 'Zerwij'}</button>`;
+  if (s === 'on') act = `<button class="btn p bzBuy" data-a="ctSend" data-id="${esc(x.id)}">🚚 Wyślij towar</button><button class="btn" data-a="ctGrp" data-id="${esc(x.id)}">👥 Przydziel grupie</button><button class="btn" data-a="ctDrop" data-id="${esc(x.id)}">${x.kind === 'p' ? 'Oddaj' : 'Zerwij'}</button>`;
   else if (s === 'post') act = x.st === 'open' ? `<button class="btn" data-a="ktDel" data-id="${esc(x.id)}">${arm ? 'Na pewno wycofać? (zwrot całej kwoty)' : 'Wycofaj kontrakt'}</button>` : `<button class="btn" data-a="ktDel" data-id="${esc(x.id)}">${arm ? 'Zakończyć teraz? Wykonawca straci resztę dostaw' : 'Zakończ i rozlicz'}</button>`;
   else if (isP && x.uid === me) act = '';
   else act = `<button class="btn p bzBuy" data-a="${isP ? 'ktAcc' : 'ctAcc2'}" data-id="${esc(x.id)}" ${full ? 'disabled' : ''}>${full ? `Masz już ${CT_MAX} kontraktów` : arm ? 'Potwierdź przyjęcie' : 'Przyjmij kontrakt'}</button>`;
@@ -2390,7 +2390,7 @@ function ktOpen(id, s) { // strona kontraktu
     <h1 class="bzH">${esc(x.fn)}</h1>
     <div class="bzPrice">${mL(x.price, x.lid)}<small style="font-size:16px;color:var(--mut)"> /${G[x.g].u}</small></div>
     <div class="bzCheck ${prem >= 10 ? 'good' : prem < 0 ? 'high' : 'ok'}"><b>${prem >= 0 ? '+' : ''}${prem}% względem ceny rynkowej</b><span>Rynkowo ok. ${mL(base, x.lid)}/${G[x.g].u} · cały kontrakt ${mL(val, x.lid)}</span></div>
-    <div class="btns bzAct">${act}</div>
+    ${s === 'on' && x.st === 'on' ? ctServTxt(x) : ''}<div class="btns bzAct">${act}</div>
     <h3>Parametry</h3><div class="bzParams">${[['Dziennie', G[x.g].u === 't' ? uq(x.per, x.g) : `${uq(x.per, x.g)} (${qty(tn)} t)`], ['Czas', `${x.days} ${pl(x.days, 'dzień', 'dni', 'dni')}`], ['Kara za brak', isP ? 'brak' : '25% wartości braku'], ['Transport', `ok. ${vans} ${pl(vans, 'kurs TIR-em', 'kursy TIR-em', 'kursów TIR-em')} dziennie`],
       ['Dokąd', `${isP ? esc(x.dn || LOC[x.lid].n) : esc(LOC[x.lid].n)}`], ['Odległość', dk < 1 ? 'w Twojej miejscowości' : `${kmTxt(dk)} od ${esc(LOC[near].n)}`]].map(([a, b]) => `<span><i>${a}</i>${b}</span>`).join('')}</div>
     ${s === 'post' ? `<h3>Rozliczenie</h3><div class="bzDesc">${x.st === 'open' ? 'Czeka na chętnego. Zablokowano ' + mL(x.tot, x.lid) + '.' : `Realizuje: <b>${esc(x.takerName || '?')}</b> · dostarczono ${uq(Object.values(x.done || {}).reduce((a, b) => a + b, 0), x.g)} · zapłacono ${mL(x.paid || 0, x.lid)} z ${mL(x.tot, x.lid)}.`}</div>` : ''}
@@ -4505,14 +4505,36 @@ function bestNear(lid, g) { // najlepsza firma w 25 najbliższych miejscowościa
 }
 function pqRes() { return findLocs(ui.pq, () => true).map(l => `<button class="chipb" data-a="pqSet" data-v="${l.id}">${flag(l.cc)} ${esc(l.n)} <small>${fmt(popOf(l.id))}</small></button>`).join(''); }
 const ctFor = (fid, g) => (S.ct || []).find(c => c.fid === fid && c.g === g && c.st === 'on');
+const ctHit = (c, t) => !!(t && t.dr && t.g === c.g && sameFirm(t.dr, c));
+function ctServ(c) { // kto wozi na ten kontrakt: grupy (okna) i pojedyncze pojazdy
+  const r = [];
+  for (const gr of S.vg || []) gr.sch.forEach((x, i) => { if (slotRq(x).some(t => ctHit(c, t))) r.push(`👥 ${esc(gr.n)}${gr.sch.length > 1 ? ` (${winTxt(x)})` : ''} · ${gr.vs.length} poj.`); });
+  for (const [u, sh] of allU()) { if (!sh && grpOf(u)) continue; if (uRq(u).some(t => ctHit(c, t))) r.push(`${uIc(u, sh)} ${esc(uName(u, sh))}`); }
+  return r; }
+const ctServTxt = c => { const r = ctServ(c); return `<div class="ctSv ${r.length ? '' : 'no'}">${r.length ? `Wozi: ${r.join(' · ')}` : '⚠️ Nikt na to nie wozi — wyślij pojazd albo przydziel grupę'}</div>`; };
+function ctGrpSheet(id) { // przydziel kontrakt grupie pojazdów: wybór grupy i okna
+  const c = (S.ct || []).find(x => x.id === id && x.st === 'on'), m = $('modal'); if (!c) { m.hidden = true; return; }
+  const vg = S.vg || [];
+  m.hidden = false;
+  m.innerHTML = `<div class="sheet bzDet ctgS"><div class="row"><b class="grow" style="font-size:19px">👥 Przydziel grupie</b><button class="btn s" data-a="close">Zamknij</button></div>
+    <div class="ctPick on" style="margin:4px 0 10px"><span class="pi">📄</span><span class="grow"><b>${esc(c.fn)}</b><small>${esc(LOC[c.lid].n)} · ${uq(c.per, c.g)} ${G[c.g].n} / dzień · ${mL(c.price, c.lid)}/${G[c.g].u}</small></span></div>
+    <div class="mut small" style="margin-bottom:8px">Wybierz grupę i okno czasowe. Potem wskażesz, skąd brać towar — pojazdy z grupy będą wozić dzienną normę w kółko, a po jej wykonaniu zrobią to, co ustawisz.</div>
+    ${vg.length ? vg.map(gr => `<div class="ctgG"><div class="row"><b class="grow">👥 ${esc(gr.n)}</b><span class="mut small">${gr.vs.length} ${pl(gr.vs.length, 'pojazd', 'pojazdy', 'pojazdów')}</span><button class="btn s" data-a="grpEd" data-id="${gr.id}">Edytuj</button></div>
+      ${gr.sch.map((x, i) => { const rq = slotRq(x), on = rq.some(t => ctHit(c, t));
+        return `<div class="ctgW ${on ? 'on' : ''}"><span class="grow"><b>${gr.sch.length > 1 ? `Okno ${i + 1} · ` : ''}${winTxt(x).replace(/^c/, 'C')}</b><small>${on ? '✓ już wozi na ten kontrakt' : rq.length ? `${rq.length} ${pl(rq.length, 'zlecenie', 'zlecenia', 'zleceń')} — kontrakt dojdzie jako kolejne` : 'puste — pojazdy stoją'}</small></span>
+          ${on ? '' : `<button class="btn s p" data-a="ctGrpGo" data-id="${esc(c.id)}" data-g="${gr.id}" data-i="${i}" ${gr.vs.length ? '' : 'disabled'}>${rq.length ? '+ Dodaj' : 'Przydziel'}</button>`}</div>`; }).join('')}
+      ${gr.vs.length ? '' : '<div class="mut small" style="margin-top:4px">Grupa nie ma pojazdów — dodaj je w „Edytuj”.</div>'}</div>`).join('')
+      : '<div class="card mut small">Nie masz jeszcze grup pojazdów.</div>'}
+    <div class="btns" style="margin-top:10px"><button class="btn" data-a="grpNew">+ Nowa grupa</button></div></div>`;
+}
 function kontrakty() {
   const on = (S.ct || []).filter(c => c.st === 'on');
   let h = xkSec() + `<h2>Kontrakty z ofert firm (${on.length}/${CT_MAX})</h2><div class="card">`;
   for (const c of on) { const di = Math.min(cDay(S, c), c.days - 1), d = c.done[di] || 0;
     h += `<div class="ctr"><div class="grow"><b>${esc(c.fn)}</b> <span class="mut small">· ${esc(LOC[c.lid].n)}</span>
       <div class="small">${uq(c.per, c.g)} ${G[c.g].n} / dzień · ${mL(c.price, c.lid)}/${G[c.g].u} · dzień ${di + 1}/${c.days}</div>
-      <div class="bar ${d >= c.per ? '' : 'y'}"><i style="width:${Math.min(100, d / c.per * 100)}%"></i></div><div class="mut small">Dziś dostarczono ${uq(d, c.g)} z ${uq(c.per, c.g)} · kara za brak: 25% wartości</div></div>
-      <div class="ctb"><button class="btn s p" data-a="ctSend" data-id="${esc(c.id)}">🚚 Wyślij</button><button class="btn s" data-a="ctDrop" data-id="${c.id}">Zerwij</button></div></div>`; }
+      <div class="bar ${d >= c.per ? '' : 'y'}"><i style="width:${Math.min(100, d / c.per * 100)}%"></i></div><div class="mut small">Dziś dostarczono ${uq(d, c.g)} z ${uq(c.per, c.g)} · kara za brak: 25% wartości</div>${ctServTxt(c)}</div>
+      <div class="ctb"><button class="btn s p" data-a="ctSend" data-id="${esc(c.id)}">🚚 Wyślij</button><button class="btn s" data-a="ctGrp" data-id="${esc(c.id)}">👥 Grupie</button><button class="btn s" data-a="ctDrop" data-id="${c.id}">Zerwij</button></div></div>`; }
   if (!on.length) h += `<div class="mut small">Brak kontraktów. Firmy dają stałą, wyższą cenę za dostawy codziennie przez kilka dni. Przyjęty kontrakt widać na mapie jako zielony punkt.</div>`;
   const near = [...new Set(Object.keys(S.L).flatMap(id => [id, ...vehDests(id).slice(0, 8)]))].slice(0, 40);
   const offs = near.flatMap(offersOf).filter(o => !(S.ct || []).some(c => c.id === o.id)).sort((a, b) => b.price * b.per - a.price * a.per).slice(0, 10);
@@ -6707,6 +6729,10 @@ function act(a, d) {
       S.ct = S.ct || []; if (S.ct.filter(c => c.st === 'on').length >= CT_MAX) { toast(`Najwyżej ${CT_MAX} kontraktów naraz`); return; } if (S.ct.some(c => c.id === o.id)) return;
       S.ct.push({ ...o, t0: S.clock, done: {}, st: 'on', ck: 0 }); toast(`Kontrakt: ${o.fn} — ${uq(o.per, o.g)} ${G[o.g].n} dziennie · zielony punkt na mapie`); break;
     }
+    case 'ctGrp': ctGrpSheet(d.id); return;
+    case 'ctGrpGo': { const c = (S.ct || []).find(x => x.id === d.id && x.st === 'on'), fd = c && ctDrop(c), gr = (S.vg || []).find(x => x.id == d.g), x = gr && gr.sch[+d.i]; if (!fd || !x) return;
+      if (!gr.vs.length) { toast('Najpierw dodaj pojazdy do grupy'); return; }
+      $('modal').hidden = true; ui.tab = 'logistyka'; ui.dp = { m: 'send', st: 0, dir: 1, g: c.g, fixG: true, fixD: fd, ct: c.id, rt: true, grp: { id: gr.id, i: +d.i, add: slotRq(x).length > 0 } }; if (ui.snap === 'peek') setSnap('half'); break; }
     case 'ctSend': { // dostawa na kontrakt: od razu cel i towar, wybierasz tylko skąd
       const c = (S.ct || []).find(x => x.id === d.id && x.st === 'on'), fd = c && ctDrop(c); if (!fd) return;
       $('modal').hidden = true; const gk = ui.dp && ui.dp.grp; ui.tab = 'logistyka'; ui.dp = { m: 'send', st: 0, dir: 1, g: c.g, fixG: true, fixD: fd, ct: c.id, ...(gk ? { grp: gk, rt: true } : {}) }; if (ui.snap === 'peek') setSnap('half'); break;
