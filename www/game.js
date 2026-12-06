@@ -755,6 +755,20 @@ function crAct(s) { // trwające teraz wydarzenia (pamięć na godzinę)
   for (let k = k0 - CR_BACK; k <= k0; k++) { const e = crGen(k); if (e && e.t0 <= t && t < e.t1) { const fd = Math.min(1, (e.t1 - t) / (12 * 36e5)); e.fe = 1 + (e.f - 1) * fd; a.push(e); } }
   CRA = { h, a }; return a;
 }
+function crFc(k) { // prognoza analityków dla slotu k: większość wydarzeń zapowiadają 12–36 h wcześniej, ale czasem straszą na wyrost (to się nie wydarzy)
+  const e = crGen(k), t0 = k * CR_SLOT, tp = t0 - (12 + crR(k, 30) * 24) * 36e5, pk = (a, i) => a[Math.floor(crR(k, i) * a.length) % a.length];
+  if (e) { if (crR(k, 31) > .7) return null; // niespodzianka — bez zapowiedzi
+    return { id: 'fc' + k, k, real: 1, ty: e.ty, gs: e.gs, sc: e.sc, v: e.v, f: e.f * (1 + (crR(k, 32) - .5) * .2), conf: Math.round(55 + crR(k, 33) * 35), tp, t0 }; }
+  if (crR(k, 34) >= .05) return null;
+  const rec = crR(k, 35) < .15, boom = crR(k, 36) < .5, n = 1 + Math.floor(crR(k, 37) * crR(k, 37) * 3), gs = [];
+  if (!rec) for (let i = 0; gs.length < n && i < 10; i++) { const g = pk(GK, 50 + i); if (!gs.includes(g)) gs.push(g); }
+  const w = crR(k, 38) < .6;
+  return { id: 'fc' + k, k, real: 0, ty: rec ? 'rec' : boom ? 'boom' : 'krach', gs, sc: rec ? 'c' : w ? 'w' : 'c', v: rec || !w ? pk(['eu', 'eu', ...CONT.map(c => c.id)], 39) : null,
+    f: rec ? .85 : boom ? 1.3 + crR(k, 40) * .7 : .4 + crR(k, 40) * .3, conf: Math.round(40 + crR(k, 41) * 35), tp, t0 };
+}
+let CRF2 = { h: -1, a: [] };
+function crFcAct(s) { const t = (s && s.clock) || gNow(), h = Math.floor(t / 36e5); if (CRF2.h === h) return CRF2.a; const k0 = Math.floor(t / CR_SLOT), a = [];
+  for (let k = k0 + 1; k <= k0 + 7; k++) { const f = crFc(k); if (f && f.tp <= t && t < f.t0) a.push(f); } CRF2 = { h, a }; return a; }
 const crIn = (e, l) => !!l && (e.sc === 'w' || (e.sc === 'c' ? l.c === e.v : l.cc === e.v));
 function crF(s, lid, g) { const a = crAct(s); if (!a.length) return 1; const l = LOC[lid]; let f = 1; for (const e of a) if ((e.ty === 'rec' || e.gs.includes(g)) && crIn(e, l)) f *= e.fe; return f; }
 const lBase = (s, lid, g) => price(g, s) * cpf(LOC[lid].cc, g) * distF(lid, g) * T(lid).sell * crF(s, lid, g);
@@ -1338,6 +1352,7 @@ const LOAN = {
   obr: { n: 'Obrotowy', g: 'obrotowego', d: 'na 7 dni gry, cała kwota z odsetkami do oddania na koniec — na ratowanie gotówki', days: 7, k: .35 },
   rat: { n: 'Ratalny', g: 'ratalnego', d: 'na 30 dni gry, rata schodzi raz na dobę razem z rozliczeniem dnia', days: 30, k: 1 },
   inw: { n: 'Inwestycyjny', g: 'inwestycyjnego', d: 'na 30 dni gry, rata raz na dobę; tańszy, bo pod zastaw zakładów i działek (do 50% ich wartości)', days: 30, k: .6 },
+  kryz: { n: 'Kryzysowy', g: 'kryzysowego', d: 'pomoc państwa w kryzysie: 30 dni gry, rata raz na dobę, prawie bez odsetek', days: 30, k: .1, hid: 1 },
 };
 const BASE_R = [.06, .10, .16]; // koszt kredytu na 30 dni gry: kraje bogate / średnie / biedne
 const CRF = { A: { lim: .8, r: .7 }, B: { lim: .6, r: .85 }, C: { lim: .4, r: 1 }, D: { lim: .2, r: 1.3 }, E: { lim: 0, r: 1.6 } };
@@ -2489,7 +2504,7 @@ function vBank() {
         <div class="qty"><input type="range" min="0" max="${Math.floor(mx)}" step="${Math.max(1, Math.round(mx / 200))}" value="${Math.round(v)}" data-in="lpA" data-id="${l.id}" style="--p:${mx ? v / mx * 100 : 0}%"><span class="qv" id="lpV">${mL(v, l.lid)}</span></div>
         <div class="mut small" id="lpInfo">${lpInfo(l, v)}</div>
         <div class="btns"><button class="btn p" style="flex:1" data-a="lpGo" data-id="${l.id}" ${v >= 1 ? '' : 'disabled'}>Wpłać</button></div></div>` : ''}</div>`; }).join('') || '<div class="card mut small">Nie masz kredytów.</div>';
-  h += `<h2>Weź kredyt</h2><div class="card"><div class="chips">${Object.entries(LOAN).map(([id, x]) => `<button class="${id === k ? 'on' : ''}" data-a="lk" data-v="${id}">${x.n}</button>`).join('')}</div>
+  h += `<h2>Weź kredyt</h2><div class="card"><div class="chips">${Object.entries(LOAN).filter(([, x]) => !x.hid).map(([id, x]) => `<button class="${id === k ? 'on' : ''}" data-a="lk" data-v="${id}">${x.n}</button>`).join('')}</div>
     <div class="mut small" style="margin:-2px 0 8px">${LOAN[k].d}.</div>
     ${ccs.length > 1 ? `<label class="f">Bank w kraju (waluta kredytu)</label><div class="chips">${ccs.map(c => `<button class="${c === cc ? 'on' : ''}" data-a="lcc" data-v="${c}">${flag(c)} ${esc(cName(c))} <small>${curOfCC(c)}</small></button>`).join('')}</div>` : ''}
     ${mx < 1 ? `<div class="warn">${g === 'E' ? 'Przy ocenie E bank nie udziela kredytów. Spłać zaległości, żeby ocena wzrosła.' : k === 'inw' ? 'Brak zabezpieczenia: kredyt inwestycyjny to do 50% wartości Twoich zakładów i działek.' : 'Limit wykorzystany.'}</div>` :
@@ -5932,11 +5947,54 @@ function wcRestore() {
 function wcT(w0, w, ex) { // morale po obniżce: w kryzysie ludzie rozumieją (kara mniejsza), po terminie — złość
   const W = S && S.wcut; if (w0 == null || !W || W.st === 'done') return 0; const pen = Math.max(0, (w0 - w) / Math.max(1e-9, ex) * 80);
   return W.st === 'on' ? pen * .6 : W.st === 'grace' ? pen * .4 : -15; }
-function crHourly(s) { // ogłoszenia kryzysów i pilnowanie terminu przywrócenia płac
+// ----- tarcza antykryzysowa: państwo dopłaca 40% pensji (bez obniżek i zwolnień) albo daje tani kredyt — raz na kryzys w firmie -----
+const AID_P = .4;
+const hcNow = s => allB(s).reduce((a, x) => a + (x.b.wk || 0), 0) + (s.drv || []).length;
+const wageH = s => allB(s).reduce((a, x) => a + wkHourCost(x.b), 0) + (s.drv || []).reduce((a, d) => a + dayCost(d.w, d.sh) / 24, 0); // płace na godzinę ($)
+const aidLoanAmt = s => Math.max(5000, wageH(s) * 24 * 7);
+const crEp = s => s.crEp && !s.crEp.end ? s.crEp : null; // trwający kryzys w firmie
+const aidOffer = s => { const ep = crEp(s); return ep && (!s.aid || s.aid.ep !== ep.id) ? ep : null; };
+function aidTake(k) {
+  const ep = aidOffer(S); if (!ep) return false;
+  if (k === 'sub') { if (S.wcut && S.wcut.st !== 'done') { toast('Dopłaty tylko bez obniżki płac — najpierw przywróć płace'); return false; }
+    S.aid = { ep: ep.id, k: 'sub', t0: S.clock, base: hcNow(S), st: 'on', paid: 0 };
+    addNews(S, `🏛️ Tarcza antykryzysowa: państwo dopłaca ${AID_P * 100}% pensji do końca kryzysu (najwyżej 7 dni) — dopóki nie obniżysz płac i nie zwolnisz ponad 10% ludzi`); return true; }
+  const cc = LOC[S.hl].cc, lid = ccLid(S, cc) || S.hl, amt = Math.round(aidLoanAmt(S)), r = BASE_R[tierOf(cc)] * LOAN.kryz.k, tot = amt * (1 + r);
+  (S.loans = S.loans || []).push({ id: S.nid++, k: 'kryz', cc, lid, amt, tot, left: tot, r, t0: S.clock, days: LOAN.kryz.days, miss: 0, pen: 0 }); earnC(S, curOf(lid), amt);
+  S.aid = { ep: ep.id, k: 'loan', t0: S.clock, amt, st: 'done' };
+  addNews(S, `🏛️ Tarcza antykryzysowa: kredyt kryzysowy ${mL(amt, lid)} na 30 dni, oprocentowanie ${(r * 100).toFixed(1).replace('.', ',')}%`); return true;
+}
+function aidHourly(s) { // dopłaty co godzinę i pilnowanie warunków
+  const A = s.aid; if (!A || A.k !== 'sub' || A.st !== 'on') return;
+  const ep = crEp(s);
+  if (!ep || ep.id !== A.ep || s.clock - A.t0 > 7 * DAY) { A.st = 'end'; addNews(s, `🏛️ Koniec dopłat do pensji — państwo dopłaciło razem ${mH(A.paid)}`); return; }
+  if (s.wcut && s.wcut.st === 'on' && s.wcut.t >= A.t0) { A.st = 'lost'; addNews(s, '🏛️ Dopłaty do pensji wstrzymane — obniżyłeś płace'); if (s === S) toast('🏛️ Dopłaty wstrzymane — obniżyłeś płace'); return; }
+  if (hcNow(s) < A.base * .9) { A.st = 'lost'; addNews(s, '🏛️ Dopłaty do pensji wstrzymane — zatrudnienie spadło o ponad 10%'); if (s === S) toast('🏛️ Dopłaty wstrzymane — spadło zatrudnienie'); return; }
+  const v = wageH(s) * AID_P; earnC(s, homeCur(s), v); fin(s, 'dot', v); A.paid += v;
+}
+// ----- prognozy analityków (czasem się nie sprawdzają) -----
+const fcWhere = f => f.sc === 'c' ? (CN[f.v] ? CN[f.v].n : f.v) : f.sc === 'w' ? 'cały świat' : cName(f.v);
+const fcTitle = f => f.ty === 'rec' ? `możliwa recesja — ${fcWhere(f)}` : `${f.gs.map(g => G[g].n).join(', ')} — ceny mogą ${f.ty === 'boom' ? 'wzrosnąć' : 'spaść'}`;
+const fcRng = f => { const p = Math.abs(f.f - 1) * 100, r5 = v => Math.max(5, Math.round(v / 5) * 5); return `${f.f > 1 ? '+' : '−'}${r5(p * .75)}…${r5(p * 1.25)}%`; };
+function fcMine(s, f) { // czy prognoza dotyczy Twojej firmy (produkujesz albo zużywasz ten towar, albo działasz w tym miejscu)
+  if (!s || !s.L) return false; const ls = Object.keys(s.L).filter(l => LOC[l]);
+  if (f.ty === 'rec') return ls.some(l => crIn(f, LOC[l]));
+  const gs = new Set(); for (const l of ls) for (const b of s.L[l].bld) if (B[b.t]) { for (const g in B[b.t].out) gs.add(g); for (const g in B[b.t].in || {}) gs.add(g); }
+  return f.gs.some(g => gs.has(g)) && (f.sc === 'w' || ls.some(l => crIn(f, LOC[l])));
+}
+function crHourly(s) { // ogłoszenia kryzysów i prognoz, tarcza, pilnowanie terminu przywrócenia płac
   const seen = s.crSeen || (s.crSeen = []), mineIds = new Set(crMine(s).map(e => e.id));
   for (const e of crAct(s)) if (!seen.includes(e.id)) { seen.push(e.id); if (seen.length > 60) seen.splice(0, seen.length - 60);
     const t = `${e.ty === 'boom' ? '📈' : e.ty === 'rec' ? '🌧️' : '📉'} ${crTitle(e)} ${crPct(e)} (${crScope(e).replace(/<[^>]+>/g, '')}, ${durTxt(e.t1 - s.clock)}) — ${e.why}${mineIds.has(e.id) ? ' · dotyczy Twojej firmy' : ''}`;
     addNews(s, t); if (s === S) toast(t.length > 110 ? t.slice(0, 108) + '…' : t); }
+  { const fs = s.fcSeen || (s.fcSeen = []);
+    for (const f of crFcAct(s)) if (!fs.some(x => x.id === f.id)) { const me = fcMine(s, f), t = `🔮 Analitycy: ${fcTitle(f)} ${fcRng(f)} (${crScope(f).replace(/<[^>]+>/g, '')}) za ok. ${durTxt(f.t0 - s.clock)} — pewność ~${f.conf}%${me ? ' · dotyczy Twojej firmy' : ''}`;
+      fs.push({ id: f.id, real: f.real, t0: f.t0, done: 0, txt: f.ty === 'rec' ? `recesji (${fcWhere(f)}) nie było` : `${f.gs.map(g => G[g].n).join(', ')} — ceny bez zmian` }); addNews(s, t); if (s === S && me) toast(t.length > 110 ? t.slice(0, 108) + '…' : t); }
+    for (const x of fs) if (!x.done && s.clock >= x.t0) { x.done = 1; if (!x.real) addNews(s, `🔮 Prognoza się nie sprawdziła: ${x.txt}`); }
+    if (fs.length > 40) fs.splice(0, fs.length - 40); }
+  if (mineIds.size && !crEp(s)) { s.crEp = { id: 'ep' + s.clock, t0: s.clock, end: null }; addNews(s, '🏛️ Kryzys dotyczy Twojej firmy — państwo oferuje tarczę: dopłaty do pensji albo tani kredyt'); }
+  else if (!mineIds.size && crEp(s)) s.crEp.end = s.clock;
+  aidHourly(s);
   const W = s.wcut; if (!W || W.st === 'done') return;
   for (const { b } of allB(s)) if (b.wc != null && b.ww >= b.wc - 1e-9) delete b.wc;
   for (const d of s.drv || []) if (d.wc != null && d.w >= d.wc - 1e-9) delete d.wc;
@@ -5948,30 +6006,41 @@ function crHourly(s) { // ogłoszenia kryzysów i pilnowanie terminu przywrócen
     addNews(s, '✊ Płace nie wróciły po kryzysie — załogi są wściekłe, morale spada, grozi strajk'); if (s === S) toast('✊ Załogi czekają na przywrócenie płac'); }
 }
 function crCard(full) { // karta kryzysów (Pulpit, Rynek)
-  const a = crAct(S), mine = new Set(crMine(S).map(e => e.id)), W = S.wcut && S.wcut.st !== 'done' ? S.wcut : null;
-  if (!a.length && !W) return '';
-  let h = `<div class="crC"><div class="crH"><b>${a.some(e => e.ty !== 'boom') ? '📉 Kryzysy na rynkach' : a.length ? '📈 Boom na rynkach' : '✂️ Płace po kryzysie'}</b><small>wspólne dla wszystkich graczy</small></div>`;
+  const a = crAct(S), mine = new Set(crMine(S).map(e => e.id)), W = S.wcut && S.wcut.st !== 'done' ? S.wcut : null, F = crFcAct(S), A = S.aid && S.aid.k === 'sub' && S.aid.st === 'on' ? S.aid : null;
+  if (!a.length && !W && !F.length && !A) return '';
+  let h = `<div class="crC"><div class="crH"><b>${a.some(e => e.ty !== 'boom') ? '📉 Kryzysy na rynkach' : a.length ? '📈 Boom na rynkach' : W ? '✂️ Płace po kryzysie' : '📊 Rynki'}</b><small>wspólne dla wszystkich graczy</small></div>`;
   const srt = a.slice().sort((x, y) => mine.has(y.id) - mine.has(x.id) || (y.ty === 'rec') - (x.ty === 'rec') || Math.abs(y.fe - 1) - Math.abs(x.fe - 1)), lim = ui.crAll ? 99 : Math.max(3, mine.size);
   h += srt.slice(0, lim).map(e => `<div class="crE ${e.ty} ${mine.has(e.id) ? 'me' : ''}"><i>${e.ty === 'boom' ? '📈' : e.ty === 'rec' ? '🌧️' : '📉'}</i><span class="grow"><b>${crTitle(e)}</b><small>${crScope(e)} · ${e.why} · jeszcze ${durTxt(e.t1 - S.clock)}${mine.has(e.id) ? ' · <b>dotyczy Twojej firmy</b>' : ''}</small></span><em>${crPct(e)}</em></div>`).join('') + (srt.length > lim ? `<button class="crMore" data-a="crAll">+ ${srt.length - lim} ${pl(srt.length - lim, 'wydarzenie', 'wydarzenia', 'wydarzeń')} na świecie ›</button>` : ui.crAll && srt.length > 3 ? '<button class="crMore" data-a="crAll">Zwiń</button>' : '');
   if (W && W.st === 'on') h += `<div class="crW">✂️ Płace obniżone o ${Math.round(W.p * 100)}% — po kryzysie masz 3 dni na ich przywrócenie.<button class="btn s" data-a="wcOpen">Płace</button></div>`;
   else if (W && W.st === 'grace') h += `<div class="crW warn">⏳ Kryzys minął — przywróć płace w ciągu ${durTxt(W.dl - S.clock)}, inaczej morale spadnie i grozi strajk.<button class="btn s p" data-a="wcRest">Przywróć płace</button></div>`;
   else if (W && W.st === 'angry') h += `<div class="crW bad">✊ Załogi czekają na przywrócenie płac — morale spada.<button class="btn s p" data-a="wcRest">Przywróć płace</button></div>`;
-  else if (mine.size) h += `<button class="crCut" data-a="wcOpen"><span class="grow"><b>✂️ Obniż płace wszystkim pracownikom</b><small>kryzys dotyczy Twojej firmy — zakłady, kierowcy, biura; nie poniżej minimalnej</small></span><i>›</i></button>`;
+  if (A) h += `<div class="crW ok">🏛️ Państwo dopłaca ${AID_P * 100}% pensji — ok. ${mH(wageH(S) * AID_P)}/h, razem ${mH(A.paid)}. Warunek: bez obniżek płac i zwolnień.</div>`;
+  else if (aidOffer(S)) h += `<button class="crCut aid" data-a="wcOpen"><span class="grow"><b>🏛️ Tarcza antykryzysowa</b><small>państwo dopłaci ${AID_P * 100}% pensji albo da tani kredyt ${mH(aidLoanAmt(S))} — wybierz</small></span><i>›</i></button>`;
+  if (mine.size && !W && !A) h += `<button class="crCut" data-a="wcOpen"><span class="grow"><b>✂️ Obniż płace wszystkim pracownikom</b><small>kryzys dotyczy Twojej firmy — zakłady, kierowcy, biura; nie poniżej minimalnej</small></span><i>›</i></button>`;
+  if (F.length) { const fs = F.slice().sort((x, y) => fcMine(S, y) - fcMine(S, x) || y.conf - x.conf), fl = ui.crAll ? 99 : 3;
+    h += `<div class="crH fc"><b>🔮 Prognozy analityków</b><small>czasem się nie sprawdzają</small></div>` + fs.slice(0, fl).map(f => `<div class="crE fc ${f.ty} ${fcMine(S, f) ? 'me' : ''}"><i>🔮</i><span class="grow"><b>${fcTitle(f).replace(/^./, c => c.toUpperCase())}</b><small>${crScope(f)} · za ok. ${durTxt(f.t0 - S.clock)} · pewność ~${f.conf}%${fcMine(S, f) ? ' · <b>dotyczy Twojej firmy</b>' : ''}</small></span><em>${fcRng(f)}</em></div>`).join('')
+      + (fs.length > fl ? `<button class="crMore" data-a="crAll">+ ${fs.length - fl} ${pl(fs.length - fl, 'prognoza', 'prognozy', 'prognoz')} ›</button>` : ''); }
   return h + '</div>';
 }
 function wcSheet() {
   const m = $('modal'), mine = crMine(S), k = ui.wcK ?? .1, C0 = wcCost(0), C = wcCost(k), { bs, ds, offs } = wcAll(), nw = bs.reduce((a, x) => a + x.b.wk, 0), W = S.wcut && S.wcut.st !== 'done' ? S.wcut : null;
   m.hidden = false;
-  m.innerHTML = `<div class="sheet bzDet wcS"><div class="row"><b class="grow" style="font-size:19px">✂️ Płace w kryzysie</b><button class="btn s" data-a="close">Zamknij</button></div>
+  const ao = aidOffer(S), A = S.aid && S.aid.ep === (crEp(S) || {}).id ? S.aid : null, amt = aidLoanAmt(S), cc = LOC[S.hl].cc, lr = BASE_R[tierOf(cc)] * LOAN.kryz.k;
+  const aid = ao ? `<div class="crAid"><b>🏛️ Tarcza antykryzysowa — wybierz jedno</b>
+      <button class="xkCh" data-a="aidSub" ${W ? 'disabled' : ''}><i>💶</i><span><b>Dopłata ${AID_P * 100}% do pensji</b><small>${W ? 'niedostępna — płace już obniżone (przywróć je, żeby skorzystać)' : `ok. ${mH(wageH(S) * AID_P)}/h, do końca kryzysu (najwyżej 7 dni) — dopóki nie obniżysz płac i nie zwolnisz ponad 10% ludzi`}</small></span></button>
+      <button class="xkCh" data-a="aidLoan"><i>🏦</i><span><b>Kredyt kryzysowy ${mH(amt)}</b><small>na 30 dni, rata raz na dobę, oprocentowanie ${(lr * 100).toFixed(1).replace('.', ',')}% (zwykły: ${(BASE_R[tierOf(cc)] * 100).toFixed(0)}%+) — tyle co tydzień płac</small></span></button></div>`
+    : A ? `<div class="flow" style="margin:8px 0">🏛️ ${A.k === 'sub' ? (A.st === 'on' ? `Państwo dopłaca ${AID_P * 100}% pensji — razem ${mH(A.paid)}. Obniżka płac albo zwolnienia zatrzymają dopłaty.` : `Dopłaty ${A.st === 'lost' ? 'wstrzymane' : 'zakończone'} — państwo dopłaciło ${mH(A.paid)}.`) : `Wziąłeś kredyt kryzysowy ${mH(A.amt)}.`}</div>` : '';
+  m.innerHTML = `<div class="sheet bzDet wcS"><div class="row"><b class="grow" style="font-size:19px">📉 Kryzys w firmie</b><button class="btn s" data-a="close">Zamknij</button></div>
     ${mine.length ? `<div class="crC">${mine.map(e => `<div class="crE ${e.ty} me"><i>${e.ty === 'rec' ? '🌧️' : '📉'}</i><span class="grow"><b>${crTitle(e)}</b><small>${crScope(e)} · ${e.why} · jeszcze ${durTxt(e.t1 - S.clock)}</small></span><em>${crPct(e)}</em></div>`).join('')}</div>`
-      : '<div class="warn">Teraz żaden kryzys nie dotyczy Twojej firmy — płace obniżysz tylko w kryzysie (recesja tam, gdzie działasz, albo krach na to, co produkujesz).</div>'}
+      : '<div class="warn">Teraz żaden kryzys nie dotyczy Twojej firmy — płace obniżysz tylko w kryzysie (recesja tam, gdzie działasz, albo krach na to, co produkujesz).</div>'}${aid}
+    ${mine.length ? '<label class="f" style="margin-top:12px">✂️ Obniżka płac</label>' : ''}
     ${W ? `<div class="flow" style="margin:8px 0">Płace są już obniżone o ${Math.round(W.p * 100)}%${W.st === 'on' ? '' : ` — <b>kryzys minął</b>${W.st === 'grace' ? `, przywróć je w ciągu ${durTxt(W.dl - S.clock)}` : ', załogi się złoszczą'}`}.</div>` : ''}
     <div class="mut small" style="margin:8px 0">Obniżka obejmie wszystkich: ${nw.toLocaleString('pl-PL')} ${pl(nw, 'pracownika', 'pracowników', 'pracowników')} w ${bs.length} ${pl(bs.length, 'zakładzie', 'zakładach', 'zakładach')}, ${ds.length} ${pl(ds.length, 'kierowcę', 'kierowców', 'kierowców')} i ${offs.length * OFF_N} ${pl(offs.length * OFF_N, 'osobę', 'osoby', 'osób')} w biurach. Nikt nie zarobi mniej niż płaca minimalna w swoim kraju.</div>
     ${mine.length ? `<label class="f">O ile obniżyć?</label><div class="seg4 wcSeg">${[.05, .1, .2, .3].map(v => `<button class="${Math.abs(k - v) < 1e-6 ? 'on' : ''}" data-a="wcK" data-v="${v}">−${Math.round(v * 100)}%</button>`).join('')}</div>
     <div class="card v2M" style="margin-top:8px"><div class="v2Mr"><span>Płace teraz</span><b>${mH(C0.now)}/dobę</b></div><div class="v2Mr"><span>Po obniżce</span><b>${mH(C.nw)}/dobę</b></div><div class="v2Mr"><span>Oszczędzasz</span><b class="pos">${mH(C0.now - C.nw)}/dobę</b></div>
       ${C.fl ? `<div class="mut small">${C.fl} ${pl(C.fl, 'zakład/kierowca dojdzie', 'zakłady/kierowców dojdzie', 'zakładów/kierowców dojdzie')} do płacy minimalnej — tam obniżka będzie mniejsza.</div>` : ''}</div>
     <div class="mut small" style="margin:8px 2px">Skutki: morale spadnie o ok. ${Math.round(k * 30)} pkt — w kryzysie ludzie rozumieją, więc mniej niż zwykle; odejdzie ok. ${Math.round(nw * k * .1)} ${pl(Math.round(nw * k * .1), 'osoba', 'osoby', 'osób')}. Po kryzysie związki zażądają przywrócenia płac — masz na to 3 dni, potem morale mocno spada i grozi strajk.</div>
-    <button class="btn p" style="width:100%;min-height:48px" data-a="wcGo">✂️ Obniż płace o ${Math.round(k * 100)}%</button>` : ''}
+    ${A && A.k === 'sub' && A.st === 'on' ? '<div class="warn" style="margin-bottom:8px">Obniżka zatrzyma dopłaty państwa do pensji.</div>' : ''}<button class="btn p" style="width:100%;min-height:48px" data-a="wcGo">✂️ Obniż płace o ${Math.round(k * 100)}%</button>` : ''}
     ${W ? `<button class="btn ${W.st === 'on' ? '' : 'p'}" style="width:100%;margin-top:8px;min-height:46px" data-a="wcRest">🤝 Przywróć płace sprzed kryzysu</button>` : ''}</div>`;
 }
 function v2Todo() { // co wymaga uwagi — od najpilniejszego
@@ -5984,7 +6053,8 @@ function v2Todo() { // co wymaga uwagi — od najpilniejszego
   if (wait.length) T.push({ s: 'p', ic: '🚜', t: `${wait.length} ${pl(wait.length, 'zakład czeka', 'zakłady czekają', 'zakładów czeka')} na dowóz z innej działki`, d: 'Magazyn na tej samej działce co zakład = wsad od razu', a: 'bGo', l: wait[0][0], b: 'Pokaż' });
   { const W = S.wcut && S.wcut.st !== 'done' ? S.wcut : null, mc = crMine(S);
     if (W && W.st !== 'on') T.push({ s: 'd', ic: W.st === 'angry' ? '✊' : '⏳', t: 'Przywróć płace po kryzysie', d: W.st === 'angry' ? 'Termin minął — morale spada, grozi strajk' : `Kryzys minął — zostało ${durTxt(W.dl - S.clock)}`, a: 'wcRest', b: 'Przywróć' });
-    else if (mc.length && !W) T.push({ s: 'd', ic: '📉', t: 'Kryzys dotyczy Twojej firmy', d: `${crTitle(mc[0]).replace(/<[^>]+>/g, '')} ${crPct(mc[0])} — możesz obniżyć płace wszystkim`, a: 'wcOpen', b: 'Płace' }); }
+    else if (mc.length && aidOffer(S)) T.push({ s: 'd', ic: '🏛️', t: 'Kryzys — państwo oferuje pomoc', d: `${crTitle(mc[0]).replace(/<[^>]+>/g, '')} ${crPct(mc[0])} — dopłaty do pensji albo tani kredyt; możesz też obniżyć płace`, a: 'wcOpen', b: 'Wybierz' });
+    else if (mc.length && !W && !(S.aid && S.aid.st === 'on')) T.push({ s: 'd', ic: '📉', t: 'Kryzys dotyczy Twojej firmy', d: `${crTitle(mc[0]).replace(/<[^>]+>/g, '')} ${crPct(mc[0])} — możesz obniżyć płace wszystkim`, a: 'wcOpen', b: 'Płace' }); }
   const nm = (S.msgs || []).filter(m => m.st === 'new').length;
   if (nm) T.push({ s: 'd', ic: '✉️', t: `${nm} ${pl(nm, 'nowa wiadomość', 'nowe wiadomości', 'nowych wiadomości')} od pracowników`, d: 'Odpowiedz, żeby morale nie spadało', go: 'kp:msg', b: 'Odpowiedz' });
   const nd = S.veh.filter(u => !drvsOf(S, u).length).length;
@@ -6769,6 +6839,7 @@ function act(a, d) {
     case 'xkList': ui.tab = 'magazyn'; ui.msub = 'kt'; $('view').scrollTop = 0; break;
     case 'wcOpen': wcSheet(); return;
     case 'crAll': ui.crAll = !ui.crAll; break;
+    case 'aidSub': case 'aidLoan': if (aidTake(a === 'aidSub' ? 'sub' : 'loan')) { toast(a === 'aidSub' ? '🏛️ Państwo dopłaca 40% pensji' : '🏛️ Kredyt kryzysowy na koncie'); wcSheet(); } break;
     case 'wcK': ui.wcK = +d.v; wcSheet(); return;
     case 'wcGo': { const k = ui.wcK ?? .1; if (wcApply(k)) { toast(`✂️ Płace obniżone o ${Math.round(k * 100)}%`); wcSheet(); } break; }
     case 'wcRest': if (S.wcut && S.wcut.st !== 'done') { wcRestore(); toast('🤝 Płace przywrócone'); if (!$('modal').hidden && $('modal').querySelector('.wcS')) wcSheet(); } break;
@@ -7781,7 +7852,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { save(); cloudSave(true); }
   else if (S.setup) { advance(S, gNow()); save(); render(true); }
 });
-if (VERSION === 'dev') window.__xyx = { get S() { return S; }, render, crAct, crGen, crMine, crHourly, crF, wcApply, wkTarget, drvTarget, xkTick, xkCands, xkCost, xkLeg, xkVal, plotGeo, pxAdd, unitEcon, buyFrom, sellNPC, contSellers, firmsOf, cxMap, snapCalc, roadNear, setRDF: f => { RDF = f; }, placeBld, pkStat, msgMakeB, msgAnsB, wkTarget, wkWhy, msgCondB, wkDaily, get PKV() { return PKV; }, bumpPK: () => PKV++, fxAuto, buyFrom, firmsOf, imOffers, imQuote, imTick, imBest, onUser, AUP, get au() { return au; }, get ui() { return ui; }, staffNeed, save, offCost, offRent, wkHourly, drvHourly, ktSync, processPend, recvDeliv, ktAi, get KT() { return KT; }, grpTick, drvOn, drvsOf, drvTarget, minW, drvDaily, drvF, sellNPC, ensureL, ctMag, notifPlan, mkOthers, mkFlush, MK, MKP, asleep, firmById, NET, sessClaim, netSet, onUser, planTimes, estRoute, loadMin, get ADM() { return ADM; }, FBMY, openAdmin, listenMyFb, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = ui.ktUnsub = ui.prUnsub = null; listenBz(); listenAuc(); listenKt(); listenPr(); }, drvPool, jobsHourly, drvAutoAssign, get PR() { return PR; }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
+if (VERSION === 'dev') window.__xyx = { get S() { return S; }, render, crFc, crFcAct, aidHourly, crAct, crGen, crMine, crHourly, crF, wcApply, wkTarget, drvTarget, xkTick, xkCands, xkCost, xkLeg, xkVal, plotGeo, pxAdd, unitEcon, buyFrom, sellNPC, contSellers, firmsOf, cxMap, snapCalc, roadNear, setRDF: f => { RDF = f; }, placeBld, pkStat, msgMakeB, msgAnsB, wkTarget, wkWhy, msgCondB, wkDaily, get PKV() { return PKV; }, bumpPK: () => PKV++, fxAuto, buyFrom, firmsOf, imOffers, imQuote, imTick, imBest, onUser, AUP, get au() { return au; }, get ui() { return ui; }, staffNeed, save, offCost, offRent, wkHourly, drvHourly, ktSync, processPend, recvDeliv, ktAi, get KT() { return KT; }, grpTick, drvOn, drvsOf, drvTarget, minW, drvDaily, drvF, sellNPC, ensureL, ctMag, notifPlan, mkOthers, mkFlush, MK, MKP, asleep, firmById, NET, sessClaim, netSet, onUser, planTimes, estRoute, loadMin, get ADM() { return ADM; }, FBMY, openAdmin, listenMyFb, mock: (u, db) => { USER = u; DB = db; ui.bzUnsub = ui.aucUnsub = ui.ktUnsub = ui.prUnsub = null; listenBz(); listenAuc(); listenKt(); listenPr(); }, drvPool, jobsHourly, drvAutoAssign, get PR() { return PR; }, recvPay, bzOpen, aucBuy, get LM() { return LM; }, tc: c => { if (c) TCFG = { ...TC0, ...c }; return TCFG; }, loanTake, loanDaily, loanPart, loanClose, lAheadN, seize, bzEst, bzPic, bzList, bzMine, grantApply, grantTick, loanMax, crGrade, debt, daily, plotCost, pLvCost, magUpCost, MAGC, garUpP, lvCost, landOf, m2Of, licCost, worth, pVal, garCost, pSizeCost, VEH, rate, timeSync, gNow, openAdmin, renderAdmin, ADM, finSum, capQ, OPEX, lBase, firmsOf, fPrice, taxOf, LD, fDepth, nBuy, popOf, LOC, cpf, distF, gCost, buyers, townsNear, revEst, price, locF, MADE, advance, firmsOf, offersOf, stores, fetchRoute, parseSave, newState, LOCS, B, G, netH, lvCost, cumCost, vOut, vIn, SC, hour: n => { for (let i = 0; i < n; i++) hour(S); render(true); } };
 registerCustom(null);
 let LISTEN = false; // ciężkie nasłuchy dopiero po wczytaniu firmy — żeby pobranie zapisu z chmury nie stało w kolejce
 function bootListen() { if (LISTEN || !FB) return; LISTEN = true; listenBld(); listenOrders(); listenOffers(); listenAuc(); listenBz(); listenKt(); listenPr(); }
