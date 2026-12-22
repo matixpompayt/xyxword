@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     # automaty (www/kasyno) mają własny build — nie robią nowej wersji XyxWord
-    paths-ignore: ['README.md', 'www/kasyno/**', 'kasyno-app/**', '.github/workflows/kasyno.yml', '.github/workflows/android.yml']
+    paths-ignore: ['README.md', 'firestore.rules', 'www/kasyno/**', 'kasyno-app/**', '.github/workflows/kasyno.yml', '.github/workflows/android.yml']
   workflow_dispatch:
 
 permissions:
