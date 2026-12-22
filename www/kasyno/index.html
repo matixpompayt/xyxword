@@ -99,7 +99,7 @@ input:focus-visible{outline:2px solid var(--me)}
  </div>
 </div></div></div>
 
-<header id="hdr"><div class="in"><button id="back" hidden aria-label="Wróć do gier"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><a id="logo" href="#start" class="d"><svg viewBox="0 0 100 100" aria-hidden="true"><use href="#cherry"/></svg><span>Nocna Wiśnia</span></a><nav id="nb" aria-label="Menu"></nav><span id="wal" aria-label="Saldo"></span><button class="sn"></button></div></header>
+<header id="hdr"><div class="in"><button id="back" hidden aria-label="Wróć do gier"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><a id="logo" href="#start" class="d"><svg viewBox="0 0 100 100" aria-hidden="true"><use href="#cherry"/></svg><span>Nocna Wiśnia</span></a><nav id="nb" aria-label="Menu"></nav><button id="wal" aria-label="Saldo, wpłać pieniądze"><span id="walv"></span><i aria-hidden="true">+</i></button><button class="sn"></button></div></header>
 <div id="lob" hidden><main class="in">
  <div id="srch"><input id="q" type="search" placeholder="Szukaj gry" aria-label="Szukaj gry" autocomplete="off"><button id="rand">Losowa gra</button></div>
  <section id="promo" class="car" aria-label="Polecane"></section>
@@ -116,7 +116,7 @@ input:focus-visible{outline:2px solid var(--me)}
 #bkw .bkf{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}#bkw input{grid-column:1/-1;margin:0}#bkw .bkf button{min-height:48px;background:#8f1230}#bkw :disabled{opacity:.5}#bkm{min-height:22px;margin:12px 0 0!important}#bkt div{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid #ecd6a422;font-size:15px}
 </style>
 <div id="acc" hidden><main class="in"><section id="pl" aria-label="Konto"></section>
- <section id="bkw"><h2>Bank Mewa</h2><p id="bki"></p><div class="bkf"><input id="bka" inputmode="numeric" autocomplete="off" placeholder="Kwota w zł" aria-label="Kwota w złotych"><button id="bkin">Wpłać z Mewy</button><button id="bkout">Wypłać do Mewy</button></div><p id="bkm" role="status"></p><div id="bkt"></div></section>
+ <section id="bkw"><h2>Wpłaty i wypłaty</h2><button id="bkin" class="gold">Wpłać pieniądze</button><p id="bki"></p><div class="bkf"><input id="bka" inputmode="numeric" autocomplete="off" placeholder="Kwota w zł" aria-label="Kwota w złotych"><button id="bkout" style="grid-column:1/-1">Wypłać do Mewy</button></div><p id="bkm" role="status"></p><div id="bkt"></div></section>
  <div class="two"><section><h2>Twój bilans</h2><div id="st"></div><svg id="ch" role="img" aria-label="Wykres bilansu z ostatnich gier"></svg><div class="act"><button id="rst">Zacznij od nowa</button></div></section>
  <section><h2>Ostatnie wygrane</h2><div class="wl"></div></section></div></main>
 </div>
@@ -209,6 +209,26 @@ input:focus-visible{outline:2px solid var(--me)}
  <h1 id="mn" class="lg"></h1><div id="mg"></div><p id="mm" class="d" aria-live="polite"></p>
  <div class="st1"><button id="md" aria-label="Zmniejsz stawkę">−</button><div><span>Stawka</span><b id="mv"></b></div><button id="mu" aria-label="Zwiększ stawkę">+</button></div>
  <button id="mb" class="gold"></button><button id="mref" hidden></button><p id="mi"></p></section></main></div>
+<style>
+#hdr #wal{width:auto;height:44px;border-radius:22px;padding:0 6px 0 14px;gap:9px;background:linear-gradient(#fff3d3,#d9b878);color:#2a1406;font-weight:700;font-size:17px}
+#wal i{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:#1f9a48;color:#fff;font:700 24px/1 Jost,sans-serif;padding-bottom:3px}
+#bkin{width:100%;margin:4px 0 16px}
+#dep{position:fixed;inset:0;z-index:38;display:grid;place-items:end center;background:#0a0204d9;overflow:auto}
+#dep>form{width:100%;max-width:460px;padding:18px 20px calc(22px + env(safe-area-inset-bottom,0px));border-radius:22px 22px 0 0;background:linear-gradient(#4a0c1e,#1f0309);box-shadow:0 0 0 2px #d9b878,0 -18px 50px #000;animation:dup .3s cubic-bezier(.2,.9,.3,1);display:block}
+@keyframes dup{from{transform:translateY(60%);opacity:0}}
+@media(min-width:620px){#dep{place-items:center}#dep>form{border-radius:22px}}
+.dh{display:flex;align-items:center;gap:10px;margin-bottom:14px}.dh h2{font-size:27px;margin-right:auto}
+.dh button{width:44px;height:44px;border-radius:50%;padding:11px;border:0;background:#0006}.dh svg{display:block;width:22px;height:22px;fill:none;stroke:#fff;stroke-width:2.500;stroke-linecap:round;stroke-linejoin:round}
+#dep input{font-size:26px;min-height:60px;text-align:center;font-variant-numeric:tabular-nums;margin:4px 0 10px}
+#dep .cn{font-size:22px;letter-spacing:.03em}#dep .bl{font-size:36px;letter-spacing:.22em;padding-left:.22em}
+.dq{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px}.dq button{padding:0;background:#0006}
+.dm{display:grid;gap:10px}.dm button{display:grid;grid-template-columns:54px 1fr 20px;gap:14px;align-items:center;text-align:left;padding:13px 14px;border-radius:14px;background:#0006;min-height:78px}
+.dm b{display:block;font-size:19px}.dm small{font-size:15px;color:var(--soft)}.dm svg{width:54px;height:40px}.dm svg:last-child{width:20px;height:20px;fill:none;stroke:#ecd6a4;stroke-width:3}
+#dep p{font-size:16px;margin-bottom:12px}#dep .de{color:#ffc09a;min-height:24px;margin:0 0 8px}#dep .gold{width:100%;margin-bottom:8px;text-align:center;text-decoration:none;display:block;line-height:48px}#dep .gold[disabled]{opacity:.55}
+.ds{text-align:center}#dep .ds .a{font:700 46px/1.1 Jost,sans-serif;color:#ffe2a0;margin:6px 0}#dep .ds .t{font-size:30px;font-weight:700;font-variant-numeric:tabular-nums}
+.dph{display:block;width:96px;height:96px;margin:4px auto 6px;animation:bob2 1.4s ease-in-out infinite alternate}@keyframes bob2{to{transform:translateY(-7px)}}
+</style>
+<div id="dep" hidden><form novalidate role="dialog" aria-modal="true" aria-labelledby="dt"></form></div>
 <div id="lk" hidden><div role="alertdialog" aria-labelledby="lkt"><svg viewBox="0 0 100 100" aria-hidden="true"><use href="#cherry"/></svg><h2 id="lkt"></h2><p id="lkp"></p><div id="lkbar" hidden><i></i></div><p id="lkm" hidden></p><button class="gold" id="lkb"></button><a id="lka" hidden>Pobierz przez przeglądarkę</a></div></div>
 <style>
 /* ===== wystrój ===== */
@@ -559,7 +579,7 @@ const $=i=>document.getElementById(i),fmt=n=>{n=Math.round(n*100)/100;return n.t
 const NAMES={cherry:'Wiśnia',lemon:'Cytryna',plum:'Śliwka',melon:'Arbuz',bell:'Dzwonek',bar:'BAR',seven:'Siódemka',gem:'Diament',star:'Gwiazda',key:'Klucz',frog:'Żabi król',dragon:'Smok',cat:'Kosmokot',pearl:'Perła',lotus:'Lotos',fly:'Ważka',crown:'Korona',ruby:'Rubin',emer:'Szmaragd',pick:'Kilof',lamp:'Lampa',gold:'Złoto',rocket:'Rakieta',planet:'Planeta',fish:'Ryba',orange:'Pomarańcza',grape:'Winogrona',flame:'Płomień',bomb:'Mina',cA:'As',cK:'Król',cQ:'Dama',cJ:'Walet'};
 const BETS=[1,2,5,10,20,50,100,200,500],COL=['#9d1630','#17557f','#2f6236','#5b3591','#b06a10','#0f6a6a','#8f2c66','#5c6320','#6e4220','#222'];
 const LOB=['start','automaty','zdrapki','mini','ulubione'],esc=t=>String(t??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';');
-const fresh=()=>({m:'wisnia',cr:200,st:200,bet:10,free:0,fb:0,fw:0,snd:true,turbo:false,n:0,inn:0,out:0,top:0,ref:0,ts:0,h:[0],fav:[],tk:{},wl:[],mb:5,mg:null,gift:200,tr:[]});
+const fresh=()=>({m:'wisnia',cr:200,st:200,bet:10,free:0,fb:0,fw:0,snd:true,turbo:false,n:0,inn:0,out:0,top:0,ref:0,ts:0,h:[0],fav:[],tk:{},wl:[],mb:5,mg:null,gift:200,tr:[],pay:null});
 let S=fresh(),grid,busy=false,auto=0,skip=null,hurry=false,job=Promise.resolve(),risk=0,rounds=0,flipping=false,timer=0,ac,cnt=0,where='auth';
 const APP=!!window.Capacitor?.isNativePlatform?.();
 const quiet=matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -650,7 +670,7 @@ const enter=async u=>{const id=++entering;authUI(mode,'Pobieram konto…');cloud
  if(!S){S=fresh();S.st=S.cr=S.gift=first=xyx?START.xyx:START.nowe}else if(!S.st)S.st=xyx?START.xyx:START.nowe;
  entering=0;$('p1').value=$('p2').value='';working=false;
  if(cloudOk){save();const p=push();if(sep&&old)p.then(()=>{if(!cloudErr)DB.collection('users').doc(u.uid).update({kasyno:firebase.firestore.FieldValue.delete()}).catch(()=>{})})}
- minis.recover();opening();sync();
+ minis.recover();opening();sync().then(()=>{if(S.pay)payResume()});
  if(first){await new Promise(r=>setTimeout(r,1500));if(who?.uid===u.uid&&where!=='auth'&&!busy){fx.rain(80);jingle(24);await banner('Na start',first,first===START.xyx?'za konto z XyxWord':'za nowe konto',3200)}}};
 // ===== przelewy Mewa <-> Nocna Wiśnia =====
 // Każda aplikacja zapisuje tylko swój stan. Drugiej zostawia wpis w users/{uid}.przelewy ({to, zl}), a ta dolicza go i kasuje przy najbliższym połączeniu.
@@ -671,26 +691,71 @@ const move=async zl=>{if(!who?.uid||!cloudOk)throw Error('Brak połączenia z ch
       const m={to:OTHER,zl,ts:Date.now()},e={['przelewy.'+k]:m};Object.defineProperty(e,'new',{value:{przelewy:{[k]:m}}});mine(t,U,u,after([-zl]),e)}));
     if(who?.uid===id)apply([-zl])})();
   moving=run.catch(()=>{});try{await run}finally{moving=null}};
-const sync=async()=>{if(!who?.uid||!cloudOk||moving)return;const id=who.uid;let got=[];
+const sync=async()=>{if(!who?.uid||!cloudOk||moving)return;const id=who.uid;let got=[],pg=[];
   const run=(async()=>{const d=await srv('users',id);if(!d.exists||!boxOf(d.data(),ME).length)return;const U=DB.collection('users').doc(id);await push();
-    await lim12(DB.runTransaction(async t=>{const u=await t.get(U),L=boxOf(u.data(),ME);got=L.map(([,m])=>m.zl);if(!L.length)return;const e={};L.forEach(([k])=>e['przelewy.'+k]=firebase.firestore.FieldValue.delete());mine(t,U,u,after(got),e)}));
-    if(got.length&&who?.uid===id)apply(got)})();
+    await lim12(DB.runTransaction(async t=>{const u=await t.get(U),L=boxOf(u.data(),ME);pg=L.map(([,m])=>m);got=pg.map(m=>m.zl).filter(n=>n);if(!L.length)return;const e={};L.forEach(([k])=>e['przelewy.'+k]=firebase.firestore.FieldValue.delete());mine(t,U,u,endPay(after(got),pg),e)}));
+    if(pg.length&&who?.uid===id){const p=S.pay,m=p&&pg.find(m=>m.pay===p.id);endPay(S,pg);apply(got);if(m)payEnd(p,m.zl)}})();
   moving=run.catch(()=>{});await moving;moving=null};
 const credit=(s,L)=>{L.forEach(n=>{const v=Math.max(-s.cr,n);s.cr=rd(s.cr+v);s.tr.unshift({n:v,ts:Date.now()})});s.gift=Math.min(s.gift,gross(s));s.tr.length=Math.min(s.tr.length,6);return s};
 const after=L=>({...credit(JSON.parse(JSON.stringify(S)),L),ts:Date.now()});
 const apply=L=>{credit(S,L);save();if(where==='acc')account();else if(where==='scr')zui();else if(where==='game'){if(!busy){meters();buttons()}}else wallet(S.cr)};
+const endPay=(s,L)=>{if(s.pay&&L.some(m=>m.pay===s.pay.id))s.pay=null;return s};
 const own=()=>Math.max(0,Math.floor(rd(S.cr-S.gift)));
 let bkbal=null,bkbusy=false;
 const bkdraw=()=>{const on=!!who?.uid&&cloudOk;$('bki').innerHTML=!who?.uid?'Zaloguj się kontem XyxWord, żeby przelewać pieniądze między bankiem a kasynem.':!cloudOk?'Brak połączenia z chmurą.':`W Mewie masz <b>${bkbal===null?'…':zl(bkbal)}</b>. Do Mewy możesz wypłacić <b>${zl(Math.max(0,own()))}</b>${S.gift>0?', bo darmowych pieniędzy się nie wypłaca':''}.`;
- $('bka').disabled=$('bkin').disabled=$('bkout').disabled=!on||bkbusy;$('bkt').innerHTML=S.tr.map(x=>`<div><span>${x.n>0?'Wpłata z Mewy':'Wypłata do Mewy'}</span><b>${x.n>0?'+':''}${zl(x.n)}</b></div>`).join('')};
+ $('bka').disabled=$('bkout').disabled=!on||bkbusy;$('bkt').innerHTML=S.tr.map(x=>`<div><span>${x.n>0?'Wpłata z Mewy':'Wypłata do Mewy'}</span><b>${x.n>0?'+':''}${zl(x.n)}</b></div>`).join('')};
 const mewa=()=>{bkdraw();if(who?.uid&&cloudOk)sync().then(()=>other(who.uid)).then(o=>{bkbal=o.free;bkdraw()}).catch(()=>{})};
 const bkgo=async d=>{const n=+$('bka').value.replace(/\s/g,''),m=t=>{$('bkm').textContent=t};if(!Number.isInteger(n)||n<1)return m('Podaj kwotę w pełnych złotych.');
  if(d<0&&n>own())return m(`Do Mewy możesz wypłacić najwyżej ${zl(Math.max(0,own()))}.`);
  bkbusy=true;bkdraw();m('Przelewam…');try{await settle();if(d<0&&n>own())throw Object.assign(Error('lack'),{lack:Math.max(0,own())});await move(d<0?n:-n);$('bka').value='';m(d<0?`Wypłacono ${zl(n)} do Mewy.`:`Wpłacono ${zl(n)} z Mewy.`);if(d>0){fx.coins(40);jingle(12)}}
  catch(e){m(e.lack!==undefined?(d>0?`W Mewie masz tylko ${zl(e.lack)}.`:`Możesz wypłacić najwyżej ${zl(e.lack)}.`):'Nie udało się. Sprawdź internet i saldo, potem spróbuj ponownie.')}bkbusy=false;mewa()};
-$('bkin').onclick=()=>bkgo(1);$('bkout').onclick=()=>bkgo(-1);
+$('bkout').onclick=()=>bkgo(-1);
+// ===== wpłata: kwota -> metoda -> karta Mewa albo kod BLIK -> potwierdzenie w Mewie =====
+// Prośba leży w S.pay (kasyno/{uid}). Mewa ją widzi, pyta właściciela i odpowiada wpisem w users/{uid}.przelewy z tym samym numerem.
+const PAYT=5*6e4,DX='<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',DB0='<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>';
+const CARDI='<svg viewBox="0 0 54 40"><rect width="54" height="40" rx="6" fill="#c1122f"/><path d="M0 9h54v7H0z" fill="#0006"/><path d="M8 32C13 22 20 21 24 28 28 21 35 22 40 32 34 27 28 28 24 34 20 28 14 27 8 32z" fill="#fff"/></svg>',BLI='<svg viewBox="0 0 54 40"><rect width="54" height="40" rx="6" fill="#17171c"/>'+[0,1,2,3,4,5].map(i=>`<rect x="${6+i*7.3}" y="13" width="5.500" height="14" rx="1.500" fill="#fff"/>`).join('')+'</svg>',GO='<svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>';
+let dst='',dam=50,dbusy=false,offP=null,dtm=0;
+const bankSt=async()=>{const id=who.uid;let b=null;try{const d=await srv('bank',id);if(d.exists)b=d.data()}catch(e){if(e.code!=='permission-denied')throw e}
+ const d=await srv('users',id),u=d.exists?d.data():{};b=b||u.bank||null;return b&&{cards:b.cards||[],blik:b.blik||null,free:Math.max(0,FREE(b)+boxOf(u,'bank').reduce((a,[,m])=>a+m.zl,0))}};
+const dhead=(t,back)=>`<div class="dh">${back?`<button type="button" data-d="${back}" aria-label="Wstecz">${DB0}</button>`:''}<h2 id="dt">${t}</h2><button type="button" data-d="x" aria-label="Zamknij">${DX}</button></div>`;
+const derr=t=>{const e=$('dep').querySelector('.de');if(e)e.textContent=t||''};
+const mlink=t=>`<a class="gold" href="${APP?'mewa://platnosc':'../bank/'}" ${APP?'':'target="_blank" rel="noopener"'}>${t}</a>`;
+const dshow=(s,x)=>{dst=s;clearInterval(dtm);$('dep').hidden=false;const f=$('dep').firstElementChild;
+ f.innerHTML=!who?.uid?dhead('Wpłać')+'<p>Wpłaty działają po zalogowaniu na konto XyxWord, tym samym, którego używasz w Mewie.</p><button type="button" class="gold" data-d="login">Logowanie i rejestracja</button>'
+ :!cloudOk?dhead('Wpłać')+'<p>Brak połączenia z chmurą. Sprawdź internet i połącz się ponownie na stronie Konto.</p>'
+ :s==='amt'?dhead('Ile wpłacasz?')+`<label for="dam">Kwota w pełnych złotych</label><input id="dam" inputmode="numeric" autocomplete="off" maxlength="6" value="${dam||''}"><div class="dq">${[20,50,100,200].map(n=>`<button type="button" data-q="${n}">${n} zł</button>`).join('')}</div><p class="de" role="alert"></p><button class="gold">Dalej</button>`
+ :s==='met'?dhead(`Wpłata ${zl(dam)}`,'amt')+`<p>Wybierz metodę płatności</p><div class="dm"><button type="button" data-d="card">${CARDI}<span><b>Karta Mewa</b><small>Numer karty i potwierdzenie w aplikacji</small></span>${GO}</button><button type="button" data-d="blik">${BLI}<span><b>BLIK z Mewy</b><small>6 cyfr z aplikacji Mewa</small></span>${GO}</button></div>`
+ :s==='card'?dhead('Karta Mewa','met')+`<label for="dcn">Numer karty</label><input id="dcn" class="cn" inputmode="numeric" autocomplete="off" maxlength="19" placeholder="0000 1234 0000 5678"><p>Numer skopiujesz w Mewie w zakładce Karty. Działają tylko karty Mewa, nie wpisuj prawdziwej karty.</p><p class="de" role="alert"></p><button class="gold">Zapłać ${zl(dam)}</button>`
+ :s==='blik'?dhead('BLIK z Mewy','met')+`<label for="dblk">Kod z aplikacji Mewa</label><input id="dblk" class="bl" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="000 000"><p>W Mewie wybierz „Kod BLIK”. Kod z prawdziwego banku tu nie zadziała.</p><p class="de" role="alert"></p><button class="gold">Zapłać ${zl(dam)}</button>`
+ :s==='wait'?dhead('Potwierdź w Mewie')+`<div class="ds"><svg class="dph" viewBox="0 0 96 96" aria-hidden="true"><rect x="26" y="6" width="44" height="84" rx="9" fill="#17171c" stroke="#ecd6a4" stroke-width="3"/><rect x="32" y="16" width="32" height="60" rx="3" fill="#c1122f"/><path d="M36 50c4-9 9-10 12-4 3-6 8-5 12 4-4-4-9-4-12 1-3-5-8-5-12-1z" fill="#fff"/></svg><p class="a">${zl(S.pay.zl)}</p><p>${S.pay.m==='card'?'Karta •••• '+S.pay.l4:'Kod BLIK'}. Otwórz aplikację Mewa i zatwierdź płatność.</p><p class="t" id="dtl"></p></div>${mlink('Otwórz Mewę')}<button type="button" class="lnk" style="width:100%" data-d="cancel">Anuluj płatność</button>`
+ :dhead(x.t)+`<div class="ds">${x.a?`<p class="a">${x.a}</p>`:''}<p>${x.p}</p></div><button type="button" class="gold" data-d="${x.ok?'x':'met'}">${x.ok?'Gramy':'Spróbuj ponownie'}</button>`;
+ if(s==='wait'){const tk=()=>{if(!S.pay)return clearInterval(dtm);const l=S.pay.exp-Date.now(),e=$('dtl');if(l<=0)return payDrop('Minął czas na potwierdzenie. Pieniądze zostały w Mewie.');if(e)e.textContent=`${Math.floor(l/6e4)}:${String(Math.floor(l/1e3)%60).padStart(2,'0')}`};dtm=setInterval(tk,500);tk()}
+ else f.querySelector('input')?.focus()};
+const dclose=()=>{$('dep').hidden=true;clearInterval(dtm);if(where==='acc')account()};
+const payWatch=()=>{offP?.();const id=who.uid;offP=DB.collection('users').doc(id).onSnapshot(d=>{if(who?.uid===id&&boxOf(d.data?.(),ME).length)sync()},()=>{offP=null})};
+const payStop=()=>{offP?.();offP=null};
+const payEnd=(p,z)=>{payStop();const seen=!$('dep').hidden&&dst==='wait';if(z>0){if(seen||where!=='game'){dshow('end',{ok:1,t:'Wpłata gotowa',a:'+'+zl(z),p:'Pieniądze są już na twoim koncie w Nocnej Wiśni.'});fx.rain(90);jingle(24);tune([523,659,784,1047],.12,.3)}}else if(seen)dshow('end',{t:'Płatność odrzucona',p:'Odrzucono ją w Mewie. Pieniądze zostały w banku.'})};
+// przed anulowaniem sprawdź, czy Mewa właśnie nie potwierdziła
+const payDrop=async t=>{clearInterval(dtm);const id=S.pay?.id;await sync();if(!S.pay||S.pay.id!==id)return;S.pay=null;payStop();save();push().then(()=>setTimeout(sync,2500));if(t)dshow('end',{t:'Brak potwierdzenia',p:t});else dclose()};
+const payAsk=async p=>{S.pay={id:'w'+Date.now().toString(36)+rnd(1e6).toString(36),zl:dam,exp:Date.now()+PAYT,...p};save();await push();if(cloudErr){S.pay=null;save();throw Error('net')}payWatch();dshow('wait')};
+const payResume=()=>{if(!S.pay)return;if(S.pay.exp>Date.now()){payWatch();dshow('wait')}else payDrop()};
+$('dep').firstElementChild.onsubmit=async e=>{e.preventDefault();if(dbusy)return;const b=$('dep').querySelector('.gold');
+ if(dst==='amt'){const n=+$('dam').value.replace(/\s/g,'');if(!Number.isInteger(n)||n<1)return derr('Podaj kwotę w pełnych złotych.');if(n>10000)return derr('Jedna wpłata to najwyżej 10 000 zł.');dam=n;return dshow('met')}
+ const card=dst==='card',v=$(card?'dcn':'dblk').value.replace(/\D/g,'');
+ if(card&&(v.length!==16||!v.startsWith('0000'))){if(v.length>=12&&!v.startsWith('0000'))$('dcn').value='';return derr(v.length>=12&&!v.startsWith('0000')?'To nie jest karta Mewa. Numer usunięto i nigdzie go nie zapisano.':'Numer karty Mewa ma 16 cyfr i zaczyna się od 0000.')}
+ if(!card&&v.length!==6)return derr('Kod ma 6 cyfr.');
+ dbusy=true;b.disabled=true;derr();try{const k=await bankSt();if(dst!==(card?'card':'blik'))return;if(!k){derr('Nie masz jeszcze konta w Mewie. Otwórz ją i zaloguj się tym samym kontem.');return}
+  const lack=k.free<dam?`Za mało pieniędzy w Mewie. Masz tam ${zl(k.free)}.`:'';
+  if(card){const c=k.cards.find(c=>String(c.num).replace(/\D/g,'')===v);const m=!c?'Nie ma takiej karty na twoim koncie w Mewie.':c.frozen?'Ta karta jest zablokowana.':!c.online?'Ta karta ma wyłączone płatności w internecie.':dam*100>c.limit?`Limit tej karty to ${zl(c.limit/100)}.`:lack;if(m)derr(m);else await payAsk({m:'card',card:c.id,l4:v.slice(-4)})}
+  else{const m=!k.blik||k.blik.c!==v?'Zły kod. Sprawdź go w Mewie.':k.blik.exp<Date.now()?'Ten kod wygasł. Wygeneruj nowy w Mewie.':lack;if(m)derr(m);else await payAsk({m:'blik',code:v})}}
+ catch{derr('Nie udało się. Sprawdź internet i spróbuj ponownie.')}finally{dbusy=false;b.disabled=false}};
+$('dep').onclick=e=>{if(e.target===$('dep')&&dst!=='wait')return dclose();const b=e.target.closest('button');if(!b)return;if(b.dataset.q){$('dam').value=b.dataset.q;derr();return}
+ const d=b.dataset.d;if(d==='x')dclose();else if(d==='login'){dclose();leave()}else if(d==='cancel'){b.disabled=true;payDrop()}else if(d)dshow(d)};
+$('dep').oninput=e=>{derr();const t=e.target,g=t.id==='dcn'?4:t.id==='dblk'?3:0;if(g)t.value=t.value.replace(/\D/g,'').slice(0,g*(g===4?4:2)).replace(new RegExp(`(\\d{${g}})(?=\\d)`,'g'),'$1 ')};
+const depo=()=>S.pay?payResume():dshow('amt');
+$('bkin').onclick=depo;$('wal').onclick=depo;
 $('ra').onclick=()=>{$('ra').hidden=true;err();if(failed)enter(failed)};
-const leave=async()=>{await settle();if(who?.uid){await Promise.race([push(),new Promise(r=>setTimeout(r,3000))]);who=null;await firebase.auth().signOut()}who=null;S=fresh();KEY=KEY0;mode='login';err();go('logowanie')};
+const leave=async()=>{payStop();$('dep').hidden=true;clearInterval(dtm);await settle();if(who?.uid){await Promise.race([push(),new Promise(r=>setTimeout(r,3000))]);who=null;await firebase.auth().signOut()}who=null;S=fresh();KEY=KEY0;mode='login';err();go('logowanie')};
 
 // ===== zdrapki: wynik losuje tabela T [mnożnik ceny, szansa na 10 000], potem układane są pola =====
 const Z={
@@ -730,7 +795,7 @@ let tab='start';
 const won=(id,w,bet)=>{if(w>bet){S.wl.unshift({g:id,w,x:Math.round(w/bet*10)/10});S.wl.length=Math.min(S.wl.length,8)}};
 const wins=()=>{const h=S.wl.filter(x=>BY[x.g]).map(x=>{const g=BY[x.g];return `<div>${svg(g.ic)}<span>${gName(g)}</span><b>${zl(x.w)}<small>×${String(x.x).replace('.',',')}</small></b></div>`}).join('');
  document.querySelectorAll('.wl').forEach(e=>e.innerHTML=h||'<p>Tu pokażą się twoje wygrane większe niż stawka.</p>');$('last').hidden=!h||tab!=='start'};
-const wallet=n=>{$('wal').textContent=zl(n)};
+const wallet=n=>{$('walv').textContent=zl(n)};
 let find='';
 const tile=(g,i)=>`<div class="tile" style="--i:${Math.min(i,8)}"><a class="card" href="#${g.id}" data-m="${g.m}"><div class="ca">${scene(g.m)}${g.s?svg(g.s).replace('class="','class="big '):''}<em>${g.b}</em><b class="lg">${gName(g)}</b></div><div class="cf"><span>${gKind(g)}</span><strong>${g.z?zl(Z[g.id].price):'od '+zl(1)}</strong></div></a><button class="fav" data-f="${g.id}" aria-label="Ulubione: ${gName(g)}" aria-pressed="${S.fav.includes(g.id)}"><svg viewBox="0 0 24 24"><path d="M12 20S3.500 15 3.500 8.800A4.600 4.600 0 0 1 12 6.300a4.600 4.600 0 0 1 8.500 2.500C20.500 15 12 20 12 20z"/></svg></button></div>`;
 const plain=t=>t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ł/g,'l');
@@ -976,7 +1041,7 @@ $('risk').onclick=async e=>{const c=e.target.dataset.c;if(!c||flipping)return;
   if(!risk||rounds>=5){flipping=true;buttons();await new Promise(r=>setTimeout(r,1100));flipping=false;$('risk').hidden=true;risk=0}}
  else{$('risk').hidden=true;risk=0}
  buttons()};
-addEventListener('keydown',e=>{if(e.code==='Space'&&where==='game'&&$('intro').hidden&&!e.repeat&&!e.target.closest('button,input')){e.preventDefault();spin()}});
+addEventListener('keydown',e=>{if(e.code==='Space'&&where==='game'&&$('intro').hidden&&$('dep').hidden&&!e.repeat&&!e.target.closest('button,input')){e.preventDefault();spin()}});
 if(window.KASYNO_VERSION&&KASYNO_VERSION!=='dev')document.querySelector('.fin').append(' Wersja '+KASYNO_VERSION+'.');
 new ResizeObserver(ring).observe($('fr'));
 
@@ -1003,7 +1068,7 @@ const getUpd=async()=>{const U=NP.XyxUpdater;if(dl?.st==='dl')return;
 $('lkb').onclick=async()=>{const U=NP.XyxUpdater;if(dl?.st==='perm')U.openInstallSettings();else if(dl?.st==='inst')try{await U.install()}catch(e){dl={st:'err',msg:e.message};lock()}else getUpd()};
 const checkUpd=async()=>{if(!APP||VER==='dev'||upd||Date.now()-asked<6e4)return;asked=Date.now();try{const n=await latest();if(!n||!newer(n.v,VER))return;await settle();if(who)save();if(who?.uid)push();upd=n;lock()}catch{}};
 addEventListener('visibilitychange',()=>{if(document.hidden)return;if(dl?.st==='perm')getUpd();else checkUpd()});
-if(APP){checkUpd();setInterval(checkUpd,15*6e4);NP.App?.addListener?.('backButton',()=>{if(upd)NP.App.exitApp();else if(!$('big').hidden)skip?.();else if(['game','scr','min'].includes(where))go(tab);else if(where==='acc')go('start');else NP.App.exitApp()})}
+if(APP){checkUpd();setInterval(checkUpd,15*6e4);NP.App?.addListener?.('backButton',()=>{if(upd)NP.App.exitApp();else if(!$('dep').hidden)dclose();else if(!$('big').hidden)skip?.();else if(['game','scr','min'].includes(where))go(tab);else if(where==='acc')go('start');else NP.App.exitApp()})}
 
 // ===== start =====
 let known=!FB;
