@@ -3,7 +3,8 @@ name: Build Android APK
 on:
   push:
     branches: [main]
-    paths-ignore: ['README.md']
+    # automaty (www/kasyno) mają własny build — nie robią nowej wersji XyxWord
+    paths-ignore: ['README.md', 'www/kasyno/**', 'kasyno-app/**', '.github/workflows/kasyno.yml', '.github/workflows/android.yml']
   workflow_dispatch:
 
 permissions:
@@ -44,6 +45,13 @@ jobs:
           echo "VERSION=$VERSION" >> $GITHUB_ENV
           echo "window.XYX_VERSION = '$VERSION';" > www/version.js
 
+      - name: Wersja automatow na stronie
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          K=$(gh release view kasyno -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' 2>/dev/null | sed -n 's/^nocna-wisnia-\(.*\)\.apk$/\1/p' | tail -1 || true)
+          if [ -n "$K" ]; then echo "window.KASYNO_VERSION = '$K';" > www/kasyno/version.js; fi
+
       - name: Strona WWW (GitHub Pages)
         uses: actions/upload-pages-artifact@v3
         with:
@@ -51,6 +59,7 @@ jobs:
 
       - name: Capacitor
         run: |
+          rm -rf www/kasyno
           npm install
           npx cap add android
           cp android-config/google-services.json android/app/google-services.json

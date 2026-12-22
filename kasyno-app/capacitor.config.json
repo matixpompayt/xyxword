@@ -1,0 +1,9 @@
+{
+  "appId": "pl.matixpompayt.nocnawisnia",
+  "appName": "Nocna Wiśnia",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#3a0712",
+    "adjustMarginsForEdgeToEdge": "auto"
+  }
+}

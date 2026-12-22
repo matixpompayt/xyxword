@@ -1,0 +1,123 @@
+# Nocna Wiśnia (automaty): strona www/kasyno + osobne APK z własnymi aktualizacjami.
+# Wydanie ma stały tag "kasyno" i nigdy nie jest "latest" — z "latest" aktualizuje się XyxWord.
+name: Nocna Wisnia
+
+on:
+  push:
+    branches: [main]
+    paths: ['www/kasyno/**', 'kasyno-app/**', '.github/workflows/kasyno.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency: kasyno
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Wersje
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="0.${{ github.run_number }}"
+          echo "VERSION=$VERSION" >> $GITHUB_ENV
+          echo "window.KASYNO_VERSION = '$VERSION';" > www/kasyno/version.js
+          # strona XyxWord zostaje w swojej aktualnej wersji
+          GAME=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          case "$GAME" in v0.*) ;; *) echo "Nieznana wersja XyxWord: $GAME"; exit 1;; esac
+          echo "window.XYX_VERSION = '${GAME#v}';" > www/version.js
+
+      - name: Strona WWW (GitHub Pages)
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: www
+
+      - name: Pliki aplikacji
+        run: |
+          cp -r www/kasyno kasyno-app/www
+          mkdir -p kasyno-app/www/lib
+          cp -r www/lib/firebase kasyno-app/www/lib/
+          cp www/firebase-config.js kasyno-app/www/
+          sed -i 's#src="\.\./#src="#g' kasyno-app/www/index.html
+
+      - name: Capacitor
+        working-directory: kasyno-app
+        run: |
+          npm install
+          npx cap add android
+          D=$(dirname "$(find android/app/src/main/java -name MainActivity.java | head -1)")
+          for f in MainActivity UpdaterPlugin; do
+            sed 's/^package .*/package pl.matixpompayt.nocnawisnia;/' ../android-config/$f.java > "$D/$f.java"
+          done
+          sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />#' android/app/src/main/AndroidManifest.xml
+          grep -q REQUEST_INSTALL_PACKAGES android/app/src/main/AndroidManifest.xml
+          find android/app/src/main/res -name 'splash.png' -delete
+          cp -r res/* android/app/src/main/res/
+          npx cap sync android
+
+      - name: Podpis i build
+        run: |
+          export KS_PASS_GRADLE=$(sed -n 's/.*KS_PASS_GRADLE=\([^"]*\)".*/\1/p' .github/workflows/android.yml | head -1)
+          cat >> kasyno-app/android/app/build.gradle <<GRADLE
+
+          android {
+              defaultConfig {
+                  versionCode ${{ github.run_number }}
+                  versionName "${VERSION}"
+              }
+              signingConfigs {
+                  xyx {
+                      storeFile file("${GITHUB_WORKSPACE}/keystore/xyxword.jks")
+                      storePassword System.getenv("KS_PASS_GRADLE")
+                      keyAlias "xyxword"
+                      keyPassword System.getenv("KS_PASS_GRADLE")
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.xyx
+                      minifyEnabled false
+                  }
+              }
+          }
+          GRADLE
+          cd kasyno-app/android
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/nocna-wisnia-${VERSION}.apk"
+
+      - name: Wydanie "kasyno"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK="nocna-wisnia-${VERSION}.apk"
+          if gh release view kasyno >/dev/null 2>&1; then
+            gh release upload kasyno "$APK" --clobber
+            gh release edit kasyno --title "Nocna Wiśnia ${VERSION}" --latest=false
+            gh release view kasyno --json assets -q '.assets[].name' | grep -vx "$APK" | while read -r OLD; do gh release delete-asset kasyno "$OLD" -y; done
+          else
+            gh release create kasyno "$APK" --title "Nocna Wiśnia ${VERSION}" --notes "Automaty Nocna Wiśnia na Androida. Aplikacja aktualizuje się sama." --latest=false
+          fi
+
+  web:
+    needs: apk
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.dep.outputs.page_url }}
+    steps:
+      - id: dep
+        uses: actions/deploy-pages@v4
