@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pl"><head><meta charset="utf-8">
 <title>Mewa aplikacja bankowa</title>
-<meta name="claude:search" content="Interaktywna aplikacja bankowej w stylu fintech, podobne w działaniu do Revoluta, z fikcyjną marką Mewa i pieniędzmi na niby. Logowanie i rejestracja, start od 0 zł, konta w czterech walutach, przelewy, wymiana, karty z blokadą i limitem, skarbonki, budżet, analiza wydatków i minigra zręcznościowa, w której mewa łapie monety na konto. Duże kolorowe pole salda zmienia barwę z walutą. Neobank, portfel, mobile banking mockup.">
+<meta name="claude:search" content="Interaktywna aplikacja bankowa w stylu fintech, podobna w działaniu do Revoluta, z fikcyjną marką Mewa i pieniędzmi na niby. Logowanie i rejestracja, start od 0 zł, konta w czterech walutach, rozmowy jak w komunikatorze z przelewami i prośbami o pieniądze, wymiana, karty z blokadą i limitem, skarbonki, budżet, analiza wydatków i minigra zręcznościowa, w której mewa łapie monety na konto. Duże kolorowe pole salda zmienia barwę z walutą. Neobank, portfel, mobile banking mockup.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;800&display=swap">
 <style>
@@ -93,6 +93,24 @@ dialog .x{width:44px;border-radius:50%;background:var(--pan);display:grid;place-
 #lkbar{height:12px;border-radius:9px;background:#ffffff40;overflow:hidden}#lkbar i{display:block;height:100%;width:0;background:#fff}#lka{display:block;margin-top:18px;color:#fff}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}
 </style>
+<style>
+.crow{display:flex;align-items:center;gap:14px;width:100%;padding:11px 0;text-align:left}.crow .av{width:54px;height:54px;font-size:18px}.crow b,.crow .pv{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.crow b{font-weight:600}.crow .pv{color:var(--mut);font-size:15px}.crow .sd{display:grid;justify-items:end;gap:6px;flex:none;font-size:13px;color:var(--mut)}
+.crow.un .pv,.crow.un .sd{color:var(--ink);font-weight:600}.crow.un .sd::after{content:"";width:11px;height:11px;border-radius:50%;background:#2f62ff}
+nav button{position:relative}nav .bdg{position:absolute;top:2px;left:calc(50% + 6px);min-width:18px;height:18px;border-radius:99px;background:#d01c36;color:#fff;font:600 12px/18px Onest,sans-serif;padding:0 5px;font-style:normal}
+#chat{position:fixed;inset:0;z-index:8;background:var(--bg);display:flex;flex-direction:column}#chat[hidden],#chat [hidden]{display:none}
+#ch{display:flex;align-items:center;gap:10px;padding:max(8px,env(safe-area-inset-top)) 10px 8px;border-bottom:1px solid var(--line)}#ch .av{width:42px;height:42px}#ch b,#ch .g span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#ch b{font-size:17px;line-height:1.25}#ch .bk{width:44px;display:grid;place-items:center}
+#cwarn{background:var(--pan);padding:10px 14px;font-size:14px;display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center}#cwarn button{font-weight:600;text-decoration:underline}
+#cm{flex:1;overflow-y:auto;overscroll-behavior:contain}#cm>div{max-width:760px;margin:auto;min-height:100%;padding:14px 12px;display:flex;flex-direction:column;justify-content:flex-end;gap:3px}
+.dsep{align-self:center;font-size:13px;color:var(--mut);padding:14px 0 8px}
+.msg{max-width:78%;align-self:flex-start;background:var(--pan);border-radius:20px;padding:9px 14px;overflow-wrap:anywhere;white-space:pre-wrap}.msg.me{align-self:flex-end;background:#2450e6;color:#fff}.msg time{font-size:12px;opacity:.75;float:right;margin:6px 0 0 10px}.msg.gap{margin-top:9px}
+.msg.mon{white-space:normal;width:min(78%,290px);padding:14px 16px}.mon small{font-size:14px;display:block;opacity:.85}.mon .a{font-size:30px;font-weight:800;line-height:1.2;letter-spacing:-.02em;display:block}.mon .nt{display:block;margin-top:2px}.mon .mb{display:flex;gap:8px;margin-top:12px}.mon .mb button{flex:1;border-radius:12px;font-weight:600;background:var(--btn);color:var(--bti)}.mon .mb .no,.me.mon .mb button{background:#ffffff26;color:inherit}.mon:not(.me) .mb .no{background:var(--line)}
+.seen{align-self:flex-end;font-size:13px;color:var(--mut);padding:2px 6px}
+#cb0{border-top:1px solid var(--line);padding:8px 10px max(10px,env(safe-area-inset-bottom))}#cb0>div,#cb0>form{max-width:760px;margin:auto;display:flex;gap:8px}#cb0 .q{margin-bottom:8px}#cb0 .q button{flex:1;border-radius:14px;font-weight:600;background:var(--pan);display:flex;align-items:center;justify-content:center;gap:8px}#cb0 .q button:last-child{background:#2450e6;color:#fff}
+#ct{flex:1;resize:none;min-height:46px;max-height:130px;border:1px solid var(--line);background:var(--pan);color:var(--ink);border-radius:23px;padding:11px 16px;font:16px/1.4 Onest,system-ui,sans-serif}#cs{width:46px;height:46px;border-radius:50%;background:#2450e6;color:#fff;display:grid;place-items:center;flex:none}
+</style>
+<section id="chat" hidden aria-label="Rozmowa"><div id="ch"></div><div id="cwarn" hidden></div><div id="cm" tabindex="0"><div id="cl2"></div></div>
+<div id="cb0"><div class="q"><button data-a="sheet" data-v="chreq"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v15M6 13l6 6 6-6"/></svg>Poproś</button><button data-a="sheet" data-v="chpay"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>Wyślij pieniądze</button></div>
+<form id="cf"><textarea id="ct" rows="1" maxlength="1000" placeholder="Napisz wiadomość" aria-label="Wiadomość"></textarea><button id="cs" aria-label="Wyślij wiadomość"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l16-8-6 16-3-7z"/></svg></button></form></div></section>
 <div id="lk" hidden><div role="alertdialog" aria-labelledby="lkt"><svg viewBox="0 0 120 48" aria-hidden="true"><path d="M0 34C18 4 46 0 60 26 74 0 102 4 120 34 98 18 78 22 60 46 42 22 22 18 0 34Z"/></svg><h1 id="lkt"></h1><p id="lkp"></p><div id="lkbar" hidden><i></i></div><p id="lkm" hidden></p><button class="btn w" id="lkb"></button><a id="lka" hidden>Pobierz przez przeglądarkę</a></div></div>
 <div id="toast" role="status"></div>
 <script src="version.js"></script>
@@ -122,7 +140,7 @@ const parse=s=>{s=String(s).replace(/\s/g,'').replace(',','.');return /^\d{1,9}(
 const conv=(v,a,b)=>Math.round(v*CUR[a].r/CUR[b].r);
 
 // każde nowe konto zaczyna od 0 zł
-const fresh=()=>({v:2,ts:0,acc:{PLN:0,EUR:0,USD:0,GBP:0},cur:'PLN',tab:'start',tx:[],hide:false,round:true,budget:0,ppl:[],pots:[],game:{best:0},
+const fresh=()=>({v:2,ts:0,acc:{PLN:0,EUR:0,USD:0,GBP:0},cur:'PLN',tab:'start',tx:[],hide:false,round:true,budget:0,ppl:[],fr:[],blk:[],me:null,pots:[],game:{best:0},
   cards:[{id:'c1',name:'Karta wirtualna',k:'wirt',num:'0000 '+r4()+' 0000 '+r4(),exp:'12/29',cvv:'000',frozen:false,online:true,nfc:true,limit:100000,col:'#c1122f'}]});
 const r4=()=>String(Math.floor(1e3+Math.random()*9e3));
 let S=fresh();
@@ -166,10 +184,10 @@ const sw=(on,a,v,l)=>`<button type="button" class="sw" role="switch" aria-checke
 const cardFace=c=>`<button class="card ${c.frozen?'fr':''}" style="background:${c.col}" data-a="sheet" data-v="card" data-w="${c.id}" aria-label="${c.name}, ustawienia">${gull('gull')}<div class="row sp"><b>Mewa</b><span class="sm">${c.frozen?'Zablokowana':c.name}</span></div><div><span class="chip" style="display:${c.k==='fiz'?'block':'none'};margin-bottom:12px"></span><span class="n num">${shown[c.id]?c.num:'•••• •••• •••• '+c.num.slice(-4)}</span></div><div class="row sp sm"><span style="overflow:hidden;text-overflow:ellipsis">${esc(holder())}</span><span class="num">${shown[c.id]?c.exp+'  CVV '+c.cvv:'ważna do '+c.exp}</span></div></button>`;
 
 const V={
-start:()=>`<section class="hero">${top(1)}<div class="accs" id="accs" tabindex="0" aria-label="Konta walutowe">${Object.entries(CUR).map(([k,c])=>{const [a,b]=money(S.acc[k],k).split(',');return`<div class="acc"><span class="gl" aria-hidden="true">${c.s}</span><p>${c.n}</p><p class="big num">${S.hide?'••••':a+'<small>,'+b+'</small>'}</p><div class="acts"><button data-a="game"><span>${ic('plus')}</span>Zarób</button>${[['exchange','Wymień','swap'],['send','Przelej','send'],['details','Szczegóły','info']].map(([v,l,i])=>`<button data-a="sheet" data-v="${v}" data-w=""><span>${ic(i)}</span>${l}</button>`).join('')}</div></div>`}).join('')}</div><div class="dots" id="dots">${dots()}</div></section>
+start:()=>`<section class="hero">${top(1)}<div class="accs" id="accs" tabindex="0" aria-label="Konta walutowe">${Object.entries(CUR).map(([k,c])=>{const [a,b]=money(S.acc[k],k).split(',');return`<div class="acc"><span class="gl" aria-hidden="true">${c.s}</span><p>${c.n}</p><p class="big num">${S.hide?'••••':a+'<small>,'+b+'</small>'}</p><div class="acts"><button data-a="game"><span>${ic('plus')}</span>Zarób</button>${[['exchange','Wymień','swap'],['send','Przelej','send'],['details','Szczegóły','info']].map(([v,l,i])=>`<button data-a="${v==='send'?'tab':'sheet'}" data-v="${v==='send'?'przelewy':v}" data-w=""><span>${ic(i)}</span>${l}</button>`).join('')}</div></div>`}).join('')}</div><div class="dots" id="dots">${dots()}</div></section>
 <div class="wrap tiles" style="padding-bottom:0"><button class="promo" data-a="game">${gull()}<b>Złap monety</b><span>${S.game?.best?'Rekord: '+money(S.game.best,'PLN')+'. Pobij go.':'Zagraj 45 sekund, wygrana trafi na konto PLN.'}</span></button><button class="promo" style="background:#6b0f22" data-a="sheet" data-v="casino"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${P.star}"/></svg><b>Nocna Wiśnia</b><span>Wpłać do kasyna albo wypłać wygraną.</span></button></div>
 <div class="wrap home"><section><div class="row sp" style="margin-bottom:12px"><h2>Transakcje</h2></div><input id="q" type="search" placeholder="Szukaj transakcji" aria-label="Szukaj transakcji" value="${esc(q)}"><div class="chips" style="margin-top:8px" id="flt">${chips()}</div><div id="txs">${txList()}</div></section><aside style="display:grid;gap:24px;align-content:start">${budget()}<div><div class="row sp"><h2>Skarbonki</h2><button data-a="tab" data-v="skarbonki" style="font-weight:600">Wszystkie</button></div><div class="list">${S.pots.slice(0,3).map(potRow).join('')||'<p class="mut" style="padding:12px 0">Nie masz jeszcze żadnego celu.</p>'}</div></div></aside></div>`,
-przelewy:()=>`${top()}<div class="wrap"><h1>Przelewy</h1><div class="row" style="margin:20px 0 26px"><button class="btn g" data-a="sheet" data-v="send">Wyślij</button><button class="btn alt g" data-a="sheet" data-v="person">Nowy odbiorca</button></div><button class="promo" style="background:#6b0f22;margin-bottom:26px" data-a="sheet" data-v="casino"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${P.star}"/></svg><b>Nocna Wiśnia</b><span>Wpłać do kasyna albo wypłać wygraną.</span></button><h2 style="margin-bottom:12px">Szybki przelew</h2><div class="ppl"><button data-a="sheet" data-v="person"><span class="av" style="background:var(--pan);color:var(--ink)">${ic('plus')}</span>Dodaj</button>${S.ppl.map((p,i)=>`<button data-a="sheet" data-v="send" data-w="${i}">${av(p[0])}${esc(p[0].split(' ')[0])}</button>`).join('')}</div><h2 style="margin-top:22px">Ostatnie przelewy</h2><div class="list">${S.tx.filter(x=>x.cat==='przelew'||(x.cat==='wplyw')).sort((a,b)=>b.t-a.t).slice(0,12).map(x=>txRow(x)).join('')||'<p class="mut" style="padding:20px 0">Tu pojawią się Twoje przelewy.</p>'}</div></div>`,
+przelewy:()=>`${top()}<div class="wrap" style="max-width:760px"><div class="row sp" style="margin-bottom:16px"><h1>Przelewy</h1>${S.me&&!cerr&&cloudOk&&who.uid?'<button class="btn" data-a="sheet" data-v="addf">Dodaj osobę</button>':''}</div>${ptop()}<div id="cl">${clist()}</div></div>`,
 karty:()=>`${top()}<div class="wrap"><div class="row sp" style="margin-bottom:20px"><h1>Karty</h1><button class="btn" data-a="newcard">Nowa wirtualna</button></div><div class="grid">${S.cards.map(c=>`<div>${cardFace(c)}<div class="row" style="margin-top:10px;max-width:380px"><button class="btn alt g" style="padding:0 8px" data-a="freeze" data-v="${c.id}">${c.frozen?'Odblokuj':'Zablokuj'}</button><button class="btn alt g" style="padding:0 8px" data-a="show" data-v="${c.id}">${shown[c.id]?'Ukryj dane':'Pokaż dane'}</button></div></div>`).join('')}</div><div class="pan" style="margin-top:28px"><h2>Test płatności</h2><p class="mut" style="margin:4px 0 14px">Zapłać kartą na niby i sprawdź, jak działa blokada, limit i zaokrąglanie.</p><button class="btn" data-a="sheet" data-v="pay">Symuluj płatność</button></div></div>`,
 skarbonki:()=>{const t=S.pots.reduce((a,p)=>a+p.bal,0);return`<section class="hero" style="--f:#0f6d85">${top(1)}<div class="acc" style="max-width:1080px;margin:auto"><p>Odłożone razem</p><p class="big num">${hid(t,'PLN')}</p></div></section><div class="wrap"><div class="row sp"><h2>Twoje cele</h2><button class="btn" data-a="sheet" data-v="newpot">Nowy cel</button></div><div class="list" style="margin:10px 0 20px">${S.pots.map(potRow).join('')||'<p class="mut" style="padding:24px 0">Nie masz jeszcze żadnego celu. Dodaj pierwszy.</p>'}</div><div class="pan row"><div class="g"><b>Zaokrąglaj płatności</b><p class="sm mut">Reszta do pełnej złotówki z płatności kartą trafia do pierwszego celu.</p></div>${sw(S.round,'round','','Zaokrąglaj płatności')}</div></div>`},
 analiza:()=>{const M=[5,4,3,2,1,0].map(k=>({k,...spent(k)})),mx=Math.max(1,...M.map(m=>m.sum)),c=M.find(m=>m.k===month),p=spent(month+1),d=p.sum?Math.round((c.sum-p.sum)/p.sum*100):0,R=Object.entries(c.r).sort((a,b)=>b[1]-a[1]);
@@ -178,10 +196,11 @@ return`${top()}<div class="wrap"><p class="mut">Wydatki, ${c.a.toLocaleDateStrin
 const dots=()=>Object.keys(CUR).map(k=>`<button data-a="cur" data-v="${k}" aria-pressed="${k===S.cur}">${k}</button>`).join('');
 const chips=()=>[['all','Wszystkie'],['out','Wydatki'],['in','Wpływy']].map(([k,l])=>`<button data-a="flt" data-v="${k}" aria-pressed="${k===flt}">${l}</button>`).join('');
 const paint=()=>document.documentElement.style.setProperty('--f',CUR[S.cur].f);
+const navUi=()=>{$('#nav').innerHTML=TABS.map(([k,l,i])=>`<button data-a="tab" data-v="${k}" ${k===S.tab?'aria-current="page"':''}>${ic(i)}${l}${k==='przelewy'&&unread()?`<i class="bdg">${unread()}</i>`:''}</button>`).join('');};
 function render(){
   if(!who)return;
   save();paint();$('#app').innerHTML=V[S.tab]();
-  $('#nav').innerHTML=TABS.map(([k,l,i])=>`<button data-a="tab" data-v="${k}" ${k===S.tab?'aria-current="page"':''}>${ic(i)}${l}</button>`).join('');
+  navUi();
   const A=$('#accs');if(A){A.scrollLeft=Object.keys(CUR).indexOf(S.cur)*A.clientWidth;let w=A.clientWidth;
     A.onscroll=()=>{if(A.clientWidth!==w){w=A.clientWidth;A.scrollLeft=Object.keys(CUR).indexOf(S.cur)*w;return}const k=Object.keys(CUR)[Math.round(A.scrollLeft/w)];if(k&&k!==S.cur){S.cur=k;lim=25;save();paint();$('#dots').innerHTML=dots();$('#txs').innerHTML=txList()}}}
 }
@@ -195,8 +214,14 @@ casino:()=>{if(!who?.uid)return['Nocna Wiśnia','<p>Zaloguj się kontem XyxWord,
   if(!cloudOk)return['Nocna Wiśnia','<p>Brak połączenia z chmurą. Sprawdź internet i spróbuj ponownie.</p><button type="button" class="btn w" style="margin-top:18px" data-a="retry">Połącz ponownie</button>'];
   return['Nocna Wiśnia',`<div class="pan list"><div class="row sp" style="padding-bottom:10px"><span>Na koncie PLN</span><b class="num">${hid(S.acc.PLN,'PLN')}</b></div><div class="row sp" style="padding-top:10px"><span>Do wypłaty z kasyna</span><b class="num" id="cb">…</b></div></div><label>Operacja<select id="fm"><option value="in">Wpłać do kasyna</option><option value="out">Wypłać z kasyna</option></select></label>`+amt('Kwota w pełnych złotych')+'<p class="sm mut" style="margin-top:12px">Darmowych pieniędzy z kasyna nie wypłacisz, tylko wygrane i własne wpłaty.</p>'+end('Przelej'),async()=>{const v=parse(F('fa')),n=v/100,i=F('fm')==='in';if(!v||v%100)return'Podaj kwotę w pełnych złotych.';if(i&&v>S.acc.PLN)return`Za mało środków. Na koncie PLN masz ${money(S.acc.PLN,'PLN')}.`;
   try{await move(i?n:-n)}catch(e){return e.lack!==undefined?`Z kasyna możesz teraz wypłacić najwyżej ${money(e.lack*100,'PLN')}.`:'Nie udało się. Sprawdź internet i saldo, potem spróbuj ponownie.'}toast(i?`Wpłacono ${money(v,'PLN')} do kasyna`:`Wypłacono ${money(v,'PLN')} z kasyna`)}]},
-send:w=>['Wyślij pieniądze',`<label>Odbiorca<select id="fp">${S.ppl.map((p,i)=>`<option value="${i}" ${String(i)===w?'selected':''}>${esc(p[0])} (${esc(p[1])})</option>`).join('')}</select></label>`+amt()+`<label>Z konta${curSel('fc',S.cur)}</label><label>Tytuł<input id="fn" maxlength="60" placeholder="Za obiad"></label>`+end('Wyślij'),()=>{const v=parse(F('fa')),c=F('fc'),p=S.ppl[F('fp')];if(!v)return'Podaj kwotę, np. 100 lub 49,99.';if(!p)return'Wybierz odbiorcę.';if(v>S.acc[c])return`Za mało środków. Na koncie ${c} masz ${money(S.acc[c],c)}.`;S.acc[c]-=v;addTx({name:p[0],cat:'przelew',amt:-v,cur:c,note:F('fn')});toast(`Wysłano ${money(v,c)} do ${p[0]}`)}],
-person:()=>['Nowy odbiorca','<label>Imię i nazwisko<input id="fn" maxlength="40"></label><label>Nazwa w Mewie<input id="ft" maxlength="20" placeholder="@nazwa"></label>'+end('Dodaj odbiorcę'),()=>{const n=F('fn'),t='@'+F('ft').replace(/^@/,'');if(!n)return'Wpisz imię odbiorcy.';if(!/^@[\p{L}\d_.]{2,}$/u.test(t))return'Nazwa musi mieć co najmniej 2 znaki: litery, cyfry, kropka lub _.';if(S.ppl.some(p=>p[1]===t))return'Masz już odbiorcę z tą nazwą.';S.ppl.push([n,t]);toast('Dodano odbiorcę')}],
+me:()=>['Twoja nazwa w Mewie',`<p class="mut">Po niej znajdą Cię inni. Zamiast maila, więc wybierz taką, którą możesz podać każdemu.</p><label>Imię, które zobaczą inni<input id="fn" maxlength="30" value="${esc(S.me?.n||(who?.name||'').slice(0,30))}"></label><label>Nazwa<input id="ft" maxlength="21" autocapitalize="none" autocomplete="off" placeholder="@nazwa" value="${S.me?'@'+esc(S.me.t):''}"></label>`+end('Zapisz'),async()=>{const n=F('fn'),t=tagOf(F('ft'));if(!n)return'Wpisz imię.';if(!okTag(t))return'Nazwa: od 3 do 20 znaków, małe litery bez polskich znaków, cyfry, kropka lub _.';
+  try{await setMe(n,t)}catch(e){return e.taken?'Ta nazwa jest zajęta, wybierz inną.':netErr(e)}toast('Twoja nazwa: @'+t)},'Zapisz'],
+addf:()=>['Dodaj osobę','<p class="mut">Wpisz nazwę, którą ta osoba ustawiła w swojej Mewie.</p><label>Nazwa<input id="ft" maxlength="21" autocapitalize="none" autocomplete="off" placeholder="@nazwa"></label>'+end('Dodaj'),async()=>{const t=tagOf(F('ft'));if(!okTag(t))return'Wpisz nazwę, np. @kasia.';if(t===S.me?.t)return'To Twoja nazwa.';
+  let d;try{d=await srv('bankTag',t)}catch(e){return netErr(e)}if(!d.exists)return`Nie ma nikogo o nazwie @${t}.`;const x=d.data();addFr({u:x.uid,n:x.name,t});setTimeout(()=>openChat(x.uid),0)},'Dodaj'],
+chpay:()=>['Wyślij do: '+esc(pname(cu)),amt()+`<label>Z konta${curSel('fc',S.cur)}</label><label>Za co (opcjonalnie)<input id="fn" maxlength="100"></label>`+end('Wyślij'),async()=>{const v=parse(F('fa')),c=F('fc');if(!v)return'Podaj kwotę, np. 100 lub 49,99.';if(v>S.acc[c])return`Za mało środków. Na koncie ${c} masz ${money(S.acc[c],c)}.`;try{await payTo(cu,v,c,F('fn'));ens()}catch(e){return netErr(e)}toast('Wysłano '+money(v,c))},'Wyślij'],
+chreq:()=>['Poproś: '+esc(pname(cu)),amt()+`<label>Waluta<select id="fc">${Object.keys(CUR).map(k=>`<option ${k===S.cur?'selected':''}>${k}</option>`).join('')}</select></label><label>Za co (opcjonalnie)<input id="fn" maxlength="100"></label>`+end('Poproś'),async()=>{const v=parse(F('fa'));if(!v)return'Podaj kwotę, np. 100 lub 49,99.';try{await post(cu,{k:'req',txt:F('fn'),amt:v,cur:F('fc'),st:'open'});ens()}catch(e){return netErr(e)}},'Poproś'],
+rpay:w=>{const m=msgs.find(m=>m.id===w);if(!m||m.st!=='open')return['Prośba','<p>Ta prośba jest już zamknięta.</p>'];return['Zapłać: '+esc(pname(cu)),`<p class="num" style="font-size:40px;font-weight:800">${money(m.amt,m.cur)}</p>${m.txt?`<p>${esc(m.txt)}</p>`:''}<p class="mut">Na koncie ${m.cur} masz ${money(S.acc[m.cur],m.cur)}</p>`+end('Zapłać'),async()=>{if(m.amt>S.acc[m.cur])return`Za mało środków na koncie ${m.cur}. Możesz najpierw wymienić walutę.`;try{await payTo(cu,m.amt,m.cur,m.txt,m.id)}catch(e){return e.gone?'Ta prośba jest już zamknięta.':netErr(e)}toast('Wysłano '+money(m.amt,m.cur))},'Zapłać']},
+chmenu:()=>{const f=S.fr.some(f=>f.u===cu),b=S.blk.includes(cu);return[esc(pname(cu)),`<p class="mut">@${esc(ptag(cu))}</p><div style="display:grid;gap:10px;margin-top:18px">${f?'<button type="button" class="btn alt" data-a="delf">Usuń z kontaktów</button>':'<button type="button" class="btn alt" data-a="addc">Dodaj do kontaktów</button>'}<button type="button" class="btn alt" style="color:var(--bad)" data-a="block">${b?'Odblokuj':'Zablokuj'}</button></div><p class="sm mut" style="margin-top:14px">Zablokowana osoba znika z listy, a Ty nie widzisz jej wiadomości. Przysłane pieniądze nadal trafią na konto.</p>`]},
 exchange:()=>{const b=S.cur==='PLN'?'EUR':'PLN';return['Wymiana walut',amt('Sprzedajesz')+`<label>Z konta${curSel('fc',S.cur)}</label><div style="text-align:center;margin-top:12px"><button type="button" class="ib" style="background:var(--pan);display:inline-grid" data-a="flip" aria-label="Zamień waluty">${ic('swap')}</button></div><label>Na konto${curSel('fd',b)}</label><div class="pan" style="margin-top:14px" id="prev"></div>`+end('Wymień'),()=>{const v=parse(F('fa')),a=F('fc'),b=F('fd');if(!v)return'Podaj kwotę, np. 100 lub 49,99.';if(a===b)return'Wybierz dwie różne waluty.';if(v>S.acc[a])return`Za mało środków. Na koncie ${a} masz ${money(S.acc[a],a)}.`;const g=conv(v,a,b);if(!g)return'Ta kwota jest za mała, żeby ją wymienić.';S.acc[a]-=v;S.acc[b]+=g;addTx({name:`${a} na ${b}`,cat:'wymiana',amt:-v,cur:a});addTx({name:`${a} na ${b}`,cat:'wymiana',amt:g,cur:b});toast(`Wymieniono na ${money(g,b)}`)}]},
 details:()=>{const L=[['Właściciel',esc(holder())],['Waluta',CUR[S.cur].n],['Numer konta','XX00 0000 NIBY 0000'],['Bank','Mewa (fikcyjny)'],['Dostępne',hid(S.acc[S.cur],S.cur)]];return['Szczegóły konta',`<div class="list">${L.map(([a,b])=>`<div class="set"><span class="g mut">${a}</span><b class="num">${b}</b></div>`).join('')}</div>`]},
 tx:w=>{const x=S.tx.find(t=>t.id===w);if(!x)return['Transakcja','<p>Nie ma już tej transakcji.</p>'];return[esc(x.name),`<p class="num" style="font-size:40px;font-weight:800">${hid(x.amt,x.cur,1)}</p><p class="mut">${new Date(x.t).toLocaleString('pl-PL',{dateStyle:'long',timeStyle:'short'})}, zrealizowana</p>${x.amt<0&&SPEND.includes(x.cat)?`<label>Kategoria<select id="fk">${SPEND.map(k=>`<option value="${k}" ${k===x.cat?'selected':''}>${CAT[k][0]}</option>`).join('')}</select></label>`:''}<label>Notatka<input id="fn" maxlength="80" value="${esc(x.note)}"></label>${end('Zapisz')}`,()=>{x.note=F('fn');if($('#fk'))x.cat=F('fk');toast('Zapisano')}]},
@@ -205,18 +230,17 @@ pay:()=>['Symuluj płatność',`<label>Sklep<input id="fn" maxlength="40" value=
 newpot:()=>['Nowy cel','<label>Nazwa<input id="fn" maxlength="30" placeholder="Np. rower"></label>'+amt('Ile chcesz odłożyć (zł)')+end('Utwórz cel'),()=>{const v=parse(F('fa'));if(!F('fn'))return'Nazwij swój cel.';if(!v)return'Podaj kwotę celu.';S.pots.push({id:uid(),name:F('fn'),goal:v,bal:0});toast('Utworzono cel')}],
 pot:w=>{const p=S.pots.find(p=>p.id===w);if(!p)return['Cel','<p>Nie ma już tego celu.</p>'];return[esc(p.name),`<p class="num" style="font-size:36px;font-weight:800">${hid(p.bal,'PLN')}</p><p class="mut">Cel: ${hid(p.goal,'PLN')}, na koncie PLN: ${hid(S.acc.PLN,'PLN')}</p>`+amt()+'<label>Operacja<select id="fm"><option value="in">Wpłać do skarbonki</option><option value="out">Wypłać na konto</option></select></label>'+end('Potwierdź')+`<button type="button" class="btn alt w" style="margin-top:10px;color:var(--bad)" data-a="delpot" data-v="${esc(p.id)}">Zamknij cel i zwróć środki</button>`,()=>{const v=parse(F('fa')),i=F('fm')==='in';if(!v)return'Podaj kwotę, np. 100 lub 49,99.';if(v>(i?S.acc.PLN:p.bal))return i?'Za mało środków na koncie PLN.':'W skarbonce nie ma tyle pieniędzy.';const s=i?v:-v;S.acc.PLN-=s;p.bal+=s;addTx({name:p.name,cat:'oszcz',amt:-s,cur:'PLN'});toast(i?'Odłożono '+money(v,'PLN'):'Wypłacono '+money(v,'PLN'))}]},
 budget:()=>['Budżet miesiąca',amt('Miesięczny limit (zł)')+end('Zapisz'),()=>{const v=parse(F('fa'));if(!v)return'Podaj kwotę większą od zera.';S.budget=v;toast('Zapisano budżet')}],
-settings:()=>['Ustawienia',`<div class="list"><div class="set"><span class="g">Ukrywaj kwoty</span>${sw(S.hide,'hide','','Ukrywaj kwoty')}</div><div class="set"><span class="g">Zaokrąglaj płatności do skarbonki</span>${sw(S.round,'round','','Zaokrąglaj płatności')}</div></div><div class="set"><span class="g">Konto</span><b style="overflow:hidden;text-overflow:ellipsis">${who?.uid?esc(who.email):'bez konta'}</b></div><p class="sm mut" style="margin:14px 0">${who?.uid?(cloudOk?'Stan zapisuje się na Twoim koncie XyxWord.':'Brak połączenia z chmurą, zapis tylko na tym urządzeniu.'):'Stan zapisuje się tylko w tej przeglądarce.'} Mewa to fikcyjny bank, a złotówek nie zamienisz na prawdziwe pieniądze.${VER==='dev'?'':' Wersja '+VER+'.'}</p>${!APP&&FB&&/Android/.test(navigator.userAgent)?'<button type="button" class="btn w" style="margin-bottom:10px" data-a="apk">Pobierz aplikację (APK)</button>':''}${who?.uid&&!cloudOk?'<button type="button" class="btn w" style="margin-bottom:10px" data-a="retry">Połącz ponownie</button>':''}<button type="button" class="btn alt w" data-a="out">${who?.uid?'Wyloguj':'Logowanie i rejestracja'}</button>`]
+settings:()=>['Ustawienia',`<div class="list"><div class="set"><span class="g">Ukrywaj kwoty</span>${sw(S.hide,'hide','','Ukrywaj kwoty')}</div><div class="set"><span class="g">Zaokrąglaj płatności do skarbonki</span>${sw(S.round,'round','','Zaokrąglaj płatności')}</div></div><div class="set"><span class="g">Nazwa w Mewie</span>${who?.uid&&cloudOk?`<button type="button" style="font-weight:600;text-decoration:underline" data-a="sheet" data-v="me">${S.me?'@'+esc(S.me.t):'Ustaw'}</button>`:'brak'}</div><div class="set"><span class="g">Konto</span><b style="overflow:hidden;text-overflow:ellipsis">${who?.uid?esc(who.email):'bez konta'}</b></div><p class="sm mut" style="margin:14px 0">${who?.uid?(cloudOk?'Stan zapisuje się na Twoim koncie XyxWord.':'Brak połączenia z chmurą, zapis tylko na tym urządzeniu.'):'Stan zapisuje się tylko w tej przeglądarce.'} Mewa to fikcyjny bank, a złotówek nie zamienisz na prawdziwe pieniądze.${VER==='dev'?'':' Wersja '+VER+'.'}</p>${!APP&&FB&&/Android/.test(navigator.userAgent)?'<button type="button" class="btn w" style="margin-bottom:10px" data-a="apk">Pobierz aplikację (APK)</button>':''}${who?.uid&&!cloudOk?'<button type="button" class="btn w" style="margin-bottom:10px" data-a="retry">Połącz ponownie</button>':''}<button type="button" class="btn alt w" data-a="out">${who?.uid?'Wyloguj':'Logowanie i rejestracja'}</button>`]
 };
-const D=$('#dlg');let sub;
+const D=$('#dlg');let sub,sublab;
 function sheet(n,w=''){
-  if(n==='send'&&!S.ppl.length){n='person'}
-  const [t,h,f]=Z[n](w);open=[n,w];sub=f;
+  const [t,h,f,bl]=Z[n](w);open=[n,w];sub=f;sublab=bl||'Przelej';
   D.innerHTML=`<form novalidate><div class="row sp" style="margin-bottom:10px"><h2 id="dt">${t}</h2><button type="button" class="x" data-a="close" aria-label="Zamknij">${ic('x')}</button></div>${h}</form>`;
   if(!D.open)D.showModal();preview();if($('#cb'))sync().then(()=>other(who.uid)).then(o=>{if($('#cb'))$('#cb').textContent=hid(o.free*100,'PLN')},()=>{if($('#cb'))$('#cb').textContent='brak danych'});
 }
 const close=()=>{document.body.append($('#toast'));open=null;D.close();D.innerHTML=''};
 function preview(){const p=$('#prev');if(!p)return;const a=F('fc'),b=F('fd'),v=parse(F('fa'));p.innerHTML=`<span class="mut sm">Dostajesz</span><p class="num" style="font-size:26px;font-weight:800">${money(conv(v,a,b),b)}</p><span class="mut sm">Przykładowy kurs: 1 ${a} = ${(CUR[a].r/CUR[b].r).toFixed(4).replace('.',',')} ${b}, bez opłat</span>`}
-D.addEventListener('submit',async e=>{e.preventDefault();const f=sub,b=D.querySelector('.err+.btn');if(!f||b?.disabled)return;let m=f();if(m?.then){b.disabled=true;b.textContent='Przelewam…';m=await m;if(sub!==f)return;b.disabled=false;b.textContent='Przelej'}if(m){$('#err').textContent=m;return}close();render()});
+D.addEventListener('submit',async e=>{e.preventDefault();const f=sub,b=D.querySelector('.err+.btn');if(!f||b?.disabled)return;let m=f();if(m?.then){b.disabled=true;const lab=sublab;b.textContent='Chwila…';m=await m;if(sub!==f){render();return}b.disabled=false;b.textContent=lab}if(m){$('#err').textContent=m;return}close();render()});
 D.addEventListener('input',()=>{preview();if($('#err'))$('#err').textContent=''});
 D.addEventListener('cancel',e=>{e.preventDefault();close()});
 // ---- gra: Złap monety ----
@@ -275,8 +299,13 @@ GD.addEventListener('cancel',e=>{e.preventDefault();gclose()});
 new ResizeObserver(()=>{if(GD.open){gsize();gdraw()}}).observe(cv);
 
 const A={
+  chat:v=>openChat(v),cback:()=>closeChat(),cretry:()=>{listen();render()},mmore:()=>{mlim+=50;mlisten()},
+  rend:(v,w)=>{const m=msgs.find(m=>m.id===v);if(m)endReq(m,w)},
+  addc:()=>{addFr({u:cu,n:pname(cu),t:ptag(cu)});if(open)close();chead();cdraw()},
+  delf:()=>{S.fr=S.fr.filter(f=>f.u!==cu);save();close();chead();cdraw()},
+  block:()=>{const b=S.blk.includes(cu);S.blk=b?S.blk.filter(u=>u!==cu):[...S.blk,cu];save();if(open)close();if(b){chead();cdraw()}else closeChat()},
   apk:()=>latest().then(n=>{if(n)location.href=n.url;else throw 0}).catch(()=>toast('Nie udało się, spróbuj później')),
-  out:()=>{close();leave()},retry:()=>{const u=firebase.auth().currentUser;close();who=null;show();if(u)enter(u);else authUI('login')},
+  out:()=>{if(open)close();leave()},retry:()=>{const u=firebase.auth().currentUser;if(open)close();unlisten();who=null;show();if(u)enter(u);else authUI('login')},
   game:gopen,gplay,gclose,
   tab:v=>{S.tab=v;render();scrollTo(0,0)},
   sheet:(v,w)=>sheet(v,w),tx:v=>sheet('tx',v),close,
@@ -325,6 +354,81 @@ const credit=(s,L)=>{L.forEach(n=>{const v=Math.max(-s.acc.PLN,n*100);s.acc.PLN+
 const after=L=>({...credit(packed(),L),ts:Date.now()});
 const apply=L=>{credit(S,L);if(G.on)save();else render()};
 
+// ===== rozmowy i przelewy między użytkownikami =====
+// bankTag/{nazwa} = {uid,name}; bankChat/{uidA_uidB} = uczestnicy, ostatnia wiadomość, odczyty i due (pieniądze do odebrania); bankChat/../msgs = wiadomości
+const locked=async f=>{while(moving)await moving;const p=f();moving=p.catch(()=>{});try{return await p}finally{moving=null}};
+let chats={},cerr='',offC=null,offM=null,cu=null,msgs=[],mlim=50,cq='',claiming=false;
+const tagOf=v=>v.trim().replace(/^@/,'').toLowerCase(),okTag=t=>/^[a-z0-9_.]{3,20}$/.test(t);
+const netErr=e=>{if(e.code==='permission-denied')return'Brak dostępu. Właściciel musi wgrać nowe reguły Firestore.';return'Nie udało się. Sprawdź internet i spróbuj ponownie.'};
+const cidOf=u=>[who.uid,u].sort().join('_'),cref=u=>DB.collection('bankChat').doc(cidOf(u)),chatOf=u=>chats[cidOf(u)];
+const pname=u=>S.fr.find(f=>f.u===u)?.n||chatOf(u)?.n?.[u]||'Użytkownik',ptag=u=>chatOf(u)?.t?.[u]||S.fr.find(f=>f.u===u)?.t||'';
+const addFr=f=>{S.blk=S.blk.filter(u=>u!==f.u);const o=S.fr.find(x=>x.u===f.u);if(o)Object.assign(o,f);else S.fr.push(f);save()};
+const isUn=c=>c.last&&c.last.from!==who.uid&&c.last.ts>(c.read?.[who.uid]||0);
+const peer=c=>c.u.find(u=>u!==who.uid);
+const unread=()=>who?.uid?Object.values(chats).filter(c=>isUn(c)&&!S.blk.includes(peer(c))).length:0;
+async function setMe(n,t){const old=S.me?.t,id=who.uid;await DB.runTransaction(async x=>{const R=DB.collection('bankTag').doc(t),d=await x.get(R);if(d.exists&&d.data().uid!==id)throw Object.assign(Error('taken'),{taken:1});x.set(R,{uid:id,name:n});if(old&&old!==t)x.delete(DB.collection('bankTag').doc(old))});if(who?.uid!==id)return;S.me={n,t};save();push()}
+const prev=c=>{const l=c.last,m=l.from===who.uid,a=l.amt?hid(l.amt,l.cur):'';return{pay:m?'Wysłano '+a:'Otrzymano '+a,req:m?'Prosisz o '+a:'Prosi Cię o '+a,no:m?'Odrzucasz prośbę o '+a:'Odrzuca prośbę o '+a,cancel:'Anulowana prośba o '+a}[l.k]||(m?'Ty: ':'')+l.txt};
+const when=t=>{const k=dayName(t),d=new Date(t);return k==='Dzisiaj'?d.toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'}):k==='Wczoraj'?k:d.toLocaleDateString('pl-PL',{day:'numeric',month:'short'})};
+const ptop=()=>{if(!who?.uid)return'<div class="pan"><h2>Pisz i przelewaj znajomym</h2><p class="mut" style="margin:6px 0 14px">Do tego potrzebne jest konto XyxWord.</p><button class="btn" data-a="out">Logowanie i rejestracja</button></div>';
+  if(!cloudOk)return'<div class="pan"><h2>Brak połączenia</h2><p class="mut" style="margin:6px 0 14px">Rozmowy działają tylko z internetem.</p><button class="btn" data-a="retry">Połącz ponownie</button></div>';
+  if(cerr)return`<div class="pan"><h2>Rozmowy jeszcze nie działają</h2><p class="mut" style="margin:6px 0 14px">${cerr==='rules'?'Czekają na nowe reguły w bazie. Właściciel wgrywa je w konsoli Firebase.':'Nie udało się ich pobrać. Sprawdź internet.'}</p><button class="btn" data-a="cretry">Spróbuj ponownie</button></div>`;
+  if(!S.me)return'<div class="pan"><h2>Wybierz swoją nazwę</h2><p class="mut" style="margin:6px 0 14px">Po niej znajomi Cię znajdą, żeby pisać i wysyłać Ci pieniądze.</p><button class="btn" data-a="sheet" data-v="me">Wybierz nazwę</button></div>';
+  return`<input id="cq" type="search" placeholder="Szukaj osoby" aria-label="Szukaj osoby" value="${esc(cq)}"><p class="sm mut" style="margin:10px 0 6px">Twoja nazwa to <b style="color:var(--ink)">@${esc(S.me.t)}</b>, podaj ją znajomym.</p>`};
+const clist=()=>{if(!who?.uid||!cloudOk||cerr)return'';const us=new Map();S.fr.forEach(f=>us.set(f.u,null));Object.values(chats).forEach(c=>{if(c.last)us.set(peer(c),c)});
+  const f=cq.trim().toLowerCase().replace(/^@/,''),L=[...us].filter(([u])=>!S.blk.includes(u)&&(!f||(pname(u)+' '+ptag(u)).toLowerCase().includes(f))).sort((a,b)=>(b[1]?.last.ts||0)-(a[1]?.last.ts||0)||pname(a[0]).localeCompare(pname(b[0]),'pl'));
+  const cas=!f||'nocna wiśnia kasyno'.includes(f)?`<button class="crow" data-a="sheet" data-v="casino"><span class="av" style="background:#6b0f22">${ic('star')}</span><span class="g"><b>Nocna Wiśnia</b><span class="pv">Wpłać do kasyna albo wypłać</span></span></button>`:'';
+  return'<div class="list">'+L.map(([u,c])=>`<button class="crow ${c&&isUn(c)?'un':''}" data-a="chat" data-v="${esc(u)}">${av(pname(u))}<span class="g"><b>${esc(pname(u))}</b><span class="pv">${c?esc(prev(c)):'@'+esc(ptag(u))}</span></span><span class="sd">${c?when(c.last.ts):''}</span></button>`).join('')+cas+'</div>'+(S.me&&!L.length&&!f?'<p class="mut" style="padding:18px 0">Nie masz jeszcze nikogo. Dodaj osobę po jej nazwie.</p>':'')};
+const cdraw=()=>{navUi();if(S.tab==='przelewy'&&$('#cl'))$('#cl').innerHTML=clist()};
+function listen(){offC?.();offC=null;cerr='';if(!who?.uid||!cloudOk)return;const id=who.uid;
+  offC=DB.collection('bankChat').where('u','array-contains',id).onSnapshot(q=>{if(who?.uid!==id)return;const was=cerr;cerr='';chats={};q.docs.forEach(d=>{chats[d.id]=d.data()});if(was)render();else cdraw();if(cu){chead();mdraw();seen();if(chatOf(cu)&&!q.docs.find(d=>d.id===cidOf(cu))?.metadata?.hasPendingWrites)ens()}claim()},
+    e=>{if(who?.uid!==id)return;offC=null;cerr=e.code==='permission-denied'?'rules':'net';if(S.tab==='przelewy'&&!open)render()})}
+function unlisten(){offC?.();offC=null;hideChat();chats={};cerr=''}
+// odbiór pieniędzy: wpis due znika w tej samej transakcji, w której rośnie saldo
+const dueOf=c=>Object.entries(c?.due||{}).filter(([,d])=>d&&d.to===who.uid&&CUR[d.cur]&&Number.isInteger(d.amt)&&d.amt>0);
+const recv=(s,L,u)=>{L.forEach(([k,d])=>{s.acc[d.cur]+=d.amt;s.tx.push({id:k,t:Date.now(),note:d.txt||'',name:pname(u),cat:'wplyw',amt:d.amt,cur:d.cur})});return s};
+const saveOwn=(t,doc)=>sep?t.set(DB.collection('bank').doc(who.uid),doc):t.set(DB.collection('users').doc(who.uid),{bank:doc},{merge:true});
+async function claim(){if(claiming||!cloudOk)return;claiming=true;const id=who.uid;try{for(const[k,c]of Object.entries(chats)){if(!dueOf(c).length)continue;const u=peer(c);let L=[];
+    await locked(async()=>{await push();await DB.runTransaction(async t=>{const R=DB.collection('bankChat').doc(k),d=await t.get(R);L=dueOf(d.data());if(!L.length)return;const e={};L.forEach(([m])=>e['due.'+m]=firebase.firestore.FieldValue.delete());saveOwn(t,{...recv(packed(),L,u),ts:Date.now()});t.update(R,e)});
+      if(L.length&&who?.uid===id){recv(S,L,u);save();if(!G.on&&!open)render();L.forEach(([,d])=>toast(`${pname(u)}: otrzymano ${money(d.amt,d.cur)}`))}})}}catch{}claiming=false}
+const base=(u,last,ts)=>({u:[who.uid,u].sort(),n:{[who.uid]:S.me.n,...(chatOf(u)?{}:{[u]:pname(u)})},t:{[who.uid]:S.me.t,...(chatOf(u)?{}:{[u]:ptag(u)})},last:{...last,from:who.uid,ts},read:{[who.uid]:ts}});
+const mid=()=>'m'+uid();
+async function post(u,m){if(!S.me)throw Error('me');const ts=Date.now(),b=DB.batch(),R=cref(u),l={k:m.k,txt:m.txt.slice(0,80)};if(m.amt){l.amt=m.amt;l.cur=m.cur}b.set(R,base(u,l,ts),{merge:true});b.set(R.collection('msgs').doc(mid()),{...m,from:who.uid,ts});const p=b.commit();
+  await p}
+const payTo=(u,amt,cur,txt,req)=>locked(async()=>{const id=who.uid,k=mid(),R=cref(u),ts=Date.now(),name=pname(u);if(!S.me)throw Error('me');await push();
+  const debit=s=>{s.acc[cur]-=amt;s.tx.push({id:k,t:ts,name,cat:'przelew',amt:-amt,cur,note:txt});return s};
+  await DB.runTransaction(async t=>{await t.get(R);let q=null;if(req){q=R.collection('msgs').doc(req);const d=await t.get(q);if(!d.exists||d.data().st!=='open')throw Object.assign(Error('gone'),{gone:1})}
+    if(amt>S.acc[cur])throw Error('lack');saveOwn(t,{...debit(packed()),ts:Date.now()});t.set(R,{...base(u,{k:'pay',txt:txt.slice(0,80),amt,cur},ts),due:{[k]:{to:u,amt,cur,txt}}},{merge:true});t.set(R.collection('msgs').doc(k),{k:'pay',from:id,ts,txt,amt,cur});if(q)t.update(q,{st:'paid',end:ts})});
+  if(who?.uid===id){debit(S);save()}});
+async function endReq(mm,st){const ts=Date.now(),b=DB.batch(),R=cref(cu);b.update(R.collection('msgs').doc(mm.id),{st,end:ts});b.set(R,base(cu,{k:st,txt:'',amt:mm.amt,cur:mm.cur},ts),{merge:true});try{await b.commit()}catch(e){toast(netErr(e))}}
+// ----- okno rozmowy -----
+const chead=()=>{if(!cu)return;const n=pname(cu);$('#ch').innerHTML=`<button class="bk" data-a="cback" aria-label="Wróć do listy"><svg class="i" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>${av(n)}<div class="g"><b>${esc(n)}</b><span class="sm mut">@${esc(ptag(cu))}</span></div><button class="bk" data-a="sheet" data-v="chmenu" aria-label="Opcje rozmowy"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.500"/></svg></button>`;
+  const kn=S.fr.some(f=>f.u===cu),bl=S.blk.includes(cu);$('#cwarn').hidden=kn&&!bl;$('#cwarn').innerHTML=bl?'<span class="g">Ta osoba jest zablokowana.</span><button data-a="block">Odblokuj</button>':'<span class="g">Nie masz tej osoby w kontaktach.</span><button data-a="addc">Dodaj</button><button data-a="block">Zablokuj</button>'};
+const mdraw=(toEnd)=>{if(!cu)return;const B=$('#cm'),near=toEnd||B.scrollHeight-B.scrollTop-B.clientHeight<90;let day='',pf='',pt=0,h=msgs.length>=mlim?'<button class="dsep" data-a="mmore" style="text-decoration:underline">Pokaż starsze</button>':'';
+  const mine0=msgs.filter(m=>m.from===who.uid).at(-1),rd=chatOf(cu)?.read?.[cu]||0;
+  msgs.forEach(m=>{const me=m.from===who.uid,d=dayName(m.ts),tm=new Date(m.ts).toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'});if(d!==day){h+=`<div class="dsep">${day=d}</div>`;pf=''}
+    const gap=pf&&(pf!==m.from||m.ts-pt>6e5)?'gap':'';pf=m.from;pt=m.ts;
+    if(m.k==='txt')h+=`<div class="msg ${me?'me':''} ${gap}">${esc(m.txt)}<time>${m.wait?'wysyłam':tm}</time></div>`;
+    else{const lab=m.k==='pay'?(me?'Wysłano':'Otrzymano'):me?'Prosisz o':'Prosi Cię o',st={paid:'Zapłacono',no:'Odrzucono',cancel:'Anulowano'}[m.st];
+      h+=`<div class="msg mon ${me?'me':''} gap"><small>${lab}</small><span class="a num">${hid(m.amt,m.cur)}</span>${m.txt?`<span class="nt">${esc(m.txt)}</span>`:''}${m.k==='req'&&m.st==='open'?`<div class="mb">${me?`<button data-a="rend" data-v="${m.id}" data-w="cancel">Anuluj prośbę</button>`:`<button class="no" data-a="rend" data-v="${m.id}" data-w="no">Odrzuć</button><button data-a="sheet" data-v="rpay" data-w="${m.id}">Zapłać</button>`}</div>`:''}<small style="margin-top:6px">${st?st+', ':''}${tm}</small></div>`}
+    if(m===mine0&&rd>=m.ts)h+='<div class="seen">Wyświetlono</div>'});
+  $('#cl2').innerHTML=h||`<p class="mut" style="text-align:center;margin:auto">Napisz pierwszą wiadomość albo wyślij pieniądze.</p>`;if(near)B.scrollTop=B.scrollHeight};
+const seen=()=>{const c=cu&&chatOf(cu);if(!c||document.hidden||S.blk.includes(cu)||!isUn(c))return;cref(cu).update({['read.'+who.uid]:Math.max(Date.now(),c.last.ts)}).catch(()=>{})};
+function mlisten(end){offM?.();const u=cu;let first=true;offM=cref(u).collection('msgs').orderBy('ts','desc').limit(mlim).onSnapshot(q=>{if(cu!==u)return;const old=msgs.at(-1)?.id;msgs=q.docs.map(d=>({...d.data(),id:d.id,wait:d.metadata?.hasPendingWrites})).filter(m=>['txt','pay','req'].includes(m.k)&&(m.k==='txt'||CUR[m.cur])).reverse();
+    mdraw((first&&end)||(msgs.at(-1)?.id!==old&&msgs.at(-1)?.from===who.uid));first=false;seen()},()=>{offM=null;setTimeout(ens,1500)})}
+const ens=()=>{if(cu&&!offM&&who?.uid)mlisten(true)}; // rozmowa powstaje dopiero z pierwszą wiadomością
+function openChat(u){if(!who?.uid||!S.me)return S.me?0:sheet('me');cu=u;msgs=[];mlim=50;$('#chat').hidden=false;$('#ct').value='';$('#ct').style.height='';chead();$('#cl2').innerHTML='';fit();
+  if(chatOf(u))mlisten(true);else mdraw(true);try{if(location.hash!=='#czat')location.hash='czat'}catch{}seen()}
+function hideChat(){cu=null;offM?.();offM=null;msgs=[];$('#chat').hidden=true}
+function closeChat(){hideChat();if(location.hash==='#czat')history.back();cdraw()}
+addEventListener('hashchange',()=>{if(location.hash!=='#czat'&&cu){if(open)close();hideChat();cdraw()}});
+const fit=()=>{const v=window.visualViewport,c=$('#chat');if(!v||c.hidden)return;c.style.height=v.height+'px';c.style.top=v.offsetTop+'px';c.style.bottom='auto';if(cu)$('#cm').scrollTop=$('#cm').scrollHeight};
+window.visualViewport?.addEventListener('resize',fit);
+const sendTxt=()=>{const t=$('#ct').value.trim();if(!t||!cu)return;$('#ct').value='';$('#ct').style.height='';post(cu,{k:'txt',txt:t}).then(ens,e=>toast(netErr(e)));$('#ct').focus()};
+$('#cf').onsubmit=e=>{e.preventDefault();sendTxt()};
+$('#ct').addEventListener('input',e=>{const t=e.target;t.style.height='auto';t.style.height=Math.min(130,t.scrollHeight+2)+'px'});
+$('#ct').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&matchMedia('(pointer:fine)').matches){e.preventDefault();sendTxt()}});
+document.addEventListener('input',e=>{if(e.target.id==='cq'){cq=e.target.value;$('#cl').innerHTML=clist()}});
+
 // ===== aplikacja na Androida: aktualizacje z wydania „bank” na GitHubie =====
 const APP=!!window.Capacitor?.isNativePlatform?.(),VER=window.BANK_VERSION||'dev',REL='https://api.github.com/repos/matixpompayt/xyxword/releases/tags/bank',NP=window.Capacitor?.Plugins||{};
 let upd=null,dl=null,asked=0;
@@ -348,7 +452,7 @@ const getUpd=async()=>{const U=NP.XyxUpdater;if(dl?.st==='dl')return;
 $('#lkb').onclick=async()=>{const U=NP.XyxUpdater;if(dl?.st==='perm')U.openInstallSettings();else if(dl?.st==='inst')try{await U.install()}catch(e){dl={st:'err',msg:e.message};lock()}else getUpd()};
 const checkUpd=async()=>{if(!APP||VER==='dev'||upd||G.on||moving||Date.now()-asked<6e4)return;asked=Date.now();try{const n=await latest();if(!n||!newer(n.v,VER))return;if(G.on||moving){asked=0;return}if(open)close();if(GD.open)GD.close();if(cloudT)await push();upd=n;lock()}catch{}};
 addEventListener('visibilitychange',()=>{if(document.hidden)return;if(dl?.st==='perm')getUpd();else checkUpd()});
-if(APP){checkUpd();setInterval(checkUpd,15*6e4);NP.App?.addListener?.('backButton',()=>{if(upd)NP.App.exitApp();else if(GD.open)gclose();else if(open)close();else if(who&&S.tab!=='start')A.tab('start');else NP.App.exitApp()})}
+if(APP){checkUpd();setInterval(checkUpd,15*6e4);NP.App?.addListener?.('backButton',()=>{if(upd)NP.App.exitApp();else if(GD.open)gclose();else if(open)close();else if(cu)closeChat();else if(who&&S.tab!=='start')A.tab('start');else NP.App.exitApp()})}
 
 // ----- ekran logowania -----
 const show=()=>{const on=!!who;$('#auth').hidden=on;$('#app').classList.toggle('off',!on);$('#nav').classList.toggle('off',!on);if(on)render()};
@@ -384,18 +488,19 @@ async function enter(u){const id=++entering;authUI(mode,'Pobieram konto…');clo
   S=[loc,cloud].filter(Boolean).sort((a,b)=>b.ts-a.ts)[0]||{...fresh(),ts:Date.now()};S.tab='start';sig=sign();
   entering=0;working=false;$('#p1').value=$('#p2').value='';err();show();scrollTo(0,0);
   if(cloudOk&&(!cloud||S!==cloud||mv))push().then(()=>{if(mv&&!cloudErr)DB.collection('users').doc(u.uid).update({bank:firebase.firestore.FieldValue.delete()}).catch(()=>{})});
-  sync()}
-async function leave(){if(who?.uid){if(cloudT)await Promise.race([push(),new Promise(r=>setTimeout(r,3000))]);who=null;await firebase.auth().signOut()}who=null;S=fresh();KEY=KEY0;shown={};q='';mode='login';err();authUI();show();scrollTo(0,0)}
+  sync();listen()}
+async function leave(){unlisten();if(who?.uid){if(cloudT)await Promise.race([push(),new Promise(r=>setTimeout(r,3000))]);who=null;await firebase.auth().signOut()}who=null;S=fresh();KEY=KEY0;shown={};q='';mode='login';err();authUI();show();scrollTo(0,0)}
 // powrót do karty: dociągnij nowszy stan z innego urządzenia
-addEventListener('visibilitychange',async()=>{if(document.hidden){if(cloudT)push();return}const w=who;if(!w?.uid||!cloudOk||cloudT||open||GD.open)return;try{const[c]=await cloudGet(w);if(c&&who===w&&!cloudT&&!open&&!GD.open&&c.ts>S.ts){S={...c,tab:S.tab,cur:S.cur};sig=sign();render()}await sync()}catch{}});
+addEventListener('visibilitychange',async()=>{if(document.hidden){if(cloudT)push();return}const w=who;if(!w?.uid||!cloudOk||cloudT||open||GD.open)return;try{const[c]=await cloudGet(w);if(c&&who===w&&!cloudT&&!open&&!GD.open&&c.ts>S.ts){S={...c,tab:S.tab,cur:S.cur};sig=sign();render()}await sync();seen();if(!offC&&cloudOk)listen()}catch{}});
 let known=!FB;
+try{if(location.hash==='#czat')history.replaceState(null,'',location.pathname+location.search)}catch{}
 const hot=window.claude?.hot;
 hot?.snapshot?.(()=>({q,flt,month,open,guest:!!who?.guest,em:$('#em').value,mode,f:[...D.querySelectorAll('input,select')].map(x=>[x.id,x.value])}));
 const start=d=>{d=d||{};q=d.q||'';flt=d.flt||'all';month=d.month||0;$('#em').value=d.em||'';
   if(d.guest&&!FB){guest();if(d.open&&Z[d.open[0]]){sheet(...d.open);(d.f||[]).forEach(([i,v])=>{const e=$('#'+i);if(e)e.value=v});preview()}return}
   authUI(d.mode||'login',FB?'Łączę z XyxWord…':'');
   if(FB){const slow=setTimeout(()=>{if(!known&&!entering){known=true;authUI()}},8000);
-    firebase.auth().onAuthStateChanged(u=>{clearTimeout(slow);known=true;if(u){if(who?.uid!==u.uid)enter(u)}else if(who?.uid){if(open)close();who=null;cloudOk=false;authUI('login');show()}else if(!who){entering=0;authUI()}})}};
+    firebase.auth().onAuthStateChanged(u=>{clearTimeout(slow);known=true;if(u){if(who?.uid!==u.uid)enter(u)}else if(who?.uid){if(open)close();unlisten();who=null;cloudOk=false;authUI('login');show()}else if(!who){entering=0;authUI()}})}};
 hot?.ready?hot.ready(start):start(hot?.data);
 }
 </script></body></html>
