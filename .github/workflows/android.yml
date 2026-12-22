@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     # automaty (www/kasyno) mają własny build — nie robią nowej wersji XyxWord
-    paths-ignore: ['README.md', 'firestore.rules', 'www/kasyno/**', 'kasyno-app/**', '.github/workflows/kasyno.yml', '.github/workflows/android.yml']
+    paths-ignore: ['README.md', 'firestore.rules', 'www/kasyno/**', 'kasyno-app/**', 'www/bank/**', 'bank-app/**', '.github/workflows/kasyno.yml', '.github/workflows/bank.yml', '.github/workflows/android.yml']
   workflow_dispatch:
 
 permissions:
@@ -51,6 +51,8 @@ jobs:
         run: |
           K=$(gh release view kasyno -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' 2>/dev/null | sed -n 's/^nocna-wisnia-\(.*\)\.apk$/\1/p' | tail -1 || true)
           if [ -n "$K" ]; then echo "window.KASYNO_VERSION = '$K';" > www/kasyno/version.js; fi
+          K=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/bank" --jq '.assets[].name' 2>/dev/null | sed -n 's/^mewa-\([0-9.]*\)\.apk$/\1/p' | tail -1 || true)
+          if [ -n "$K" ]; then echo "window.BANK_VERSION = '$K';" > www/bank/version.js; fi
 
       - name: Strona WWW (GitHub Pages)
         uses: actions/upload-pages-artifact@v3
@@ -59,7 +61,7 @@ jobs:
 
       - name: Capacitor
         run: |
-          rm -rf www/kasyno
+          rm -rf www/kasyno www/bank
           npm install
           npx cap add android
           cp android-config/google-services.json android/app/google-services.json

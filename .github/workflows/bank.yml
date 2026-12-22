@@ -1,0 +1,125 @@
+# Mewa (bank): strona www/bank + osobne APK z własnymi aktualizacjami.
+# Wydanie ma stały tag "bank" i nigdy nie jest "latest" — z "latest" aktualizuje się XyxWord.
+name: Mewa
+
+on:
+  push:
+    branches: [main]
+    paths: ['www/bank/**', 'bank-app/**', '.github/workflows/bank.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency: kasyno # wspólna kolejka z Nocną Wiśnią, obie wdrażają tę samą stronę
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Wersje
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="0.${{ github.run_number }}"
+          echo "VERSION=$VERSION" >> $GITHUB_ENV
+          echo "window.BANK_VERSION = '$VERSION';" > www/bank/version.js
+          # strona XyxWord zostaje w swojej aktualnej wersji
+          GAME=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          case "$GAME" in v0.*) ;; *) echo "Nieznana wersja XyxWord: $GAME"; exit 1;; esac
+          echo "window.XYX_VERSION = '${GAME#v}';" > www/version.js
+          K=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/kasyno" --jq '.assets[].name' 2>/dev/null | sed -n 's/^nocna-wisnia-\([0-9.]*\)\.apk$/\1/p' | tail -1 || true)
+          if [ -n "$K" ]; then echo "window.KASYNO_VERSION = '$K';" > www/kasyno/version.js; fi
+
+      - name: Strona WWW (GitHub Pages)
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: www
+
+      - name: Pliki aplikacji
+        run: |
+          cp -r www/bank bank-app/www
+          mkdir -p bank-app/www/lib
+          cp -r www/lib/firebase bank-app/www/lib/
+          cp www/firebase-config.js bank-app/www/
+          sed -i 's#src="\.\./#src="#g' bank-app/www/index.html
+
+      - name: Capacitor
+        working-directory: bank-app
+        run: |
+          npm install
+          npx cap add android
+          D=$(dirname "$(find android/app/src/main/java -name MainActivity.java | head -1)")
+          for f in MainActivity UpdaterPlugin; do
+            sed 's/^package .*/package pl.matixpompayt.mewa;/' ../android-config/$f.java > "$D/$f.java"
+          done
+          sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />#' android/app/src/main/AndroidManifest.xml
+          grep -q REQUEST_INSTALL_PACKAGES android/app/src/main/AndroidManifest.xml
+          find android/app/src/main/res -name 'splash.png' -delete
+          cp -r res/* android/app/src/main/res/
+          npx cap sync android
+
+      - name: Podpis i build
+        run: |
+          export KS_PASS_GRADLE=$(sed -n 's/.*KS_PASS_GRADLE=\([^"]*\)".*/\1/p' .github/workflows/android.yml | head -1)
+          cat >> bank-app/android/app/build.gradle <<GRADLE
+
+          android {
+              defaultConfig {
+                  versionCode ${{ github.run_number }}
+                  versionName "${VERSION}"
+              }
+              signingConfigs {
+                  xyx {
+                      storeFile file("${GITHUB_WORKSPACE}/keystore/xyxword.jks")
+                      storePassword System.getenv("KS_PASS_GRADLE")
+                      keyAlias "xyxword"
+                      keyPassword System.getenv("KS_PASS_GRADLE")
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.xyx
+                      minifyEnabled false
+                  }
+              }
+          }
+          GRADLE
+          cd bank-app/android
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/mewa-${VERSION}.apk"
+
+      - name: Wydanie "bank"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK="mewa-${VERSION}.apk"
+          if gh release view bank >/dev/null 2>&1; then
+            gh release upload bank "$APK" --clobber
+            gh release edit bank --title "Mewa ${VERSION}" --latest=false
+            gh release view bank --json assets -q '.assets[].name' | grep -vx "$APK" | while read -r OLD; do gh release delete-asset bank "$OLD" -y; done
+          else
+            gh release create bank "$APK" --title "Mewa ${VERSION}" --notes "Bank Mewa na Androida. Aplikacja aktualizuje się sama." --latest=false
+          fi
+
+  web:
+    needs: apk
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.dep.outputs.page_url }}
+    steps:
+      - id: dep
+        uses: actions/deploy-pages@v4

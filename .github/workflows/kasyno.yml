@@ -39,6 +39,8 @@ jobs:
           GAME=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
           case "$GAME" in v0.*) ;; *) echo "Nieznana wersja XyxWord: $GAME"; exit 1;; esac
           echo "window.XYX_VERSION = '${GAME#v}';" > www/version.js
+          K=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/bank" --jq '.assets[].name' 2>/dev/null | sed -n 's/^mewa-\([0-9.]*\)\.apk$/\1/p' | tail -1 || true)
+          if [ -n "$K" ]; then echo "window.BANK_VERSION = '$K';" > www/bank/version.js; fi
 
       - name: Strona WWW (GitHub Pages)
         uses: actions/upload-pages-artifact@v3

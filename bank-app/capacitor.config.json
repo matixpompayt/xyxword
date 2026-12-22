@@ -1,0 +1,9 @@
+{
+  "appId": "pl.matixpompayt.mewa",
+  "appName": "Mewa",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#c1122f",
+    "adjustMarginsForEdgeToEdge": "auto"
+  }
+}
