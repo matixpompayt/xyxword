@@ -64,7 +64,11 @@ jobs:
           for f in MainActivity UpdaterPlugin; do
             sed 's/^package .*/package pl.matixpompayt.mewa;/' ../android-config/$f.java > "$D/$f.java"
           done
-          sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />#' android/app/src/main/AndroidManifest.xml
+          # odcisk palca (tylko Mewa) i aparat do kodów QR
+          cp java/BioPlugin.java "$D/"
+          sed -i 's#registerPlugin(UpdaterPlugin.class);#registerPlugin(UpdaterPlugin.class);\n        registerPlugin(BioPlugin.class);#' "$D/MainActivity.java"
+          grep -q BioPlugin "$D/MainActivity.java"
+          sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    <uses-permission android:name="android.permission.USE_BIOMETRIC" />\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />#' android/app/src/main/AndroidManifest.xml
           grep -q REQUEST_INSTALL_PACKAGES android/app/src/main/AndroidManifest.xml
           # mewa://platnosc — Nocna Wiśnia otwiera tym aplikację przy potwierdzaniu wpłaty
           python3 - <<'PY'
