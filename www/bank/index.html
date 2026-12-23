@@ -140,8 +140,9 @@ const parse=s=>{s=String(s).replace(/\s/g,'').replace(',','.');return /^\d{1,9}(
 const conv=(v,a,b)=>Math.round(v*CUR[a].r/CUR[b].r);
 
 // każde nowe konto zaczyna od 0 zł
+const cvv3=()=>String(Math.floor(100+Math.random()*900));
 const fresh=()=>({v:2,ts:0,acc:{PLN:0,EUR:0,USD:0,GBP:0},cur:'PLN',tab:'start',tx:[],hide:false,round:true,budget:0,ppl:[],fr:[],blk:[],me:null,blik:null,pots:[],game:{best:0},
-  cards:[{id:'c1',name:'Karta wirtualna',k:'wirt',num:'0000 '+r4()+' 0000 '+r4(),exp:'12/29',cvv:'000',frozen:false,online:true,nfc:true,limit:100000,col:'#c1122f'}]});
+  cards:[{id:'c1',name:'Karta wirtualna',k:'wirt',num:'0000 '+r4()+' 0000 '+r4(),exp:'12/29',cvv:cvv3(),frozen:false,online:true,nfc:true,limit:100000,col:'#c1122f'}]});
 const r4=()=>String(Math.floor(1e3+Math.random()*9e3));
 let S=fresh();
 // ===== konto XyxWord (Firebase), tak samo jak w Nocnej Wiśni =====
@@ -346,7 +347,7 @@ const A={
   freeze:v=>{const c=S.cards.find(c=>c.id===v);c.frozen=!c.frozen;render();toast(c.frozen?'Karta zablokowana':'Karta odblokowana')},
   show:v=>{shown[v]=!shown[v];render()},
   ct:v=>{const c=S.cards.find(c=>c.id===open[1]);c[v]=!c[v];render();D.querySelector(`[data-a=ct][data-v=${v}]`).setAttribute('aria-checked',c[v])},
-  newcard:()=>{S.cards.push({id:uid(),name:'Karta wirtualna',k:'wirt',num:`0000 ${r4()} 0000 ${r4()}`,exp:'12/29',cvv:'000',frozen:false,online:true,nfc:true,limit:50000,col:COL[S.cards.length%COL.length]});render();toast('Karta wirtualna gotowa')},
+  newcard:()=>{S.cards.push({id:uid(),name:'Karta wirtualna',k:'wirt',num:`0000 ${r4()} 0000 ${r4()}`,exp:'12/29',cvv:cvv3(),frozen:false,online:true,nfc:true,limit:50000,col:COL[S.cards.length%COL.length]});render();toast('Karta wirtualna gotowa')},
   delcard:v=>{S.cards=S.cards.filter(c=>c.id!==v);close();render();toast('Karta usunięta')},
   delpot:v=>{const p=S.pots.find(p=>p.id===v);S.acc.PLN+=p.bal;if(p.bal)addTx({name:p.name,cat:'oszcz',amt:p.bal,cur:'PLN'});S.pots=S.pots.filter(x=>x!==p);close();render();toast('Cel zamknięty, środki wróciły na konto PLN')},
   flip:()=>{const a=$('#fc'),b=$('#fd');[a.value,b.value]=[b.value,a.value];preview()}
@@ -513,7 +514,7 @@ async function enter(u){const id=++entering;authUI(mode,'Pobieram konto…');clo
   const key=KEY0+'_'+u.uid,loc=read(key);
   if(!cloudOk&&!loc){entering=0;known=true;working=false;failed=u;authUI('login');err('Nie udało się pobrać konta. Sprawdź internet i spróbuj ponownie.');$('#ra').hidden=false;return}
   who={uid:u.uid,email:u.email||'',name:u.displayName||''};KEY=key;sep=sp;
-  S=[loc,cloud].filter(Boolean).sort((a,b)=>b.ts-a.ts)[0]||{...fresh(),ts:Date.now()};S.tab='start';sig=sign();
+  S=[loc,cloud].filter(Boolean).sort((a,b)=>b.ts-a.ts)[0]||{...fresh(),ts:Date.now()};S.tab='start';sig=sign();S.cards.forEach(c=>{if(c.cvv==='000')c.cvv=cvv3()});
   entering=0;working=false;$('#p1').value=$('#p2').value='';err();show();scrollTo(0,0);
   if(cloudOk&&(!cloud||S!==cloud||mv))push().then(()=>{if(mv&&!cloudErr)DB.collection('users').doc(u.uid).update({bank:firebase.firestore.FieldValue.delete()}).catch(()=>{})});
   sync();listen()}

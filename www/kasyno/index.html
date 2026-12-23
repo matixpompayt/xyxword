@@ -116,7 +116,7 @@ input:focus-visible{outline:2px solid var(--me)}
 #bkw .bkf{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}#bkw input{grid-column:1/-1;margin:0}#bkw .bkf button{min-height:48px;background:#8f1230}#bkw :disabled{opacity:.5}#bkm{min-height:22px;margin:12px 0 0!important}#bkt div{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid #ecd6a422;font-size:15px}
 </style>
 <div id="acc" hidden><main class="in"><section id="pl" aria-label="Konto"></section>
- <section id="bkw"><h2>Wpłaty i wypłaty</h2><button id="bkin" class="gold">Wpłać pieniądze</button><p id="bki"></p><div class="bkf"><input id="bka" inputmode="numeric" autocomplete="off" placeholder="Kwota w zł" aria-label="Kwota w złotych"><button id="bkout" style="grid-column:1/-1">Wypłać do Mewy</button></div><p id="bkm" role="status"></p><div id="bkt"></div></section>
+ <section id="bkw"><h2>Wpłaty i wypłaty</h2><button id="bkin" class="gold">Wpłać pieniądze</button><div id="bkc"></div><p id="bki"></p><div class="bkf"><input id="bka" inputmode="numeric" autocomplete="off" placeholder="Kwota w zł" aria-label="Kwota w złotych"><button id="bkout" style="grid-column:1/-1">Wypłać do Mewy</button></div><p id="bkm" role="status"></p><div id="bkt"></div></section>
  <div class="two"><section><h2>Twój bilans</h2><div id="st"></div><svg id="ch" role="img" aria-label="Wykres bilansu z ostatnich gier"></svg><div class="act"><button id="rst">Zacznij od nowa</button></div></section>
  <section><h2>Ostatnie wygrane</h2><div class="wl"></div></section></div></main>
 </div>
@@ -213,6 +213,10 @@ input:focus-visible{outline:2px solid var(--me)}
 #hdr #wal{width:auto;height:44px;border-radius:22px;padding:0 6px 0 14px;gap:9px;background:linear-gradient(#fff3d3,#d9b878);color:#2a1406;font-weight:700;font-size:17px}
 #wal i{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:#1f9a48;color:#fff;font:700 24px/1 Jost,sans-serif;padding-bottom:3px}
 #bkin{width:100%;margin:4px 0 16px}
+.dcard{aspect-ratio:1.7;width:100%;max-width:330px;margin:0 auto 14px;border-radius:16px;padding:16px 18px;background:linear-gradient(125deg,#d81a3a,#8d0c22);color:#fff;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 10px 24px #0008;font-family:Jost,sans-serif}.dcard div{display:flex;justify-content:space-between;gap:12px;font-size:15px}.dcard div span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dcard b{font-size:clamp(19px,5.800vw,23px);letter-spacing:.05em;font-variant-numeric:tabular-nums;white-space:nowrap;color:#fff}
+#dep #dnm,#dep #dxp,#dep #dcv{font-size:20px;min-height:52px}
+.d2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
+#bkc{display:flex;align-items:center;gap:14px;padding:12px 0 16px}#bkc svg{width:54px;height:40px;flex:none}#bkc span{flex:1}#bkc small{display:block;color:var(--soft);font-size:15px}#bkc button{flex:none;min-height:44px}
 #dep{position:fixed;inset:0;z-index:38;display:grid;place-items:end center;background:#0a0204d9;overflow:auto}
 #dep>form{width:100%;max-width:460px;padding:18px 20px calc(22px + env(safe-area-inset-bottom,0px));border-radius:22px 22px 0 0;background:linear-gradient(#4a0c1e,#1f0309);box-shadow:0 0 0 2px #d9b878,0 -18px 50px #000;animation:dup .3s cubic-bezier(.2,.9,.3,1);display:block}
 @keyframes dup{from{transform:translateY(60%);opacity:0}}
@@ -579,7 +583,7 @@ const $=i=>document.getElementById(i),fmt=n=>{n=Math.round(n*100)/100;return n.t
 const NAMES={cherry:'Wiśnia',lemon:'Cytryna',plum:'Śliwka',melon:'Arbuz',bell:'Dzwonek',bar:'BAR',seven:'Siódemka',gem:'Diament',star:'Gwiazda',key:'Klucz',frog:'Żabi król',dragon:'Smok',cat:'Kosmokot',pearl:'Perła',lotus:'Lotos',fly:'Ważka',crown:'Korona',ruby:'Rubin',emer:'Szmaragd',pick:'Kilof',lamp:'Lampa',gold:'Złoto',rocket:'Rakieta',planet:'Planeta',fish:'Ryba',orange:'Pomarańcza',grape:'Winogrona',flame:'Płomień',bomb:'Mina',cA:'As',cK:'Król',cQ:'Dama',cJ:'Walet'};
 const BETS=[1,2,5,10,20,50,100,200,500],COL=['#9d1630','#17557f','#2f6236','#5b3591','#b06a10','#0f6a6a','#8f2c66','#5c6320','#6e4220','#222'];
 const LOB=['start','automaty','zdrapki','mini','ulubione'],esc=t=>String(t??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';');
-const fresh=()=>({m:'wisnia',cr:200,st:200,bet:10,free:0,fb:0,fw:0,snd:true,turbo:false,n:0,inn:0,out:0,top:0,ref:0,ts:0,h:[0],fav:[],tk:{},wl:[],mb:5,mg:null,gift:200,tr:[],pay:null});
+const fresh=()=>({m:'wisnia',cr:200,st:200,bet:10,free:0,fb:0,fw:0,snd:true,turbo:false,n:0,inn:0,out:0,top:0,ref:0,ts:0,h:[0],fav:[],tk:{},wl:[],mb:5,mg:null,gift:200,tr:[],pay:null,card:null}); // card = podpięta karta Mewa: tylko id, 4 cyfry, data i imię, bez numeru i CVV
 let S=fresh(),grid,busy=false,auto=0,skip=null,hurry=false,job=Promise.resolve(),risk=0,rounds=0,flipping=false,timer=0,ac,cnt=0,where='auth';
 const APP=!!window.Capacitor?.isNativePlatform?.();
 const quiet=matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -702,7 +706,7 @@ const apply=L=>{credit(S,L);save();if(where==='acc')account();else if(where==='s
 const endPay=(s,L)=>{if(s.pay&&L.some(m=>m.pay===s.pay.id))s.pay=null;return s};
 const own=()=>Math.max(0,Math.floor(rd(S.cr-S.gift)));
 let bkbal=null,bkbusy=false;
-const bkdraw=()=>{const on=!!who?.uid&&cloudOk;$('bki').innerHTML=!who?.uid?'Zaloguj się kontem XyxWord, żeby przelewać pieniądze między bankiem a kasynem.':!cloudOk?'Brak połączenia z chmurą.':`W Mewie masz <b>${bkbal===null?'…':zl(bkbal)}</b>. Do Mewy możesz wypłacić <b>${zl(Math.max(0,own()))}</b>${S.gift>0?', bo darmowych pieniędzy się nie wypłaca':''}.`;
+const bkdraw=()=>{cardBox();const on=!!who?.uid&&cloudOk;$('bki').innerHTML=!who?.uid?'Zaloguj się kontem XyxWord, żeby przelewać pieniądze między bankiem a kasynem.':!cloudOk?'Brak połączenia z chmurą.':`W Mewie masz <b>${bkbal===null?'…':zl(bkbal)}</b>. Do Mewy możesz wypłacić <b>${zl(Math.max(0,own()))}</b>${S.gift>0?', bo darmowych pieniędzy się nie wypłaca':''}.`;
  $('bka').disabled=$('bkout').disabled=!on||bkbusy;$('bkt').innerHTML=S.tr.map(x=>`<div><span>${x.n>0?'Wpłata z Mewy':'Wypłata do Mewy'}</span><b>${x.n>0?'+':''}${zl(x.n)}</b></div>`).join('')};
 const mewa=()=>{bkdraw();if(who?.uid&&cloudOk)sync().then(()=>other(who.uid)).then(o=>{bkbal=o.free;bkdraw()}).catch(()=>{})};
 const bkgo=async d=>{const n=+$('bka').value.replace(/\s/g,''),m=t=>{$('bkm').textContent=t};if(!Number.isInteger(n)||n<1)return m('Podaj kwotę w pełnych złotych.');
@@ -714,7 +718,7 @@ $('bkout').onclick=()=>bkgo(-1);
 // Prośba leży w S.pay (kasyno/{uid}). Mewa ją widzi, pyta właściciela i odpowiada wpisem w users/{uid}.przelewy z tym samym numerem.
 const PAYT=5*6e4,DX='<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',DB0='<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>';
 const CARDI='<svg viewBox="0 0 54 40"><rect width="54" height="40" rx="6" fill="#c1122f"/><path d="M0 9h54v7H0z" fill="#0006"/><path d="M8 32C13 22 20 21 24 28 28 21 35 22 40 32 34 27 28 28 24 34 20 28 14 27 8 32z" fill="#fff"/></svg>',BLI='<svg viewBox="0 0 54 40"><rect width="54" height="40" rx="6" fill="#17171c"/>'+[0,1,2,3,4,5].map(i=>`<rect x="${6+i*7.3}" y="13" width="5.500" height="14" rx="1.500" fill="#fff"/>`).join('')+'</svg>',GO='<svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>';
-let dst='',dam=50,dbusy=false,offP=null,dtm=0;
+let dst='',dam=50,dbusy=false,dlink=false,offP=null,dtm=0;
 const bankSt=async()=>{const id=who.uid;let b=null;try{const d=await srv('bank',id);if(d.exists)b=d.data()}catch(e){if(e.code!=='permission-denied')throw e}
  const d=await srv('users',id),u=d.exists?d.data():{};b=b||u.bank||null;return b&&{cards:b.cards||[],blik:b.blik||null,free:Math.max(0,FREE(b)+boxOf(u,'bank').reduce((a,[,m])=>a+m.zl,0))}};
 const dhead=(t,back)=>`<div class="dh">${back?`<button type="button" data-d="${back}" aria-label="Wstecz">${DB0}</button>`:''}<h2 id="dt">${t}</h2><button type="button" data-d="x" aria-label="Zamknij">${DX}</button></div>`;
@@ -724,11 +728,11 @@ const dshow=(s,x)=>{dst=s;clearInterval(dtm);$('dep').hidden=false;const f=$('de
  f.innerHTML=!who?.uid?dhead('Wpłać')+'<p>Wpłaty działają po zalogowaniu na konto XyxWord, tym samym, którego używasz w Mewie.</p><button type="button" class="gold" data-d="login">Logowanie i rejestracja</button>'
  :!cloudOk?dhead('Wpłać')+'<p>Brak połączenia z chmurą. Sprawdź internet i połącz się ponownie na stronie Konto.</p>'
  :s==='amt'?dhead('Ile wpłacasz?')+`<label for="dam">Kwota w pełnych złotych</label><input id="dam" inputmode="numeric" autocomplete="off" maxlength="6" value="${dam||''}"><div class="dq">${[20,50,100,200].map(n=>`<button type="button" data-q="${n}">${n} zł</button>`).join('')}</div><p class="de" role="alert"></p><button class="gold">Dalej</button>`
- :s==='met'?dhead(`Wpłata ${zl(dam)}`,'amt')+`<p>Wybierz metodę płatności</p><div class="dm"><button type="button" data-d="card">${CARDI}<span><b>Karta Mewa</b><small>Numer karty i potwierdzenie w aplikacji</small></span>${GO}</button><button type="button" data-d="blik">${BLI}<span><b>BLIK z Mewy</b><small>6 cyfr z aplikacji Mewa</small></span>${GO}</button></div>`
- :s==='card'?dhead('Karta Mewa','met')+`<label for="dcn">Numer karty</label><input id="dcn" class="cn" inputmode="numeric" autocomplete="off" maxlength="19" placeholder="0000 1234 0000 5678"><p>Numer skopiujesz w Mewie w zakładce Karty. Działają tylko karty Mewa, nie wpisuj prawdziwej karty.</p><p class="de" role="alert"></p><button class="gold">Zapłać ${zl(dam)}</button>`
+ :s==='met'?dhead(`Wpłata ${zl(dam)}`,'amt')+`<p>Wybierz metodę płatności</p><div class="dm">${S.card?`<button type="button" data-d="paycard">${CARDI}<span><b>Karta •••• ${esc(S.card.l4)}</b><small>Podpięta, ważna do ${esc(S.card.exp)}</small></span>${GO}</button>`:`<button type="button" data-d="card">${CARDI}<span><b>Karta Mewa</b><small>Podepnij raz, potem płacisz bez wpisywania</small></span>${GO}</button>`}<button type="button" data-d="blik">${BLI}<span><b>BLIK z Mewy</b><small>6 cyfr z aplikacji Mewa</small></span>${GO}</button></div><p class="de" role="alert"></p>${S.card?'<button type="button" class="lnk" style="width:100%" data-d="card">Podepnij inną kartę</button>':''}`
+ :s==='card'?dhead('Podepnij kartę',dlink?'':'met')+`<div class="dcard" aria-hidden="true"><div><span>Mewa</span><span>na niby</span></div><b id="dpn">0000 •••• •••• ••••</b><div><span id="dph">Imię i nazwisko</span><span id="dpx">MM/RR</span></div></div><label for="dcn">Numer karty</label><input id="dcn" class="cn" inputmode="numeric" autocomplete="off" maxlength="19" placeholder="0000 1234 0000 5678"><label for="dnm">Imię i nazwisko na karcie</label><input id="dnm" autocomplete="off" maxlength="40"><div class="d2"><div><label for="dxp">Ważna do</label><input id="dxp" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="MM/RR"></div><div><label for="dcv">Kod CVV</label><input id="dcv" inputmode="numeric" autocomplete="off" maxlength="3" placeholder="123"></div></div><p>Tylko karta z aplikacji Mewa. Dane zobaczysz w Mewie: Karty, „Pokaż dane”. Prawdziwej karty tu nie podepniesz.</p><p class="de" role="alert"></p><button class="gold">${dlink?'Podepnij kartę':`Podepnij i zapłać ${zl(dam)}`}</button>`
  :s==='blik'?dhead('BLIK z Mewy','met')+`<label for="dblk">Kod z aplikacji Mewa</label><input id="dblk" class="bl" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="000 000"><p>W Mewie wybierz „Kod BLIK”. Kod z prawdziwego banku tu nie zadziała.</p><p class="de" role="alert"></p><button class="gold">Zapłać ${zl(dam)}</button>`
  :s==='wait'?dhead('Potwierdź w Mewie')+`<div class="ds"><svg class="dph" viewBox="0 0 96 96" aria-hidden="true"><rect x="26" y="6" width="44" height="84" rx="9" fill="#17171c" stroke="#ecd6a4" stroke-width="3"/><rect x="32" y="16" width="32" height="60" rx="3" fill="#c1122f"/><path d="M36 50c4-9 9-10 12-4 3-6 8-5 12 4-4-4-9-4-12 1-3-5-8-5-12-1z" fill="#fff"/></svg><p class="a">${zl(S.pay.zl)}</p><p>${S.pay.m==='card'?'Karta •••• '+S.pay.l4:'Kod BLIK'}. Otwórz aplikację Mewa i zatwierdź płatność.</p><p class="t" id="dtl"></p></div>${mlink('Otwórz Mewę')}<button type="button" class="lnk" style="width:100%" data-d="cancel">Anuluj płatność</button>`
- :dhead(x.t)+`<div class="ds">${x.a?`<p class="a">${x.a}</p>`:''}<p>${x.p}</p></div><button type="button" class="gold" data-d="${x.ok?'x':'met'}">${x.ok?'Gramy':'Spróbuj ponownie'}</button>`;
+ :dhead(x.t)+`<div class="ds">${x.a?`<p class="a">${x.a}</p>`:''}<p>${x.p}</p></div><button type="button" class="gold" data-d="${x.ok?'x':'met'}">${x.go||(x.ok?'Gramy':'Spróbuj ponownie')}</button>`;
  if(s==='wait'){const tk=()=>{if(!S.pay)return clearInterval(dtm);const l=S.pay.exp-Date.now(),e=$('dtl');if(l<=0)return payDrop('Minął czas na potwierdzenie. Pieniądze zostały w Mewie.');if(e)e.textContent=`${Math.floor(l/6e4)}:${String(Math.floor(l/1e3)%60).padStart(2,'0')}`};dtm=setInterval(tk,500);tk()}
  else f.querySelector('input')?.focus()};
 const dclose=()=>{$('dep').hidden=true;clearInterval(dtm);if(where==='acc')account()};
@@ -741,18 +745,30 @@ const payAsk=async p=>{S.pay={id:'w'+Date.now().toString(36)+rnd(1e6).toString(3
 const payResume=()=>{if(!S.pay)return;if(S.pay.exp>Date.now()){payWatch();dshow('wait')}else payDrop()};
 $('dep').firstElementChild.onsubmit=async e=>{e.preventDefault();if(dbusy)return;const b=$('dep').querySelector('.gold');
  if(dst==='amt'){const n=+$('dam').value.replace(/\s/g,'');if(!Number.isInteger(n)||n<1)return derr('Podaj kwotę w pełnych złotych.');if(n>10000)return derr('Jedna wpłata to najwyżej 10 000 zł.');dam=n;return dshow('met')}
- const card=dst==='card',v=$(card?'dcn':'dblk').value.replace(/\D/g,'');
- if(card&&(v.length!==16||!v.startsWith('0000'))){if(v.length>=12&&!v.startsWith('0000'))$('dcn').value='';return derr(v.length>=12&&!v.startsWith('0000')?'To nie jest karta Mewa. Numer usunięto i nigdzie go nie zapisano.':'Numer karty Mewa ma 16 cyfr i zaczyna się od 0000.')}
- if(!card&&v.length!==6)return derr('Kod ma 6 cyfr.');
- dbusy=true;b.disabled=true;derr();try{const k=await bankSt();if(dst!==(card?'card':'blik'))return;if(!k){derr('Nie masz jeszcze konta w Mewie. Otwórz ją i zaloguj się tym samym kontem.');return}
-  const lack=k.free<dam?`Za mało pieniędzy w Mewie. Masz tam ${zl(k.free)}.`:'';
-  if(card){const c=k.cards.find(c=>String(c.num).replace(/\D/g,'')===v);const m=!c?'Nie ma takiej karty na twoim koncie w Mewie.':c.frozen?'Ta karta jest zablokowana.':!c.online?'Ta karta ma wyłączone płatności w internecie.':dam*100>c.limit?`Limit tej karty to ${zl(c.limit/100)}.`:lack;if(m)derr(m);else await payAsk({m:'card',card:c.id,l4:v.slice(-4)})}
-  else{const m=!k.blik||k.blik.c!==v?'Zły kod. Sprawdź go w Mewie.':k.blik.exp<Date.now()?'Ten kod wygasł. Wygeneruj nowy w Mewie.':lack;if(m)derr(m);else await payAsk({m:'blik',code:v})}}
- catch{derr('Nie udało się. Sprawdź internet i spróbuj ponownie.')}finally{dbusy=false;b.disabled=false}};
+ if(dst==='card')return linkCard(b);if(dst!=='blik')return;
+ const v=$('dblk').value.replace(/\D/g,'');if(v.length!==6)return derr('Kod ma 6 cyfr.');
+ await dgo('blik',b,async k=>{const m=!k.blik||k.blik.c!==v?'Zły kod. Sprawdź go w Mewie.':k.blik.exp<Date.now()?'Ten kod wygasł. Wygeneruj nowy w Mewie.':lackOf(k);if(m)derr(m);else await payAsk({m:'blik',code:v})})};
+const lackOf=k=>k.free<dam?`Za mało pieniędzy w Mewie. Masz tam ${zl(k.free)}.`:'';
+const cardErr=(c,k)=>c.frozen?'Ta karta jest zablokowana. Odblokuj ją w Mewie.':!c.online?'Ta karta ma wyłączone płatności w internecie. Włącz je w Mewie.':dam*100>c.limit?`Limit tej karty to ${zl(c.limit/100)}. Zmienisz go w Mewie.`:lackOf(k);
+// wspólna obsługa: pobierz stan Mewy, zrób f, pokaż błąd
+const dgo=async(s,b,f)=>{if(dbusy)return;dbusy=true;if(b)b.disabled=true;derr();try{const k=await bankSt();if(dst!==s||$('dep').hidden)return;if(!k)derr('Nie masz jeszcze konta w Mewie. Otwórz ją i zaloguj się tym samym kontem.');else await f(k)}catch{derr('Nie udało się. Sprawdź internet i spróbuj ponownie.')}finally{dbusy=false;if(b)b.disabled=false}};
+const linkCard=b=>{const n=$('dcn').value.replace(/\D/g,''),nm=$('dnm').value.trim(),x=$('dxp').value,cv=$('dcv').value;
+ if(n.length!==16||!n.startsWith('0000'))return derr('Numer karty Mewa ma 16 cyfr i zaczyna się od 0000.');if(nm.length<2)return derr('Wpisz imię i nazwisko.');
+ if(!/^(0[1-9]|1[0-2])\/\d\d$/.test(x))return derr('Wpisz datę ważności, np. 12/29.');const d=new Date();if(+x.slice(3)*12+ +x.slice(0,2)<(d.getFullYear()%100)*12+d.getMonth()+1)return derr('Ta karta jest już nieważna.');if(!/^\d{3}$/.test(cv))return derr('Kod CVV ma 3 cyfry.');
+ return dgo('card',b,async k=>{const c=k.cards.find(c=>String(c.num).replace(/\D/g,'')===n);if(!c||c.exp!==x||String(c.cvv)!==cv)return derr('Dane się nie zgadzają. Sprawdź numer, datę i CVV w Mewie.');if(c.frozen)return derr('Ta karta jest zablokowana. Odblokuj ją w Mewie.');
+  S.card={id:c.id,l4:n.slice(-4),exp:x,n:nm};save();push();if(dlink){dlink=false;dshow('end',{ok:1,go:'Gotowe',t:'Karta podpięta',p:`Karta •••• ${S.card.l4} jest zapisana. Przy wpłacie wybierasz tylko kwotę i potwierdzasz w Mewie.`});return}
+  const m=cardErr(c,k);if(m){dshow('met');derr('Karta podpięta. '+m)}else await payAsk({m:'card',card:c.id,l4:S.card.l4})})};
+const payCard=b=>dgo('met',b,async k=>{const c=k.cards.find(c=>c.id===S.card?.id&&String(c.num).replace(/\D/g,'').endsWith(S.card.l4));if(!c){S.card=null;save();dshow('met');return derr('Tej karty nie ma już w Mewie, więc ją odpiąłem. Podepnij inną.')}const m=cardErr(c,k);if(m)derr(m);else await payAsk({m:'card',card:c.id,l4:S.card.l4})});
+const cardBox=()=>{const on=!!who?.uid&&cloudOk,c=S.card;$('bkc').innerHTML=!on?'':CARDI+(c?`<span><b>Karta •••• ${esc(c.l4)}</b><small>${esc(c.n)}, ważna do ${esc(c.exp)}</small></span><button data-c="off">Odepnij</button>`:'<span><b>Brak karty</b><small>Podepnij raz, potem płacisz bez wpisywania</small></span><button data-c="on">Podepnij</button>');$('bkc').hidden=!on};
+$('bkc').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.c==='on'){if(S.pay)return payResume();dlink=true;return dshow('card')}
+ if(!b.dataset.ok){b.dataset.ok=1;b.textContent='Na pewno?';setTimeout(()=>{if(b.isConnected){delete b.dataset.ok;b.textContent='Odepnij'}},4000);return}S.card=null;save();push();cardBox()};
 $('dep').onclick=e=>{if(e.target===$('dep')&&dst!=='wait')return dclose();const b=e.target.closest('button');if(!b)return;if(b.dataset.q){$('dam').value=b.dataset.q;derr();return}
- const d=b.dataset.d;if(d==='x')dclose();else if(d==='login'){dclose();leave()}else if(d==='cancel'){b.disabled=true;payDrop()}else if(d)dshow(d)};
-$('dep').oninput=e=>{derr();const t=e.target,g=t.id==='dcn'?4:t.id==='dblk'?3:0;if(g)t.value=t.value.replace(/\D/g,'').slice(0,g*(g===4?4:2)).replace(new RegExp(`(\\d{${g}})(?=\\d)`,'g'),'$1 ')};
-const depo=()=>S.pay?payResume():dshow('amt');
+ const d=b.dataset.d;if(d==='x')dclose();else if(d==='login'){dclose();leave()}else if(d==='cancel'){b.disabled=true;payDrop()}else if(d==='paycard')payCard(b);else if(d)dshow(d)};
+$('dep').oninput=e=>{const t=e.target,g=t.id==='dblk'?3:t.id==='dcn'?4:0;derr();if(t.id==='dcn'){const v=t.value.replace(/\D/g,'');if(!'0000'.startsWith(v.slice(0,4))){t.value='';derr('To nie jest karta Mewa, jej numer zaczyna się od 0000. Prawdziwej karty tu nie wpisuj, niczego nie zapisano.')}}
+ if(g)t.value=t.value.replace(/\D/g,'').slice(0,g*(g===4?4:2)).replace(new RegExp(`(\\d{${g}})(?=\\d)`,'g'),'$1 ');
+ if(t.id==='dxp'){const v=t.value.replace(/\D/g,'').slice(0,4);t.value=v.length>2?v.slice(0,2)+'/'+v.slice(2):v}if(t.id==='dcv')t.value=t.value.replace(/\D/g,'');
+ if(dst==='card'){$('dpn').textContent=($('dcn').value.replace(/ /g,'')+'••••••••••••••••').slice(0,16).replace(/(.{4})(?=.)/g,'$1 ');$('dph').textContent=$('dnm').value||'Imię i nazwisko';$('dpx').textContent=$('dxp').value||'MM/RR'}};
+const depo=()=>{dlink=false;S.pay?payResume():dshow('amt')};
 $('bkin').onclick=depo;$('wal').onclick=depo;
 $('ra').onclick=()=>{$('ra').hidden=true;err();if(failed)enter(failed)};
 const leave=async()=>{payStop();$('dep').hidden=true;clearInterval(dtm);await settle();if(who?.uid){await Promise.race([push(),new Promise(r=>setTimeout(r,3000))]);who=null;await firebase.auth().signOut()}who=null;S=fresh();KEY=KEY0;mode='login';err();go('logowanie')};
@@ -967,7 +983,7 @@ const act={spin,
  ref(){S.cr+=S.st;S.gift+=S.st;S.ref++;save();meters();say('Dostajesz '+zl(S.st));fx.coins(50);jingle(16);buttons()},
  sim(){const m=M[S.m];let net=0;for(let i=0;i<10000;i++){net-=S.bet;let r=score(m,roll(m),S.bet),f=r.free;net+=r.win;while(f>0){f--;r=score(m,roll(m),S.bet);net+=r.win*2;f+=r.free}}
   $('so').textContent=`${m.name}, 10 000 spinów po ${zl(S.bet)}: ${net>0?'+':''}${zl(net)}, zwrot ${((1+net/(S.bet*10000))*100).toFixed(1).replace('.',',')}%.`},
- rst(){const b=$('rst'),off=()=>{delete b.dataset.ok;b.textContent='Zacznij od nowa'};if(b.dataset.ok){off();S={...fresh(),cr:S.st,st:S.st,gift:S.st,tr:S.tr,snd:S.snd,turbo:S.turbo,m:S.m,fav:S.fav};save();account()}else{b.dataset.ok=1;b.textContent='Na pewno? Kliknij jeszcze raz';setTimeout(off,4000)}}
+ rst(){const b=$('rst'),off=()=>{delete b.dataset.ok;b.textContent='Zacznij od nowa'};if(b.dataset.ok){off();S={...fresh(),cr:S.st,st:S.st,gift:S.st,tr:S.tr,card:S.card,snd:S.snd,turbo:S.turbo,m:S.m,fav:S.fav};save();account()}else{b.dataset.ok=1;b.textContent='Na pewno? Kliknij jeszcze raz';setTimeout(off,4000)}}
 };
 for(const k in act)$(k).onclick=()=>act[k]();
 let hold=0,held=false;$('spin').onpointerdown=()=>{held=false;hold=setTimeout(()=>{if(!busy&&!auto&&!freeN()){held=true;act.auto()}},550)};
