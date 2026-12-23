@@ -61,10 +61,9 @@ jobs:
           npm install
           npx cap add android
           D=$(dirname "$(find android/app/src/main/java -name MainActivity.java | head -1)")
-          for f in MainActivity UpdaterPlugin; do
-            sed 's/^package .*/package pl.matixpompayt.nocnawisnia;/' ../android-config/$f.java > "$D/$f.java"
-          done
-          sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />#' android/app/src/main/AndroidManifest.xml
+          sed 's/^package .*/package pl.matixpompayt.nocnawisnia;/' ../android-config/UpdaterPlugin.java > "$D/UpdaterPlugin.java"
+          cp java/*.java "$D/"
+          sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />#' android/app/src/main/AndroidManifest.xml
           grep -q REQUEST_INSTALL_PACKAGES android/app/src/main/AndroidManifest.xml
           find android/app/src/main/res -name 'splash.png' -delete
           cp -r res/* android/app/src/main/res/
@@ -74,6 +73,10 @@ jobs:
         run: |
           export KS_PASS_GRADLE=$(sed -n 's/.*KS_PASS_GRADLE=\([^"]*\)".*/\1/p' .github/workflows/android.yml | head -1)
           cat >> kasyno-app/android/app/build.gradle <<GRADLE
+
+          dependencies {
+              implementation "androidx.work:work-runtime:2.9.1"
+          }
 
           android {
               defaultConfig {

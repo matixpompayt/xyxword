@@ -20,7 +20,7 @@ service cloud.firestore {
         && win().uid == request.auth.uid && win().k in ['p0', 'p1', 'p2', 'p3']
         && d.diff(o).affectedKeys().hasOnly([win().k, 'w', 'ts'])
         && win().amt == o[win().k] && d[win().k] == seed()[win().k]; }
-      allow read: if request.auth != null;
+      allow read: if true; // publiczne, bo aplikacja sprawdza pulę w tle
       allow create: if request.auth != null && request.resource.data.keys().hasOnly(['p0', 'p1', 'p2', 'p3', 'w', 'ts'])
         && request.resource.data.p0 == 500000 && request.resource.data.p1 == 250000 && request.resource.data.p2 == 150000
         && request.resource.data.p3 == 100000 && request.resource.data.w == '';
@@ -28,11 +28,95 @@ service cloud.firestore {
         && (add(resource.data, request.resource.data) || hit(resource.data, request.resource.data));
     }
     match /jackpotWin/{id} {
-      allow read: if request.auth != null;
+      allow get: if true;
+      allow list: if request.auth != null;
       allow create: if request.auth != null && request.resource.data.uid == request.auth.uid
         && request.resource.data.keys().hasOnly(['uid', 'n', 'k', 'amt', 'ts']) && request.resource.data.ts is int
         && request.resource.data.n is string && request.resource.data.n.size() >= 1 && request.resource.data.n.size() <= 16
         && getAfter(/databases/$(database)/documents/jackpot/pula).data.w == id;
+    }
+    // Nocna Wiśnia: publiczna wizytówka gracza (nick, wygląd, poziom, rekord); bez e-maila i salda
+    match /kasynoGracz/{uid} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['n', 'q', 'av', 'fr', 'lv', 'top', 'lw', 'ts'])
+        && request.resource.data.n is string && request.resource.data.n.size() >= 1 && request.resource.data.n.size() <= 16;
+    }
+    // znajomi: id = uidA_uidB; zaprasza jeden, przyjmuje drugi, usunąć może każdy z nich
+    match /kasynoPrzyj/{id} {
+      allow read, delete: if request.auth != null && request.auth.uid in resource.data.u;
+      allow create: if request.auth != null && request.auth.uid in request.resource.data.u && request.resource.data.u.size() == 2
+        && request.resource.data.u[0] < request.resource.data.u[1] && id == request.resource.data.u[0] + '_' + request.resource.data.u[1]
+        && request.resource.data.keys().hasOnly(['u', 'from', 'n', 'st', 'ts'])
+        && request.resource.data.from == request.auth.uid && request.resource.data.st == 'ask'
+        && request.resource.data.n is string && request.resource.data.n.size() <= 16;
+      allow update: if request.auth != null && request.auth.uid in resource.data.u && resource.data.from != request.auth.uid
+        && resource.data.st == 'ask' && request.resource.data.st == 'ok'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['st']);
+    }
+    function kumple(a, b) {
+      let id = a < b ? a + '_' + b : b + '_' + a;
+      return get(/databases/$(database)/documents/kasynoPrzyj/$(id)).data.st == 'ok';
+    }
+    // zdrapki w prezencie: wysyła znajomy, odbiera i usuwa obdarowany
+    match /kasynoPrez/{id} {
+      allow read, delete: if request.auth != null && resource.data.to == request.auth.uid;
+      allow create: if request.auth != null && request.resource.data.from == request.auth.uid
+        && request.resource.data.keys().hasOnly(['from', 'to', 'n', 'k', 'ts'])
+        && request.resource.data.n is string && request.resource.data.n.size() <= 16
+        && request.resource.data.k is string && request.resource.data.k.size() <= 20
+        && kumple(request.auth.uid, request.resource.data.to);
+    }
+    // pojedynki 1 na 1: a wyzywa, b przyjmuje, każdy raz wpisuje swój wynik (w ciągu 48 godzin)
+    match /kasynoPoj/{id} {
+      allow get: if request.auth != null && (resource == null || request.auth.uid in resource.data.u);
+      allow list: if request.auth != null && request.auth.uid in resource.data.u;
+      allow create: if request.auth != null && request.resource.data.a == request.auth.uid
+        && request.resource.data.keys().hasOnly(['u', 'a', 'b', 'an', 'bn', 's', 'm', 'st', 'ra', 'rb', 'ts'])
+        && request.resource.data.u.size() == 2 && request.resource.data.a in request.resource.data.u && request.resource.data.b in request.resource.data.u
+        && request.resource.data.a != request.resource.data.b && request.resource.data.st == 'ask'
+        && request.resource.data.ra == -1 && request.resource.data.rb == -1
+        && request.resource.data.s is int && request.resource.data.s >= 1 && request.resource.data.s <= 500
+        && request.resource.data.an is string && request.resource.data.an.size() <= 16
+        && request.resource.data.bn is string && request.resource.data.bn.size() <= 16
+        && kumple(request.auth.uid, request.resource.data.b);
+      allow update: if request.auth != null && request.auth.uid in resource.data.u && (
+        (resource.data.st == 'ask' && request.resource.data.st == 'no'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['st']))
+        || (resource.data.st == 'ask' && request.resource.data.st == 'on' && resource.data.b == request.auth.uid
+          && request.resource.data.t2 == request.time
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['st', 't2']))
+        || (resource.data.st == 'on' && request.time < resource.data.t2 + duration.value(48, 'h')
+          && ((resource.data.a == request.auth.uid && resource.data.ra == -1 && request.resource.data.ra is int && request.resource.data.ra >= 0
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ra']))
+            || (resource.data.b == request.auth.uid && resource.data.rb == -1 && request.resource.data.rb is int && request.resource.data.rb >= 0
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rb'])))));
+      allow delete: if request.auth != null && request.auth.uid in resource.data.u && request.time.toMillis() - resource.data.ts > 1209600000;
+    }
+    // turniej: numer tygodnia od poniedziałku 00:00 UTC; wynik można tylko poprawić i tylko w trakcie tygodnia
+    match /kasynoTur/{w}/gracze/{uid} {
+      allow read: if request.auth != null;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['n', 'av', 'fr', 'x', 'g', 'ts'])
+        && request.resource.data.n is string && request.resource.data.n.size() >= 1 && request.resource.data.n.size() <= 16
+        && request.resource.data.x is int && request.resource.data.x > 0 && request.resource.data.x <= 5000000
+        && (resource == null || request.resource.data.x >= resource.data.x)
+        && request.time.toMillis() >= int(w) * 604800000 + 345600000 && request.time.toMillis() < (int(w) + 1) * 604800000 + 345600000;
+    }
+    // Lotto: losowanie można zapisać raz i dopiero po godzinie losowania; "stan" pamięta dzień ostatniej szóstki
+    match /kasynoLotto/{d} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null && (
+        (d == 'stan' && request.resource.data.keys().hasOnly(['b']) && request.resource.data.b is int)
+        || (d != 'stan' && request.resource.data.keys().hasOnly(['n', 'pot', 'ts'])
+          && request.time.toMillis() >= int(d) * 86400000 + 68400000
+          && request.resource.data.pot is int && request.resource.data.pot >= 100000 && request.resource.data.pot <= 1000000
+          && request.resource.data.n is list && request.resource.data.n.size() == 6 && request.resource.data.n.toSet().size() == 6
+          && request.resource.data.n.toSet().difference([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+            16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30].toSet()).size() == 0));
+      allow update: if request.auth != null && d == 'stan' && request.resource.data.keys().hasOnly(['b'])
+        && request.resource.data.b is int && request.resource.data.b > resource.data.b
+        && request.resource.data.b * 86400000 + 68400000 <= request.time.toMillis();
     }
     // bank Mewa: osobne dane, tylko dla właściciela konta
     match /bank/{uid} { allow read, write: if request.auth != null && request.auth.uid == uid; }
