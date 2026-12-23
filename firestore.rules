@@ -5,6 +5,35 @@ service cloud.firestore {
     match /users/{uid} { allow read, write: if request.auth != null && request.auth.uid == uid; }
     // automaty Nocna Wiśnia: osobne dane, tylko dla właściciela konta
     match /kasyno/{uid} { allow read, write: if request.auth != null && request.auth.uid == uid; }
+    // Nocna Wiśnia: wspólny Jackpot. Kwoty w groszach; pula startowa 10 000 zł = 50/25/15/10%.
+    // Zmiana puli to albo dopłata (nic nie maleje, najwyżej 50 000 zł naraz), albo wygrana: jeden jackpot wraca
+    // do kwoty startowej i w tej samej transakcji powstaje wpis zwycięzcy na dokładnie tę kwotę.
+    match /jackpot/pula {
+      function win() { return getAfter(/databases/$(database)/documents/jackpotWin/$(request.resource.data.w)).data; }
+      function sum(d) { return d.p0 + d.p1 + d.p2 + d.p3; }
+      function ints(d) { return d.p0 is int && d.p1 is int && d.p2 is int && d.p3 is int; }
+      function seed() { return {'p0': 500000, 'p1': 250000, 'p2': 150000, 'p3': 100000}; }
+      function add(o, d) { return d.w == o.w && ints(d) && d.p0 >= o.p0 && d.p1 >= o.p1 && d.p2 >= o.p2 && d.p3 >= o.p3
+        && sum(d) - sum(o) <= 5000000; }
+      function hit(o, d) { return d.w != o.w && d.w is string && d.w.size() > 5
+        && !exists(/databases/$(database)/documents/jackpotWin/$(d.w)) && existsAfter(/databases/$(database)/documents/jackpotWin/$(d.w))
+        && win().uid == request.auth.uid && win().k in ['p0', 'p1', 'p2', 'p3']
+        && d.diff(o).affectedKeys().hasOnly([win().k, 'w', 'ts'])
+        && win().amt == o[win().k] && d[win().k] == seed()[win().k]; }
+      allow read: if request.auth != null;
+      allow create: if request.auth != null && request.resource.data.keys().hasOnly(['p0', 'p1', 'p2', 'p3', 'w', 'ts'])
+        && request.resource.data.p0 == 500000 && request.resource.data.p1 == 250000 && request.resource.data.p2 == 150000
+        && request.resource.data.p3 == 100000 && request.resource.data.w == '';
+      allow update: if request.auth != null && request.resource.data.keys().hasOnly(['p0', 'p1', 'p2', 'p3', 'w', 'ts'])
+        && (add(resource.data, request.resource.data) || hit(resource.data, request.resource.data));
+    }
+    match /jackpotWin/{id} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null && request.resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['uid', 'n', 'k', 'amt', 'ts']) && request.resource.data.ts is int
+        && request.resource.data.n is string && request.resource.data.n.size() >= 1 && request.resource.data.n.size() <= 16
+        && getAfter(/databases/$(database)/documents/jackpot/pula).data.w == id;
+    }
     // bank Mewa: osobne dane, tylko dla właściciela konta
     match /bank/{uid} { allow read, write: if request.auth != null && request.auth.uid == uid; }
     // Mewa: publiczne nazwy (@nazwa) — można sprawdzić jedną nazwę, nie da się pobrać całej listy
